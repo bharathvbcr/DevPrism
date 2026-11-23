@@ -119,11 +119,12 @@ function toolSurface() {
     }
   }
 
-  // Fallback: the three files that construct ToolDefinition values.
+  // Fallback: the four files that construct ToolDefinition values.
   const files = [
     "apps/desktop/src-tauri/src/mcp/tools_resume.rs",
     "apps/desktop/src-tauri/src/mcp/tools_career.rs",
     "apps/desktop/src-tauri/src/plugins/resume_documents.rs",
+    "apps/desktop/src-tauri/src/plugins/latex_compile.rs",
   ];
   const names = [];
   for (const f of files) {
@@ -144,7 +145,7 @@ function toolSurface() {
   return {
     names: [...new Set(names)].sort(),
     source:
-      "a source scan of the three tool-definition files (binary not built)",
+      "a source scan of the four tool-definition files (binary not built)",
     strong: false,
   };
 }

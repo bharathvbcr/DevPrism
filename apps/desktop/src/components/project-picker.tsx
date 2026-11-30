@@ -78,6 +78,7 @@ import {
 import { useDocumentStore } from "@/stores/document-store";
 import { useClaudeSetupStore } from "@/stores/claude-setup-store";
 import {
+  getCompileOptions,
   useSettingsStore,
   type HomepageDateField,
 } from "@/stores/settings-store";
@@ -2096,8 +2097,7 @@ async function loadProjectPreview(
 
     if (texFile) {
       try {
-        const useTexlive =
-          useSettingsStore.getState().compilerBackend === "texlive";
+        const compileOptions = getCompileOptions();
         const isTypst = texFile.relativePath.toLowerCase().endsWith(".typ");
         const pdfBytes = await enqueueProjectPreviewCompile(async () => {
           if (isTypst) {
@@ -2109,7 +2109,11 @@ async function loadProjectPreview(
             if (!bytes) throw new Error(summarizeTypstResult(result));
             return bytes;
           }
-          return compileLatex(project.path, texFile.relativePath, useTexlive);
+          return compileLatex(
+            project.path,
+            texFile.relativePath,
+            compileOptions,
+          );
         });
         const data: ProjectPreviewData = {
           kind: "pdf",

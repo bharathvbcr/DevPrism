@@ -7,7 +7,20 @@ import {
 } from "@/lib/agent-backend";
 import type { HeaderFields, SkillGroup } from "@/lib/resume-templates";
 
-type CompilerBackend = "tectonic" | "texlive";
+export type CompilerBackend = "tectonic" | "texlive";
+export type TexEngine = "pdflatex" | "xelatex" | "lualatex";
+
+/** Arguments for `compileLatex`, derived from the compiler settings. */
+export interface CompileOptions {
+  useTexlive: boolean;
+  /**
+   * TeX Live engine used when the document has no `% !TEX program` comment.
+   * `null` leaves the backend free to infer pdfLaTeX vs XeLaTeX from the source.
+   */
+  texEngine: TexEngine | null;
+  /** Pinned TeX Live year, or `null` for the system default. */
+  texliveYear: number | null;
+}
 
 /** Which timestamp the homepage project cards show. */
 export type HomepageDateField = "created" | "modified";
@@ -80,7 +93,11 @@ function normalizeEmbedBaseUrl(value: unknown): string | null {
 
 interface SettingsState {
   compilerBackend: CompilerBackend;
+  texEngine: TexEngine;
+  texliveYear: number | null;
   setCompilerBackend: (backend: CompilerBackend) => void;
+  setTexEngine: (engine: TexEngine) => void;
+  setTexliveYear: (year: number | null) => void;
   /** Automatically recompile (debounced) after the document is edited. */
   autoCompile: boolean;
   setAutoCompile: (enabled: boolean) => void;
@@ -244,7 +261,13 @@ export const useSettingsStore = create<SettingsState>()(
   persist(
     (set) => ({
       compilerBackend: "tectonic",
+      // Overleaf compiles with pdfLaTeX by default. The magic comment and
+      // fontspec inference still override this when they apply.
+      texEngine: "pdflatex",
+      texliveYear: null,
       setCompilerBackend: (backend) => set({ compilerBackend: backend }),
+      setTexEngine: (engine) => set({ texEngine: engine }),
+      setTexliveYear: (year) => set({ texliveYear: year }),
       // On by default for new installs: the PDF preview is the product's
       // payoff moment and new users otherwise have to discover the compile
       // button. Existing installs keep whatever they persisted.
@@ -417,7 +440,7 @@ export const useSettingsStore = create<SettingsState>()(
     }),
     {
       name: "claude-prism-settings",
-      version: 5,
+      version: 6,
       migrate: (persisted, version) => {
         const s = { ...(persisted as Record<string, unknown>) };
         // v2: replace nativeAgentEnabled boolean with agentBackend enum.
@@ -460,8 +483,36 @@ export const useSettingsStore = create<SettingsState>()(
         // v5: embedding model + server, separate from the chat model.
         s.embedModel = normalizeEmbedModel(s.embedModel);
         s.embedBaseUrl = normalizeEmbedBaseUrl(s.embedBaseUrl);
+        // v6: TeX Live engine and optional year pin (PR 215). A missing or
+        // junk value falls back to pdfLaTeX and the system-default year.
+        if (
+          s.texEngine !== "pdflatex" &&
+          s.texEngine !== "xelatex" &&
+          s.texEngine !== "lualatex"
+        ) {
+          s.texEngine = "pdflatex";
+        }
+        const pinnedYear = s.texliveYear;
+        s.texliveYear =
+          typeof pinnedYear === "number" &&
+          Number.isInteger(pinnedYear) &&
+          pinnedYear >= 1990 &&
+          pinnedYear <= 2100
+            ? pinnedYear
+            : null;
         return s as unknown as SettingsState;
       },
     },
   ),
 );
+
+/** Compiler settings the next `compileLatex` call should use. */
+export function getCompileOptions(): CompileOptions {
+  const { compilerBackend, texEngine, texliveYear } =
+    useSettingsStore.getState();
+  return {
+    useTexlive: compilerBackend === "texlive",
+    texEngine,
+    texliveYear,
+  };
+}

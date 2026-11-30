@@ -2,7 +2,7 @@ import { invoke } from "@tauri-apps/api/core";
 import { useDocumentStore, getPdfBytes } from "@/stores/document-store";
 import { resolveCompileTarget } from "@/lib/compile-targets";
 import { usePersonalizationStore } from "@/stores/personalization-store";
-import { useSettingsStore } from "@/stores/settings-store";
+import { useSettingsStore, type CompileOptions } from "@/stores/settings-store";
 import { recordPersonalizationEvent } from "@/lib/personalization";
 import { createLogger } from "@/lib/debug/logger";
 import { parseCompileErrorLine } from "@/lib/ai-assist";
@@ -167,17 +167,33 @@ export function buildCompileStateContext(): string | null {
 export async function compileLatex(
   projectDir: string,
   mainFile: string = "main.tex",
-  useTexlive: boolean = false,
+  backend: boolean | CompileOptions = false,
 ): Promise<Uint8Array> {
-  log.info(
-    `Compiling ${mainFile} (backend: ${useTexlive ? "texlive" : "tectonic"})`,
-  );
+  const options: CompileOptions =
+    typeof backend === "boolean"
+      ? { useTexlive: backend, texEngine: null, texliveYear: null }
+      : backend;
+  const backendLabel = options.useTexlive
+    ? `texlive/${options.texEngine ?? "infer"}${options.texliveYear ? ` ${options.texliveYear}` : ""}`
+    : "tectonic";
+  log.info(`Compiling ${mainFile} (backend: ${backendLabel})`);
   const start = performance.now();
-  const buffer = await invoke<ArrayBuffer>("compile_latex", {
+  const args: {
+    projectDir: string;
+    mainFile: string;
+    useTexlive: boolean;
+    texEngine?: CompileOptions["texEngine"];
+    texliveYear?: number;
+  } = {
     projectDir,
     mainFile,
-    useTexlive,
-  });
+    useTexlive: options.useTexlive,
+  };
+  // Omit the engine when the caller only asked for "TeX Live": the backend
+  // then infers pdfLaTeX vs XeLaTeX from the source instead of forcing one.
+  if (options.texEngine) args.texEngine = options.texEngine;
+  if (options.texliveYear != null) args.texliveYear = options.texliveYear;
+  const buffer = await invoke<ArrayBuffer>("compile_latex", args);
 
   const result = new Uint8Array(buffer);
   log.info(
@@ -205,6 +221,28 @@ export async function compileLatex(
   }
 
   return result;
+}
+
+export interface TexliveInstall {
+  year: number;
+  binDir: string;
+  engines: string[];
+}
+
+export interface TexliveStatus {
+  /** Whether the system-default TeX Live has any engine. */
+  available: boolean;
+  engines: string[];
+  /** `--version` banner of the system-default engine. */
+  version: string | null;
+  /** TeX Live year of the system-default engine. */
+  year: number | null;
+  /** Year-versioned installs found on disk, newest first. */
+  installs: TexliveInstall[];
+}
+
+export async function detectTexlive(): Promise<TexliveStatus> {
+  return invoke<TexliveStatus>("detect_texlive");
 }
 
 /** One reason a build can paginate differently from another toolchain. */

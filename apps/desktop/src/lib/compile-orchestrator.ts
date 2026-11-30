@@ -14,7 +14,7 @@ import {
   useDocumentStore,
 } from "@/stores/document-store";
 import { useHistoryStore } from "@/stores/history-store";
-import { useSettingsStore } from "@/stores/settings-store";
+import { getCompileOptions } from "@/stores/settings-store";
 import { showWorkspaceError } from "@/stores/workspace-banner-store";
 
 const log = createLogger("compile");
@@ -184,13 +184,11 @@ export async function runCompile(
         .catch(() => {});
     }
 
-    const useTexlive =
-      useSettingsStore.getState().compilerBackend === "texlive";
     const data = await compileTargetToPdf(
       state.projectRoot,
       targetPath,
       engine,
-      useTexlive,
+      getCompileOptions(),
     );
 
     compiledGeneration = attributable ? startGeneration : null;

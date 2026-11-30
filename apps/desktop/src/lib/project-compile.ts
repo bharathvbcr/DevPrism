@@ -1,5 +1,6 @@
 import type { CompileEngineKind } from "@/lib/compile-targets";
 import { compileLatex } from "@/lib/latex-compiler";
+import type { CompileOptions } from "@/stores/settings-store";
 import {
   summarizeTypstResult,
   typstPdfBytes,
@@ -40,7 +41,7 @@ export async function compileTargetToPdf(
   projectRoot: string,
   targetPath: string,
   engine: CompileEngineKind,
-  useTexlive: boolean,
+  backend: boolean | CompileOptions,
 ): Promise<Uint8Array> {
   if (engine === "typst") {
     const result = await compileTypstProject(projectRoot, targetPath);
@@ -50,5 +51,5 @@ export async function compileTargetToPdf(
     }
     return bytes;
   }
-  return compileLatex(projectRoot, targetPath, useTexlive);
+  return compileLatex(projectRoot, targetPath, backend);
 }

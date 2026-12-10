@@ -6,14 +6,19 @@ on:
   push:
     branches: [main]
 
+permissions:
+  contents: read
+
 jobs:
   lint:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          persist-credentials: false
 
-      - uses: oven-sh/setup-bun@v2
-      - uses: actions/setup-node@v4
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
         with:
           node-version: 22
 
@@ -31,6 +36,25 @@ jobs:
 
       - name: Agent instructions contract
         run: bun run agents:verify:all
+
+      - name: Workflow lint (actionlint)
+        run: |
+          ACTIONLINT_VERSION="1.7.12"
+          ACTIONLINT_SHA256="8aca8db96f1b94770f1b0d72b6dddcb1ebb8123cb3712530b08cc387b349a3d8"
+          TMPDIR=$(mktemp -d)
+          trap 'rm -rf "$TMPDIR"' EXIT
+          curl -sSfL "https://github.com/rhysd/actionlint/releases/download/v${ACTIONLINT_VERSION}/actionlint_${ACTIONLINT_VERSION}_linux_amd64.tar.gz" -o "$TMPDIR/actionlint.tar.gz"
+          echo "${ACTIONLINT_SHA256}  $TMPDIR/actionlint.tar.gz" | sha256sum -c -
+          tar -xzf "$TMPDIR/actionlint.tar.gz" -C "$TMPDIR" actionlint
+          "$TMPDIR/actionlint" .github/workflows/*.yml
+
+      - name: Workflow security lint (zizmor)
+        uses: zizmorcore/zizmor-action@1b4550e929643b8b26a62303c6bd64814271a4f1 # v0.9.2
+        with:
+          inputs: .github/workflows
+          advanced-security: false
+          annotations: true
+          online-audits: false
 
       # One iteration, not a gate. Rust/Typst is not installed on this job;
       # a required cargo, vitest, or tsc step is a different card.

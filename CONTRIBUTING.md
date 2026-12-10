@@ -166,17 +166,33 @@ The hook is set up automatically when you run `bun install`.
 
 ### CI
 
-A GitHub Actions workflow runs `biome ci` on every pull request and push to `main`. PRs that fail lint checks cannot be merged.
+A GitHub Actions workflow (`.github/workflows/lint.yml`) runs on every pull request and push to `main`:
+
+- **`lint` (`ubuntu-latest`):** Runs `bun run biome ci`, `bun run docs:verify --verbose`, `bun run agents:verify:all`, and a non-gating benchmark smoke check.
+- **`frontend-test` (`ubuntu-latest`):** Runs `bun run --filter=@devprism/desktop build` (`tsc -b && vite build`) and `bun run --filter=@devprism/desktop test` (`vitest run`).
+- **`rust-test` (`ubuntu-22.04`, `macos-14`, `windows-latest`):** Compiles and runs `cargo test` in `apps/desktop/src-tauri` across all three desktop operating systems (`fail-fast: false`) using the same native Tectonic/vcpkg dependencies as release builds, without requiring signing secrets.
+
+To run the full local lint, contract, frontend build, and frontend test gate before opening a PR:
+
+```bash
+bun run ci:local
+```
+
+To run the Rust test suite locally (requires the platform-specific native dependencies listed under [Prerequisites](#prerequisites) above):
+
+```bash
+cd apps/desktop/src-tauri && cargo test
+```
 
 ## Pull Request Process
 
 1. Fork the repository
 2. Create a feature branch (`git checkout -b feat/my-feature`)
 3. Make your changes
-4. Run tests: `bun run test` (frontend) and `cargo test` (Rust)
+4. Run local checks and tests: `bun run ci:local` (lint, docs/agent contracts, frontend build & Vitest) and `cd apps/desktop/src-tauri && cargo test` (Rust; requires platform native dependencies)
 5. Commit — the pre-commit hook will auto-fix lint issues on staged files
 6. Push to your fork and open a PR
-7. CI will verify lint and tests pass
+7. CI will verify lint, frontend build & tests, and cross-platform Rust tests pass
 
 ### Commit Convention
 

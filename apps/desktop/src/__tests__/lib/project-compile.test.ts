@@ -28,6 +28,12 @@ vi.mock("@/lib/personalization", () => ({
 
 import { compileTargetToPdf, formatTypstErrors } from "@/lib/project-compile";
 import type { TypstCompileResult } from "@/lib/resume-synthesis/typst-compile";
+import {
+  clearTypstDiagnostics,
+  getAllTypstDiagnostics,
+  getTypstDiagnostics,
+  setTypstDiagnostics,
+} from "@/lib/typst-diagnostics";
 
 function typstResult(
   over: Partial<TypstCompileResult> = {},
@@ -45,6 +51,7 @@ function typstResult(
 
 beforeEach(() => {
   invoke.mockReset();
+  clearTypstDiagnostics();
 });
 
 describe("formatTypstErrors", () => {
@@ -212,5 +219,84 @@ describe("compileTargetToPdf routing", () => {
     await compileTargetToPdf("/proj", "main.typ", "typst", true);
     const commands = invoke.mock.calls.map((c) => c[0]);
     expect(commands).not.toContain("compile_latex");
+  });
+
+  it("populates typstDiagnosticsRegistry grouped by file on failing typst compile", async () => {
+    invoke.mockResolvedValueOnce(
+      typstResult({
+        success: false,
+        pdf_bytes: null,
+        errors: [
+          {
+            severity: "error",
+            message: "unclosed delimiter",
+            file: "main.typ",
+            line: 9,
+            column: 1,
+            hints: [],
+          },
+          {
+            severity: "error",
+            message: "detached error",
+            file: null,
+            line: null,
+            column: null,
+            hints: [],
+          },
+        ],
+        warnings: [
+          {
+            severity: "warning",
+            message: "unused import",
+            file: "lib/helpers.typ",
+            line: 2,
+            column: 1,
+            hints: [],
+          },
+        ],
+      }),
+    );
+
+    await expect(
+      compileTargetToPdf("/proj", "main.typ", "typst", false),
+    ).rejects.toThrow("main.typ:9 — unclosed delimiter");
+
+    expect(getTypstDiagnostics("main.typ")).toHaveLength(2);
+    expect(getTypstDiagnostics("lib/helpers.typ")).toHaveLength(1);
+    expect(getAllTypstDiagnostics()).toHaveLength(3);
+  });
+
+  it("clears typstDiagnosticsRegistry on clean typst build and on latex build", async () => {
+    setTypstDiagnostics("main.typ", [
+      {
+        severity: "error",
+        message: "stale error",
+        file: "main.typ",
+        line: 1,
+        column: 1,
+        hints: [],
+      },
+    ]);
+    expect(getAllTypstDiagnostics()).toHaveLength(1);
+
+    // Clean Typst build clears stale diagnostics
+    invoke.mockResolvedValueOnce(typstResult());
+    await compileTargetToPdf("/proj", "main.typ", "typst", false);
+    expect(getAllTypstDiagnostics()).toHaveLength(0);
+
+    // Populate again, then run a LaTeX build — should also clear Typst diagnostics
+    setTypstDiagnostics("main.typ", [
+      {
+        severity: "warning",
+        message: "stale warning",
+        file: "main.typ",
+        line: 2,
+        column: 1,
+        hints: [],
+      },
+    ]);
+    invoke.mockResolvedValueOnce(new Uint8Array([1, 2, 3]).buffer);
+    await compileTargetToPdf("/proj", "main.tex", "latex", false);
+    expect(getAllTypstDiagnostics()).toHaveLength(0);
   });
 });

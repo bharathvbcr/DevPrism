@@ -36,7 +36,7 @@ jobs:
 
       - name: Set vcpkg path
         shell: bash
-        run: echo "VCPKG_INSTALLED=$VCPKG_INSTALLATION_ROOT/installed" >> $GITHUB_ENV
+        run: echo "VCPKG_INSTALLED=$VCPKG_INSTALLATION_ROOT/installed" >> "$GITHUB_ENV"
 
       - name: Restore vcpkg cache
         id: vcpkg-cache
@@ -68,13 +68,15 @@ jobs:
       - name: Set Windows build environment
         shell: bash
         run: |
-          echo "TECTONIC_DEP_BACKEND=vcpkg" >> $GITHUB_ENV
-          echo "VCPKG_ROOT=$VCPKG_INSTALLATION_ROOT" >> $GITHUB_ENV
-          echo "VCPKGRS_TRIPLET=x64-windows-static-release" >> $GITHUB_ENV
-          echo "VCPKG_DEFAULT_HOST_TRIPLET=x64-windows-static-release" >> $GITHUB_ENV
-          echo "RUSTFLAGS=-Ctarget-feature=+crt-static" >> $GITHUB_ENV
-          echo "CXXFLAGS=/std:c++17" >> $GITHUB_ENV
-          echo "CFLAGS=" >> $GITHUB_ENV
+          {
+            echo "TECTONIC_DEP_BACKEND=vcpkg"
+            echo "VCPKG_ROOT=$VCPKG_INSTALLATION_ROOT"
+            echo "VCPKGRS_TRIPLET=x64-windows-static-release"
+            echo "VCPKG_DEFAULT_HOST_TRIPLET=x64-windows-static-release"
+            echo "RUSTFLAGS=-Ctarget-feature=+crt-static"
+            echo "CXXFLAGS=/std:c++17"
+            echo "CFLAGS="
+          } >> "$GITHUB_ENV"
 
       - uses: dtolnay/rust-toolchain@d915a31d3cb64096b97269d1c7dd6373c82e7d31 # v1
         with:
@@ -144,9 +146,9 @@ jobs:
       # Ref: https://learn.microsoft.com/en-us/vcpkg/users/triplets (arm64-osx defaults to static)
       - name: Setup vcpkg
         run: |
-          git clone --depth 1 https://github.com/microsoft/vcpkg $HOME/vcpkg
-          $HOME/vcpkg/bootstrap-vcpkg.sh
-          echo "VCPKG_ROOT=$HOME/vcpkg" >> $GITHUB_ENV
+          git clone --depth 1 https://github.com/microsoft/vcpkg "$HOME/vcpkg"
+          "$HOME/vcpkg/bootstrap-vcpkg.sh"
+          echo "VCPKG_ROOT=$HOME/vcpkg" >> "$GITHUB_ENV"
 
       - name: Restore vcpkg cache
         id: vcpkg-cache
@@ -162,7 +164,7 @@ jobs:
         env:
           VCPKG_BINARY_SOURCES: "clear"
         run: |
-          $HOME/vcpkg/vcpkg install \
+          "$HOME/vcpkg/vcpkg" install \
             "harfbuzz[graphite2]:arm64-osx" \
             fontconfig:arm64-osx \
             freetype:arm64-osx \
@@ -177,9 +179,11 @@ jobs:
 
       - name: Set macOS build environment
         run: |
-          echo "TECTONIC_DEP_BACKEND=vcpkg" >> $GITHUB_ENV
-          echo "CXXFLAGS=-std=c++17" >> $GITHUB_ENV
-          echo "CFLAGS=" >> $GITHUB_ENV
+          {
+            echo "TECTONIC_DEP_BACKEND=vcpkg"
+            echo "CXXFLAGS=-std=c++17"
+            echo "CFLAGS="
+          } >> "$GITHUB_ENV"
 
       - name: Import Apple certificate
         env:
@@ -200,8 +204,8 @@ jobs:
           security unlock-keychain -p "$KEYCHAIN_PASSWORD" "$KEYCHAIN_PATH"
 
           # Import certificate
-          echo "$APPLE_CERTIFICATE" | base64 --decode > $RUNNER_TEMP/certificate.p12
-          security import $RUNNER_TEMP/certificate.p12 \
+          echo "$APPLE_CERTIFICATE" | base64 --decode > "$RUNNER_TEMP/certificate.p12"
+          security import "$RUNNER_TEMP/certificate.p12" \
             -k "$KEYCHAIN_PATH" \
             -P "$APPLE_CERTIFICATE_PASSWORD" \
             -T /usr/bin/codesign \
@@ -335,9 +339,9 @@ jobs:
       # Static linking via vcpkg — same approach as Apple Silicon and Windows.
       - name: Setup vcpkg
         run: |
-          git clone --depth 1 https://github.com/microsoft/vcpkg $HOME/vcpkg
-          $HOME/vcpkg/bootstrap-vcpkg.sh
-          echo "VCPKG_ROOT=$HOME/vcpkg" >> $GITHUB_ENV
+          git clone --depth 1 https://github.com/microsoft/vcpkg "$HOME/vcpkg"
+          "$HOME/vcpkg/bootstrap-vcpkg.sh"
+          echo "VCPKG_ROOT=$HOME/vcpkg" >> "$GITHUB_ENV"
 
       - name: Restore vcpkg cache
         id: vcpkg-cache
@@ -353,7 +357,7 @@ jobs:
         env:
           VCPKG_BINARY_SOURCES: "clear"
         run: |
-          $HOME/vcpkg/vcpkg install \
+          "$HOME/vcpkg/vcpkg" install \
             "harfbuzz[graphite2]:x64-osx" \
             fontconfig:x64-osx \
             freetype:x64-osx \
@@ -368,9 +372,11 @@ jobs:
 
       - name: Set macOS build environment
         run: |
-          echo "TECTONIC_DEP_BACKEND=vcpkg" >> $GITHUB_ENV
-          echo "CXXFLAGS=-std=c++17" >> $GITHUB_ENV
-          echo "CFLAGS=" >> $GITHUB_ENV
+          {
+            echo "TECTONIC_DEP_BACKEND=vcpkg"
+            echo "CXXFLAGS=-std=c++17"
+            echo "CFLAGS="
+          } >> "$GITHUB_ENV"
 
       - name: Import Apple certificate
         env:
@@ -391,8 +397,8 @@ jobs:
           security unlock-keychain -p "$KEYCHAIN_PASSWORD" "$KEYCHAIN_PATH"
 
           # Import certificate
-          echo "$APPLE_CERTIFICATE" | base64 --decode > $RUNNER_TEMP/certificate.p12
-          security import $RUNNER_TEMP/certificate.p12 \
+          echo "$APPLE_CERTIFICATE" | base64 --decode > "$RUNNER_TEMP/certificate.p12"
+          security import "$RUNNER_TEMP/certificate.p12" \
             -k "$KEYCHAIN_PATH" \
             -P "$APPLE_CERTIFICATE_PASSWORD" \
             -T /usr/bin/codesign \

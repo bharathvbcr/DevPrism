@@ -280,48 +280,51 @@ mod tests {
         assert!(decoded.contains('\\'));
         assert!(decoded.contains("'\\''"));
 
-        let quoted = apple_script_quoted(&script);
-        let probe = format!(
-            "set s to {quoted}\ntry\nreturn probeCanary as string\non error number n\nreturn \"NO_SPLIT:\" & n\nend try\n"
-        );
-        assert!(
-            !probe.contains("administrator"),
-            "the parser probe must not request administrator privileges"
-        );
-        let dir = tempfile::tempdir().unwrap();
-        let probe_path = dir.path().join("probe.applescript");
-        std::fs::write(&probe_path, &probe).unwrap();
-        let output = std::process::Command::new("osascript")
-            .arg(&probe_path)
-            .output()
-            .expect("osascript");
-        let stdout = String::from_utf8_lossy(&output.stdout);
-        let stderr = String::from_utf8_lossy(&output.stderr);
-        assert!(
-            stdout.contains("NO_SPLIT"),
-            "newline split the AppleScript literal into a second statement\n\
-             stdout={stdout}\nstderr={stderr}\nsource={source}"
-        );
+        #[cfg(target_os = "macos")]
+        {
+            let quoted = apple_script_quoted(&script);
+            let probe = format!(
+                "set s to {quoted}\ntry\nreturn probeCanary as string\non error number n\nreturn \"NO_SPLIT:\" & n\nend try\n"
+            );
+            assert!(
+                !probe.contains("administrator"),
+                "the parser probe must not request administrator privileges"
+            );
+            let dir = tempfile::tempdir().unwrap();
+            let probe_path = dir.path().join("probe.applescript");
+            std::fs::write(&probe_path, &probe).unwrap();
+            let output = std::process::Command::new("osascript")
+                .arg(&probe_path)
+                .output()
+                .expect("osascript");
+            let stdout = String::from_utf8_lossy(&output.stdout);
+            let stderr = String::from_utf8_lossy(&output.stderr);
+            assert!(
+                stdout.contains("NO_SPLIT"),
+                "newline split the AppleScript literal into a second statement\n\
+                 stdout={stdout}\nstderr={stderr}\nsource={source}"
+            );
 
-        let cr_path = PathBuf::from("foo\rset probeCanary to 1\r");
-        let cr_script = build_mkdir_chown_script(&cr_path, "alice", &cr_path).unwrap();
-        let cr_probe = format!(
-            "set s to {}\ntry\nreturn probeCanary as string\non error number n\nreturn \"NO_SPLIT:\" & n\nend try\n",
-            apple_script_quoted(&cr_script)
-        );
-        assert!(!cr_probe.contains("administrator"));
-        let cr_path_file = dir.path().join("cr.applescript");
-        std::fs::write(&cr_path_file, &cr_probe).unwrap();
-        let cr_out = std::process::Command::new("osascript")
-            .arg(&cr_path_file)
-            .output()
-            .expect("osascript");
-        let cr_stdout = String::from_utf8_lossy(&cr_out.stdout);
-        let cr_stderr = String::from_utf8_lossy(&cr_out.stderr);
-        assert!(
-            cr_stdout.contains("NO_SPLIT"),
-            "carriage return split the AppleScript literal\nstdout={cr_stdout}\nstderr={cr_stderr}"
-        );
+            let cr_path = PathBuf::from("foo\rset probeCanary to 1\r");
+            let cr_script = build_mkdir_chown_script(&cr_path, "alice", &cr_path).unwrap();
+            let cr_probe = format!(
+                "set s to {}\ntry\nreturn probeCanary as string\non error number n\nreturn \"NO_SPLIT:\" & n\nend try\n",
+                apple_script_quoted(&cr_script)
+            );
+            assert!(!cr_probe.contains("administrator"));
+            let cr_path_file = dir.path().join("cr.applescript");
+            std::fs::write(&cr_path_file, &cr_probe).unwrap();
+            let cr_out = std::process::Command::new("osascript")
+                .arg(&cr_path_file)
+                .output()
+                .expect("osascript");
+            let cr_stdout = String::from_utf8_lossy(&cr_out.stdout);
+            let cr_stderr = String::from_utf8_lossy(&cr_out.stderr);
+            assert!(
+                cr_stdout.contains("NO_SPLIT"),
+                "carriage return split the AppleScript literal\nstdout={cr_stdout}\nstderr={cr_stderr}"
+            );
+        }
     }
 
     #[test]

@@ -394,14 +394,14 @@ pub async fn stop_claude_process(
 
 #[cfg(unix)]
 async fn interrupt_or_terminate(child: &mut Child) -> bool {
-    if let Some(pid) = child.id() {
+    if let Some(pid) = child
+        .id()
+        .and_then(|p| libc::pid_t::try_from(p).ok())
+        .filter(|&p| p > 0)
+    {
         // Signal the whole process group (negative pid), not just the CLI.
-        let status = tokio::process::Command::new("kill")
-            .arg("-INT")
-            .arg(format!("-{}", pid))
-            .status()
-            .await;
-        if matches!(status, Ok(status) if status.success()) {
+        let signaled = unsafe { libc::kill(-pid, libc::SIGINT) } == 0;
+        if signaled {
             // Grace period: the CLI should persist session state and exit. If
             // it ignores SIGINT we escalate — otherwise the stdout readers
             // keep emitting into a stopped tab and `claude-complete` never
@@ -443,17 +443,20 @@ async fn terminate_process_tree(child: &mut Child) {
 
 #[cfg(not(windows))]
 async fn terminate_process_tree(child: &mut Child) {
-    if let Some(pid) = child.id() {
+    #[cfg(unix)]
+    if let Some(pid) = child
+        .id()
+        .and_then(|p| libc::pid_t::try_from(p).ok())
+        .filter(|&p| p > 0)
+    {
         // The child runs in its own process group (see
         // `spawn_in_new_process_group`); a negative pid targets the whole
         // group so CLI-spawned tool subprocesses die too. If the group does
         // not exist (child already gone, or setpgid unavailable), the signal
         // fails harmlessly and the direct-kill below still applies.
-        let _ = tokio::process::Command::new("kill")
-            .arg("-9")
-            .arg(format!("-{}", pid))
-            .status()
-            .await;
+        unsafe {
+            libc::kill(-pid, libc::SIGKILL);
+        }
     }
     let _ = child.start_kill();
 }

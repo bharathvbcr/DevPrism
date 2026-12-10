@@ -396,12 +396,12 @@ pub async fn stop_claude_process(
 async fn interrupt_or_terminate(child: &mut Child) -> bool {
     if let Some(pid) = child.id() {
         // Signal the whole process group (negative pid), not just the CLI.
-        let status = tokio::process::Command::new("kill")
-            .arg("-INT")
-            .arg(format!("-{}", pid))
-            .status()
-            .await;
-        if matches!(status, Ok(status) if status.success()) {
+        if crate::native_agent::manvi_resume_bridge::send_signal_to_process_group(
+            pid,
+            libc::SIGINT,
+        )
+        .is_ok()
+        {
             // Grace period: the CLI should persist session state and exit. If
             // it ignores SIGINT we escalate — otherwise the stdout readers
             // keep emitting into a stopped tab and `claude-complete` never
@@ -449,11 +449,10 @@ async fn terminate_process_tree(child: &mut Child) {
         // group so CLI-spawned tool subprocesses die too. If the group does
         // not exist (child already gone, or setpgid unavailable), the signal
         // fails harmlessly and the direct-kill below still applies.
-        let _ = tokio::process::Command::new("kill")
-            .arg("-9")
-            .arg(format!("-{}", pid))
-            .status()
-            .await;
+        let _ = crate::native_agent::manvi_resume_bridge::send_signal_to_process_group(
+            pid,
+            libc::SIGKILL,
+        );
     }
     let _ = child.start_kill();
 }

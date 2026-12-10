@@ -12,6 +12,8 @@ import { useUvSetupStore } from "@/stores/uv-setup-store";
 
 import { useSettingsStore } from "@/stores/settings-store";
 
+import { isNativeBackend } from "@/lib/agent-backend";
+
 import { useEffect, useMemo, useState } from "react";
 
 const DISMISS_KEY = "devprism.setup-banner-dismissed";
@@ -46,7 +48,8 @@ export function SetupReminderBanner({
 }: {
   onOpenSettings: () => void;
 }) {
-  const nativeAgentEnabled = useSettingsStore((s) => s.nativeAgentEnabled);
+  const agentBackend = useSettingsStore((s) => s.agentBackend);
+  const isNative = isNativeBackend(agentBackend);
 
   const onboardingDeferred = useSetupFlowStore((s) => s.onboardingDeferred);
 
@@ -73,7 +76,7 @@ export function SetupReminderBanner({
   }, [checkClaude, checkUv]);
 
   const setupHint = useMemo(() => {
-    if (nativeAgentEnabled) {
+    if (isNative) {
       if (uvStatus === "not-installed") {
         return {
           title: "Install Python (uv) for scientific workflows",
@@ -105,7 +108,7 @@ export function SetupReminderBanner({
 
       message: `Configure ${missing.join(" and ")} in Settings to unlock the full AI writing experience.`,
     };
-  }, [claudeStatus, nativeAgentEnabled, uvStatus]);
+  }, [claudeStatus, isNative, uvStatus]);
 
   if (dismissed || onboardingComplete || wizardActive) {
     return null;

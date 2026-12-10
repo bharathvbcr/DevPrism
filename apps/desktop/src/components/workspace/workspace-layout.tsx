@@ -30,6 +30,7 @@ import { buildCompileFixPrompt } from "@/lib/latex-compiler";
 import { canUseAiAssist } from "@/lib/ai-assist";
 import { useClaudeChatStore } from "@/stores/claude-chat-store";
 import { useSettingsStore } from "@/stores/settings-store";
+import { isNativeBackend } from "@/lib/agent-backend";
 import { dispatchOpenSettings } from "@/lib/home-flow-events";
 import {
   CHAT_DRAWER_OPEN_EVENT,
@@ -89,7 +90,8 @@ export function WorkspaceLayout() {
   const editorViewMode = useEditorViewModeStore((s) => s.mode);
   const compileError = useDocumentStore((s) => s.compileError);
   const aiCompileAssist = useSettingsStore((s) => s.aiCompileAssist);
-  const nativeAgentEnabled = useSettingsStore((s) => s.nativeAgentEnabled);
+  const agentBackend = useSettingsStore((s) => s.agentBackend);
+  const isNative = isNativeBackend(agentBackend);
   const previewVisible = usePreviewStore((s) => s.visible);
   const setPreviewVisible = usePreviewStore((s) => s.setVisible);
   const showWorkspaceBanner = useWorkspaceBannerStore((s) => s.show);
@@ -294,7 +296,7 @@ export function WorkspaceLayout() {
         return;
       }
       const fixWithAiAvailable =
-        (aiCompileAssist || nativeAgentEnabled) && canUseAiAssist();
+        (aiCompileAssist || isNative) && canUseAiAssist();
       showWorkspaceBanner({
         kind: "error",
         dedupeKey,
@@ -324,7 +326,7 @@ export function WorkspaceLayout() {
     aiCompileAssist,
     compileError,
     dismissWorkspaceBanner,
-    nativeAgentEnabled,
+    isNative,
     setPreviewVisible,
     showWorkspaceBanner,
   ]);

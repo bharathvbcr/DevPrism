@@ -95,12 +95,6 @@ interface SettingsState {
   /** Which agent runtime powers chat (Ollama, Groq API, Claude Code, Cursor CLI). */
   agentBackend: AgentBackend;
   setAgentBackend: (backend: AgentBackend) => void;
-  /**
-   * @deprecated Use `agentBackend`. True when a native backend (Ollama or Groq) is active.
-   */
-  nativeAgentEnabled: boolean;
-  /** @deprecated Use `setAgentBackend`. */
-  setNativeAgentEnabled: (enabled: boolean) => void;
   /** Groq model for native-groq backend (null = default llama-3.3-70b-versatile). */
   nativeGroqModel: string | null;
   setNativeGroqModel: (model: string | null) => void;
@@ -257,20 +251,7 @@ export const useSettingsStore = create<SettingsState>()(
       spellCheck: false,
       setSpellCheck: (enabled) => set({ spellCheck: enabled }),
       agentBackend: "native-ollama" as AgentBackend,
-      setAgentBackend: (backend) =>
-        set({
-          agentBackend: backend,
-          nativeAgentEnabled:
-            backend === "native-ollama" ||
-            backend === "native-api" ||
-            backend === "native-groq",
-        }),
-      nativeAgentEnabled: true,
-      setNativeAgentEnabled: (enabled) =>
-        set({
-          nativeAgentEnabled: enabled,
-          agentBackend: enabled ? "native-ollama" : "claude-code",
-        }),
+      setAgentBackend: (backend) => set({ agentBackend: backend }),
       nativeGroqModel: null,
       setNativeGroqModel: (model) =>
         set({
@@ -425,10 +406,7 @@ export const useSettingsStore = create<SettingsState>()(
           if (!isAgentBackend(s.agentBackend)) {
             s.agentBackend = migrateNativeAgentEnabled(s.nativeAgentEnabled);
           }
-          s.nativeAgentEnabled =
-            s.agentBackend === "native-ollama" ||
-            s.agentBackend === "native-api" ||
-            s.agentBackend === "native-groq";
+          delete s.nativeAgentEnabled;
         }
         if ("nativeNumCtx" in s) {
           s.nativeNumCtx = Math.min(

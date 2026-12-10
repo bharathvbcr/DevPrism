@@ -58,7 +58,7 @@ describe("Feature 12: Stale PDF Preservation in PdfPreview", () => {
       autoCompile: true,
       pdfDarkMode: false,
       aiCompileAssist: false,
-      nativeAgentEnabled: false,
+      agentBackend: "claude-code",
     });
 
     useDocumentStore.setState({

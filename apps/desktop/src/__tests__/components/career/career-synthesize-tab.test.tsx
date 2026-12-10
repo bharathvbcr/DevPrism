@@ -60,7 +60,7 @@ const settingsState = {
   resumeSkillGroups: [],
   setResumeSkillGroups: vi.fn(),
   aiAssistEnabled: true,
-  nativeAgentEnabled: true,
+  agentBackend: "native-ollama" as const,
   nativeNumCtx: null as number | null,
   nativeTemperature: null as number | null,
   nativeOllamaModel: "llama3.2",

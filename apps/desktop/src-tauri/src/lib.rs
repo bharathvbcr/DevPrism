@@ -29,8 +29,6 @@ mod proc;
 mod project_context;
 mod project_import;
 mod retry;
-#[allow(dead_code)]
-// proxy-integration wiring is in progress, see docs/SEMANTIC_LAYER_ARCHITECTURE.md
 mod semantic_layer;
 mod skills;
 mod slash_commands;

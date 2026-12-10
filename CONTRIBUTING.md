@@ -156,7 +156,13 @@ bun run lint      # check
 bun run lint:fix  # auto-fix
 ```
 
-Rust code follows standard `rustfmt` conventions.
+Rust code follows standard `rustfmt` conventions and strict Clippy lints (`unwrap_used` and `expect_used` are denied in production code).
+
+```bash
+bun run fmt:rust        # format Rust code
+bun run fmt:rust:check  # check Rust formatting
+bun run lint:rust       # run cargo clippy --all-targets -- -D warnings
+```
 
 ### Pre-commit Hook
 
@@ -166,7 +172,13 @@ The hook is set up automatically when you run `bun install`.
 
 ### CI
 
-A GitHub Actions workflow runs `biome ci` on every pull request and push to `main`. PRs that fail lint checks cannot be merged.
+A GitHub Actions workflow (`.github/workflows/lint.yml`) runs on every pull request and push to `main`:
+
+- `lint`: runs `biome ci`, documentation contract checks, and agent instruction checks.
+- `rust-fmt`: runs `cargo fmt --check` on every pull request and push to `main`.
+- `rust-clippy`: runs `cargo clippy --all-targets -- -D warnings` on pushes to `main` and on pull requests that modify `apps/desktop/src-tauri/**` or `.github/workflows/lint.yml` (skipping compilation while still reporting green on frontend-only pull requests).
+
+PRs that fail lint checks cannot be merged.
 
 ## Pull Request Process
 

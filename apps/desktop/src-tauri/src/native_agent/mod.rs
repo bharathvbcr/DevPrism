@@ -2,6 +2,8 @@
 //! Ollama admin stay in this module. The chat UI still receives `claude-output`
 //! and `claude-complete`.
 
+#![allow(dead_code)]
+
 pub mod delta_coalesce;
 pub mod manvi_resume_bridge;
 pub mod manvi_sidecar;
@@ -370,7 +372,7 @@ fn compact_tool_results(messages: &mut Value, budget_bytes: usize) -> Compaction
     // Walk oldest -> newest, skipping the system message (index 0) and stopping
     // two short of the end so the latest tool result stays intact.
     let last = arr.len().saturating_sub(2);
-    for i in 1..last {
+    for msg in arr.iter_mut().take(last).skip(1) {
         if over == 0 {
             break;
         }
@@ -379,14 +381,12 @@ fn compact_tool_results(messages: &mut Value, budget_bytes: usize) -> Compaction
         // models don't retain prior-turn images anyway). Measure the message
         // before/after so the accounting matches the real serialized reduction
         // (which also drops the `"images":` key bytes).
-        if arr[i].get("role").and_then(|r| r.as_str()) == Some("user")
-            && arr[i].get("images").is_some()
-        {
-            let before_len = arr[i].to_string().len();
-            if let Some(obj) = arr[i].as_object_mut() {
+        if msg.get("role").and_then(|r| r.as_str()) == Some("user") && msg.get("images").is_some() {
+            let before_len = msg.to_string().len();
+            if let Some(obj) = msg.as_object_mut() {
                 obj.remove("images");
             }
-            let saved = before_len.saturating_sub(arr[i].to_string().len());
+            let saved = before_len.saturating_sub(msg.to_string().len());
             if saved > 0 {
                 dropped.push("image attachment".to_string());
             }
@@ -394,20 +394,20 @@ fn compact_tool_results(messages: &mut Value, budget_bytes: usize) -> Compaction
             total -= saved.min(total);
             continue;
         }
-        if arr[i].get("role").and_then(|r| r.as_str()) == Some("tool") {
-            let name = arr[i]
+        if msg.get("role").and_then(|r| r.as_str()) == Some("tool") {
+            let name = msg
                 .get("tool_name")
                 .and_then(|n| n.as_str())
                 .unwrap_or("tool")
                 .to_string();
-            let old = arr[i]
+            let old = msg
                 .get("content")
                 .and_then(|c| c.as_str())
                 .map(|s| s.len())
                 .unwrap_or(0);
             let stub = format!("[earlier {name} result elided to fit the context window]");
             if stub.len() < old {
-                arr[i]["content"] = json!(stub);
+                msg["content"] = json!(stub);
                 let saved = old - stub.len();
                 dropped.push(format!("{name} result"));
                 over = over.saturating_sub(saved);
@@ -577,6 +577,7 @@ impl<S: FnMut(ollama::StreamDeltaKind, &str)> Drop for DeltaTailGuard<S> {
 
 /// Run one chat turn. Manvi owns the tool loop for local and Claude chat.
 #[tauri::command]
+#[allow(clippy::too_many_arguments)]
 pub async fn run_native_agent(
     window: WebviewWindow,
     project_path: String,
@@ -791,6 +792,7 @@ fn strip_inline_fences(s: &str) -> String {
 
 /// One-shot selection rewrite (no tools) for inline Rephrase/Expand/Edit actions.
 #[tauri::command]
+#[allow(clippy::too_many_arguments)]
 pub async fn inline_transform_text(
     text: String,
     action: String,
@@ -835,6 +837,7 @@ pub async fn inline_transform_text(
 
 /// Lightweight one-shot completion for predictive text, grammar hints, and suggestions.
 #[tauri::command]
+#[allow(clippy::too_many_arguments)]
 pub async fn ai_complete(
     prompt: String,
     system: Option<String>,
@@ -881,6 +884,7 @@ pub async fn ai_complete(
     result
 }
 
+#[allow(clippy::too_many_arguments)]
 async fn ai_complete_inner(
     user: String,
     system: Option<String>,
@@ -1329,6 +1333,7 @@ async fn ai_embed_inner(
 /// CLI backends are non-streaming, so they send the whole reply as a single
 /// chunk. Returns the fully-accumulated (fence-stripped) text.
 #[tauri::command]
+#[allow(clippy::too_many_arguments)]
 pub async fn ai_complete_stream(
     prompt: String,
     system: Option<String>,
@@ -1375,6 +1380,7 @@ pub async fn ai_complete_stream(
     result
 }
 
+#[allow(clippy::too_many_arguments)]
 async fn ai_complete_stream_inner(
     user: String,
     system: Option<String>,

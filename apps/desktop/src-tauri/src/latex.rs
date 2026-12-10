@@ -231,8 +231,8 @@ pub fn parse_structured_latex_errors(log: &str) -> Vec<LatexCompileErrorItem> {
         let message = line.trim_start_matches('!').trim().to_string();
         let mut file: Option<String> = None;
         let mut line_no: Option<u32> = None;
-        for j in i..(i + 10).min(lines.len()) {
-            let l = lines[j].trim();
+        for line_item in &lines[i..(i + 10).min(lines.len())] {
+            let l = line_item.trim();
             if line_no.is_none() {
                 line_no = parse_latex_line_number(l);
             }
@@ -1059,6 +1059,7 @@ fn is_generated_artifact(path: &Path) -> bool {
 /// Symlinks in the build dir are unlinked, never followed: `remove_dir_all` or
 /// descent through a planted link would delete (or compare against) trees
 /// outside the build dir. Depth-capped for the same reason as the copy.
+#[allow(dead_code)]
 fn prune_orphans(src: &Path, dst: &Path) {
     prune_orphans_at(src, dst, 0)
 }
@@ -1976,7 +1977,7 @@ fn compile_with_texlive(
         run_texlive_pass(
             &engine_path,
             &common_args,
-            &main_file_path,
+            main_file_path,
             work_dir,
             cancelled,
         )

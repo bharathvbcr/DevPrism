@@ -108,6 +108,7 @@ pub async fn spawn_agent_process(
     line_adapter: Option<LineAdapter>,
     activity_label: &str,
 ) -> Result<(), String> {
+    let _ = activity_label;
     let window_label = window.label().to_string();
     let process_key = process_key(&window_label, &tab_id);
 

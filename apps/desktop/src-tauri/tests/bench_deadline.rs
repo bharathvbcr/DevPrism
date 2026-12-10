@@ -10,7 +10,9 @@ use std::time::Duration;
 
 #[derive(Debug, PartialEq, Eq)]
 pub enum DeadlineError {
-    Exceeded { deadline_ms: u128 },
+    Exceeded {
+        deadline_ms: u128,
+    },
     /// The worker ended without sending a value (it panicked, or dropped the
     /// sender). That is not a successful measurement either.
     WorkerStopped,
@@ -47,8 +49,5 @@ pub fn hang_is_not_a_value() -> bool {
 }
 
 pub fn finished_work_is_a_value() -> bool {
-    matches!(
-        run_with_deadline(Duration::from_secs(2), || 7),
-        Ok(7)
-    )
+    matches!(run_with_deadline(Duration::from_secs(2), || 7), Ok(7))
 }

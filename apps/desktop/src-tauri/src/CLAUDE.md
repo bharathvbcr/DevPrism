@@ -31,3 +31,13 @@ past the cap so a flooding child cannot deadlock.
   `proc::tests::a_hanging_grandchild_does_not_block_the_timeout`.
 - Caller-supplied paths that reach a subprocess are confined to the project
   root and rejected if they begin with `-` (`export::resolve_project_relative`).
+
+## Formatting and Clippy
+
+Run local Rust checks from the repository root before pushing:
+
+- `bun run fmt:rust` — format Rust sources (`cargo fmt --manifest-path apps/desktop/src-tauri/Cargo.toml`)
+- `bun run fmt:rust:check` — verify Rust formatting (`cargo fmt --check`)
+- `bun run lint:rust` — run strict Clippy (`cargo clippy --manifest-path apps/desktop/src-tauri/Cargo.toml --all-targets -- -D warnings`)
+
+`Cargo.toml` denies `clippy::unwrap_used` and `clippy::expect_used` in production code (tests are exempted via `#![cfg_attr(test, allow(...))]` in `src/lib.rs`). In CI (`.github/workflows/lint.yml`), `rust-fmt` runs on every PR and `main` push, while `rust-clippy` runs on `main` pushes and PRs touching `apps/desktop/src-tauri/**` or `.github/workflows/lint.yml` (skipping compilation on frontend-only PRs while still reporting green).

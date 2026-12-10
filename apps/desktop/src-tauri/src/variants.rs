@@ -35,6 +35,7 @@ fn compute_sha256(bytes: &[u8]) -> String {
 }
 
 /// Target seniority levels recognized by Vani and the Resume Organizer.
+#[allow(dead_code)]
 #[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 #[serde(rename_all = "lowercase")]
 pub enum SeniorityLevel {
@@ -274,8 +275,7 @@ const COPY_MAX_BYTES: u64 = 32 * 1024 * 1024;
 fn copy_master_tree(src: &Path, dst: &Path) -> io::Result<()> {
     let src_meta = fs::symlink_metadata(src)?;
     if src_meta.file_type().is_symlink() {
-        return Err(io::Error::new(
-            io::ErrorKind::Other,
+        return Err(io::Error::other(
             "refusing to follow symlink while copying master tree",
         ));
     }
@@ -293,15 +293,11 @@ fn copy_master_tree_inner(
     bytes: &mut u64,
 ) -> io::Result<()> {
     if depth > COPY_MAX_DEPTH {
-        return Err(io::Error::new(
-            io::ErrorKind::Other,
-            "copy loop cap exceeded",
-        ));
+        return Err(io::Error::other("copy loop cap exceeded"));
     }
     let src_meta = fs::symlink_metadata(src)?;
     if src_meta.file_type().is_symlink() {
-        return Err(io::Error::new(
-            io::ErrorKind::Other,
+        return Err(io::Error::other(
             "refusing to follow symlink while copying master tree",
         ));
     }
@@ -309,10 +305,7 @@ fn copy_master_tree_inner(
         let entry = entry?;
         *entries += 1;
         if *entries > COPY_MAX_ENTRIES {
-            return Err(io::Error::new(
-                io::ErrorKind::Other,
-                "copy loop cap exceeded",
-            ));
+            return Err(io::Error::other("copy loop cap exceeded"));
         }
         let name = entry.file_name();
         let name_str = name.to_string_lossy();
@@ -334,20 +327,14 @@ fn copy_master_tree_inner(
             }
             // The next level would exceed the cap. Do not create it.
             if depth >= COPY_MAX_DEPTH {
-                return Err(io::Error::new(
-                    io::ErrorKind::Other,
-                    "copy loop cap exceeded",
-                ));
+                return Err(io::Error::other("copy loop cap exceeded"));
             }
             let child = dst.subdir(&name)?;
             copy_master_tree_inner(&src_path, &child, depth + 1, entries, bytes)?;
         } else if ft.is_file() {
             let len = fs::symlink_metadata(&src_path)?.len();
             if bytes.saturating_add(len) > COPY_MAX_BYTES {
-                return Err(io::Error::new(
-                    io::ErrorKind::Other,
-                    "copy size cap exceeded",
-                ));
+                return Err(io::Error::other("copy size cap exceeded"));
             }
             *bytes += len;
             let mut input = open_read_nofollow(&src_path)?;
@@ -551,6 +538,7 @@ pub(crate) fn create_variant_blocking(
     )
 }
 
+#[allow(clippy::too_many_arguments)]
 pub(crate) fn create_variant_extended_blocking(
     project_root: &str,
     name: &str,
@@ -568,7 +556,7 @@ pub(crate) fn create_variant_extended_blocking(
         return Err("Version name cannot be empty.".to_string());
     }
     if let Some(score) = ats_score {
-        if score < 0 || score > 100 {
+        if !(0..=100).contains(&score) {
             return Err("ATS score must be between 0 and 100.".to_string());
         }
     }
@@ -688,6 +676,7 @@ pub(crate) fn update_variant_blocking(
     )
 }
 
+#[allow(clippy::too_many_arguments)]
 pub(crate) fn update_variant_extended_blocking(
     project_root: &str,
     variant_id: &str,
@@ -704,7 +693,7 @@ pub(crate) fn update_variant_extended_blocking(
         return Err("Invalid version id.".to_string());
     }
     if let Some(score) = ats_score {
-        if score < 0 || score > 100 {
+        if !(0..=100).contains(&score) {
             return Err("ATS score must be between 0 and 100.".to_string());
         }
     }
@@ -914,6 +903,7 @@ pub async fn variant_get(project_root: String, variant_id: String) -> Result<Var
 /// Create a new tailored version by snapshotting the master's source into
 /// `<owner>/.prism/variants/<slug>/` and return it.
 #[tauri::command]
+#[allow(clippy::too_many_arguments)]
 pub async fn variant_create(
     project_root: String,
     name: String,
@@ -946,6 +936,7 @@ pub async fn variant_create(
 
 /// Compatibility alias for `variant_create`.
 #[tauri::command]
+#[allow(clippy::too_many_arguments)]
 pub async fn create_variant(
     project_root: String,
     name: String,
@@ -976,6 +967,7 @@ pub async fn create_variant(
 /// Patch a version's metadata (name / status / target text). Any `None` field
 /// is left unchanged.
 #[tauri::command]
+#[allow(clippy::too_many_arguments)]
 pub async fn variant_update(
     project_root: String,
     variant_id: String,
@@ -1008,6 +1000,7 @@ pub async fn variant_update(
 
 /// Compatibility alias for `variant_update`.
 #[tauri::command]
+#[allow(clippy::too_many_arguments)]
 pub async fn update_variant(
     project_root: String,
     variant_id: String,

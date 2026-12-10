@@ -1345,10 +1345,7 @@ mod tests {
                 1 => r#"{"id":"ghost","ok":true,"result":{}}"#.to_string(),
                 // Not JSON, not even close.
                 2 => "this is not json".to_string(),
-                _ => format!(
-                    r#"{{"id":"{}","ok":true,"result":{{}}}}"#,
-                    format!("done-{i}")
-                ),
+                _ => format!(r#"{{"id":"done-{i}","ok":true,"result":{{}}}}"#),
             };
             if route_line(&noise, &pending) {
                 panic!("noise line {noise} completed a call");

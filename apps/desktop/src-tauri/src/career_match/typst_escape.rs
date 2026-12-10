@@ -150,12 +150,12 @@ pub fn validate_typst_string(literal: &str) -> SlotValidation {
             backslashes += 1;
             continue;
         }
-        if *ch == '"' && backslashes % 2 == 0 {
+        if *ch == '"' && backslashes.is_multiple_of(2) {
             return SlotValidation::Invalid("unescaped quote");
         }
         backslashes = 0;
     }
-    if backslashes % 2 != 0 {
+    if !backslashes.is_multiple_of(2) {
         return SlotValidation::Invalid("trailing escape");
     }
     SlotValidation::Ok
@@ -361,7 +361,10 @@ mod tests {
                     bs += 1;
                     continue;
                 }
-                assert!(!(ch == '"' && bs % 2 == 0), "unescaped quote in {lit:?}");
+                assert!(
+                    !(ch == '"' && bs.is_multiple_of(2)),
+                    "unescaped quote in {lit:?}"
+                );
                 bs = 0;
             }
         }

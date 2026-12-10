@@ -625,7 +625,7 @@ pub async fn manvi_tailor_resume(
                 if n == 0 {
                     break;
                 }
-                let mut tail = stderr_tail_clone.lock().unwrap();
+                let mut tail = stderr_tail_clone.lock().unwrap_or_else(|e| e.into_inner());
                 tail.extend_from_slice(&buf[..n]);
                 if tail.len() > MAX_STDERR_TAIL_BYTES {
                     let excess = tail.len() - MAX_STDERR_TAIL_BYTES;
@@ -1081,7 +1081,7 @@ mod tests {
         let exact_payload_len = MAX_LINE_BYTES - overhead;
         let mut exact_line = String::with_capacity(MAX_LINE_BYTES);
         exact_line.push_str(prefix);
-        exact_line.extend(std::iter::repeat('a').take(exact_payload_len));
+        exact_line.extend(std::iter::repeat_n('a', exact_payload_len));
         exact_line.push_str(suffix);
         assert_eq!(exact_line.len(), MAX_LINE_BYTES);
 
@@ -1095,7 +1095,7 @@ mod tests {
         // 2. Line exceeding MAX_LINE_BYTES by 1 byte (non-whitespace payload)
         let mut oversized_line = String::with_capacity(MAX_LINE_BYTES + 1);
         oversized_line.push_str(prefix);
-        oversized_line.extend(std::iter::repeat('a').take(exact_payload_len + 1));
+        oversized_line.extend(std::iter::repeat_n('a', exact_payload_len + 1));
         oversized_line.push_str(suffix);
         assert_eq!(oversized_line.len(), MAX_LINE_BYTES + 1);
         assert!(
@@ -1420,6 +1420,7 @@ mod tests {
 
     #[tokio::test]
     #[cfg(unix)]
+    #[allow(clippy::await_holding_lock)]
     async fn test_subprocess_pipe_fd3_protocol() {
         let _lock = TEST_ENV_LOCK.lock().unwrap_or_else(|e| e.into_inner());
         let temp_dir = tempfile::tempdir().unwrap();
@@ -1532,6 +1533,7 @@ exit 0
 
     #[tokio::test]
     #[cfg(unix)]
+    #[allow(clippy::await_holding_lock)]
     async fn test_signal_escalation_kills_unresponsive_child() {
         let _lock = TEST_ENV_LOCK.lock().unwrap_or_else(|e| e.into_inner());
         let temp_dir = tempfile::tempdir().unwrap();

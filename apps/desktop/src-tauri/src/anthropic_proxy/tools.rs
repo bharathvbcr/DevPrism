@@ -243,10 +243,8 @@ fn repair_balanced_json(value: String) -> Option<String> {
             '"' => in_string = true,
             '{' => stack.push('}'),
             '[' => stack.push(']'),
-            '}' | ']' => {
-                if stack.last().copied() == Some(ch) {
-                    stack.pop();
-                }
+            '}' | ']' if stack.last().copied() == Some(ch) => {
+                stack.pop();
             }
             _ => {}
         }
@@ -447,12 +445,12 @@ fn quote_unquoted_object_keys(value: &str) -> String {
 
 fn normalize_single_quoted_strings(value: &str) -> String {
     let mut output = String::with_capacity(value.len());
-    let mut chars = value.chars().peekable();
+    let chars = value.chars().peekable();
     let mut in_double_string = false;
     let mut in_single_string = false;
     let mut escaped = false;
 
-    while let Some(ch) = chars.next() {
+    for ch in chars {
         if in_double_string {
             output.push(ch);
             if escaped {

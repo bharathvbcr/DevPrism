@@ -6,6 +6,10 @@ on:
   push:
     branches: [main]
 
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
 jobs:
   lint:
     runs-on: ubuntu-latest
@@ -39,3 +43,63 @@ jobs:
         env:
           BENCH_SMOKE: "1"
         run: bun run --filter=@devprism/desktop bench -- --smoke --skip-rust
+
+  rust-fmt:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          components: rustfmt
+
+      - name: Rust format check
+        run: cargo fmt --manifest-path apps/desktop/src-tauri/Cargo.toml --check
+
+  rust-clippy:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: ${{ github.event_name == 'pull_request' && 0 || 1 }}
+
+      - name: Check Rust changes
+        id: changes
+        shell: bash
+        run: |
+          set -euo pipefail
+          if [ "${{ github.event_name }}" = "push" ]; then
+            echo "should_run=true" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          changed_files="$(git diff --name-only "${{ github.event.pull_request.base.sha }}...${{ github.event.pull_request.head.sha }}")"
+          if printf '%s\n' "$changed_files" | grep -Eq '^(apps/desktop/src-tauri/|\.github/workflows/lint\.yml$)'; then
+            echo "should_run=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "should_run=false" >> "$GITHUB_OUTPUT"
+            echo "No Rust or lint workflow changes detected; skipping Clippy."
+          fi
+
+      - name: Install Linux dependencies
+        if: steps.changes.outputs.should_run == 'true'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y \
+            libwebkit2gtk-4.1-dev libappindicator3-dev librsvg2-dev patchelf \
+            autoconf autoconf-archive automake libtool pkg-config \
+            libgraphite2-dev libicu-dev libfontconfig1-dev libharfbuzz-dev \
+            libssl-dev libfreetype-dev libpng-dev zlib1g-dev
+
+      - uses: dtolnay/rust-toolchain@stable
+        if: steps.changes.outputs.should_run == 'true'
+        with:
+          components: clippy
+
+      - uses: swatinem/rust-cache@v2
+        if: steps.changes.outputs.should_run == 'true'
+        with:
+          workspaces: apps/desktop/src-tauri -> target
+
+      - name: Rust Clippy
+        if: steps.changes.outputs.should_run == 'true'
+        run: cargo clippy --manifest-path apps/desktop/src-tauri/Cargo.toml --all-targets -- -D warnings

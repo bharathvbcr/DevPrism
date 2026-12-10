@@ -81,7 +81,6 @@ fn meta_content_hash(meta: &serde_json::Value) -> Option<String> {
         .map(str::to_string)
 }
 
-
 fn find_source_by_uri(
     conn: &Connection,
     uri: &str,
@@ -664,8 +663,8 @@ pub fn delete_kb_source(conn: &Connection, source_id: &str) -> Result<(), String
 #[cfg(test)]
 mod tests {
 
-    use sha1::{Digest, Sha1};
     use super::*;
+    use sha1::{Digest, Sha1};
 
     fn content_hash(bytes: &[u8]) -> String {
         let digest = Sha1::digest(bytes);
@@ -703,7 +702,6 @@ mod tests {
         assert_eq!(counted as usize, listed.len());
         assert!(counted >= 2);
     }
-
 
     fn chunk_of(text: &str, title: &str) -> PreparedChunk {
         PreparedChunk {

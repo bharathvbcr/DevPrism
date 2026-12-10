@@ -40,6 +40,7 @@ mod plugins {
     pub(crate) use super::path_guard_src as path_guard;
 }
 
+#[allow(dead_code)]
 #[path = "../src/variants.rs"]
 mod variants;
 

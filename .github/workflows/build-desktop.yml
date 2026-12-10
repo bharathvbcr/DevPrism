@@ -12,7 +12,7 @@ on:
       - "v*"
 
 permissions:
-  contents: write
+  contents: read
 
 concurrency:
   group: build-desktop-${{ github.ref }}
@@ -29,6 +29,10 @@ jobs:
   build-windows:
     timeout-minutes: 150
     runs-on: windows-latest
+    permissions:
+      contents: read
+      id-token: write
+      attestations: write
     steps:
       - uses: actions/checkout@v4
         with:
@@ -99,6 +103,10 @@ jobs:
           ZOTERO_CONSUMER_SECRET: ${{ secrets.ZOTERO_CONSUMER_SECRET }}
         run: bash scripts/ci-tauri-build.sh x86_64-pc-windows-msvc
 
+      - name: Verify bundles and generate checksums
+        shell: bash
+        run: bash scripts/ci-verify-bundles.sh windows x86_64-pc-windows-msvc
+
       - name: Collect updater artifacts
         id: collect
         shell: bash
@@ -109,6 +117,13 @@ jobs:
           if [ -n "$TAURI_SIGNING_PRIVATE_KEY" ]; then EXPECT="--expect-signed"; fi
           bash scripts/ci-collect-updater.sh windows x86_64-pc-windows-msvc $EXPECT
 
+      - name: Attest build provenance
+        uses: actions/attest-build-provenance@v2
+        with:
+          subject-path: |
+            apps/desktop/src-tauri/target/x86_64-pc-windows-msvc/release/bundle/**/*-setup.exe
+            apps/desktop/src-tauri/target/x86_64-pc-windows-msvc/release/bundle/**/*.msi
+
       - name: Upload build artifacts
         uses: actions/upload-artifact@v4
         with:
@@ -117,7 +132,8 @@ jobs:
             apps/desktop/src-tauri/target/x86_64-pc-windows-msvc/release/bundle/**/*.exe
             apps/desktop/src-tauri/target/x86_64-pc-windows-msvc/release/bundle/**/*.msi
             apps/desktop/src-tauri/target/x86_64-pc-windows-msvc/release/bundle/**/*.sig
-          if-no-files-found: warn
+            apps/desktop/src-tauri/target/x86_64-pc-windows-msvc/release/bundle/SHA256SUMS.txt
+          if-no-files-found: error
 
     outputs:
       sig: ${{ steps.collect.outputs.sig }}
@@ -129,6 +145,10 @@ jobs:
   build-macos:
     timeout-minutes: 150
     runs-on: macos-14
+    permissions:
+      contents: read
+      id-token: write
+      attestations: write
     steps:
       - uses: actions/checkout@v4
         with:
@@ -288,6 +308,10 @@ jobs:
             -p "${TAURI_SIGNING_PRIVATE_KEY_PASSWORD:-}" \
             "$TAR_PATH"
 
+      - name: Verify bundles and generate checksums
+        shell: bash
+        run: bash scripts/ci-verify-bundles.sh macos aarch64-apple-darwin
+
       - name: Collect updater artifacts
         id: collect
         shell: bash
@@ -298,6 +322,13 @@ jobs:
           if [ -n "$TAURI_SIGNING_PRIVATE_KEY" ]; then EXPECT="--expect-signed"; fi
           bash scripts/ci-collect-updater.sh macos aarch64-apple-darwin $EXPECT
 
+      - name: Attest build provenance
+        uses: actions/attest-build-provenance@v2
+        with:
+          subject-path: |
+            apps/desktop/src-tauri/target/aarch64-apple-darwin/release/bundle/**/*.dmg
+            apps/desktop/src-tauri/target/aarch64-apple-darwin/release/bundle/**/*.app.tar.gz
+
       - name: Upload build artifacts
         uses: actions/upload-artifact@v4
         with:
@@ -306,7 +337,8 @@ jobs:
             apps/desktop/src-tauri/target/aarch64-apple-darwin/release/bundle/**/*.dmg
             apps/desktop/src-tauri/target/aarch64-apple-darwin/release/bundle/**/*.app.tar.gz
             apps/desktop/src-tauri/target/aarch64-apple-darwin/release/bundle/**/*.sig
-          if-no-files-found: warn
+            apps/desktop/src-tauri/target/aarch64-apple-darwin/release/bundle/SHA256SUMS.txt
+          if-no-files-found: error
 
     outputs:
       sig: ${{ steps.collect.outputs.sig }}
@@ -323,6 +355,10 @@ jobs:
   build-macos-intel:
     timeout-minutes: 180
     runs-on: macos-15-intel
+    permissions:
+      contents: read
+      id-token: write
+      attestations: write
     steps:
       - uses: actions/checkout@v4
         with:
@@ -479,6 +515,10 @@ jobs:
             -p "${TAURI_SIGNING_PRIVATE_KEY_PASSWORD:-}" \
             "$TAR_PATH"
 
+      - name: Verify bundles and generate checksums
+        shell: bash
+        run: bash scripts/ci-verify-bundles.sh macos-intel x86_64-apple-darwin
+
       - name: Collect updater artifacts
         id: collect
         shell: bash
@@ -489,6 +529,13 @@ jobs:
           if [ -n "$TAURI_SIGNING_PRIVATE_KEY" ]; then EXPECT="--expect-signed"; fi
           bash scripts/ci-collect-updater.sh macos-intel x86_64-apple-darwin $EXPECT
 
+      - name: Attest build provenance
+        uses: actions/attest-build-provenance@v2
+        with:
+          subject-path: |
+            apps/desktop/src-tauri/target/x86_64-apple-darwin/release/bundle/**/*.dmg
+            apps/desktop/src-tauri/target/x86_64-apple-darwin/release/bundle/**/*.app.tar.gz
+
       - name: Upload build artifacts
         uses: actions/upload-artifact@v4
         with:
@@ -497,7 +544,8 @@ jobs:
             apps/desktop/src-tauri/target/x86_64-apple-darwin/release/bundle/**/*.dmg
             apps/desktop/src-tauri/target/x86_64-apple-darwin/release/bundle/**/*.app.tar.gz
             apps/desktop/src-tauri/target/x86_64-apple-darwin/release/bundle/**/*.sig
-          if-no-files-found: warn
+            apps/desktop/src-tauri/target/x86_64-apple-darwin/release/bundle/SHA256SUMS.txt
+          if-no-files-found: error
 
     outputs:
       sig: ${{ steps.collect.outputs.sig }}
@@ -509,6 +557,10 @@ jobs:
   build-linux:
     timeout-minutes: 120
     runs-on: ubuntu-22.04
+    permissions:
+      contents: read
+      id-token: write
+      attestations: write
     steps:
       - uses: actions/checkout@v4
         with:
@@ -550,6 +602,10 @@ jobs:
           CFLAGS: ""
         run: bash scripts/ci-tauri-build.sh x86_64-unknown-linux-gnu
 
+      - name: Verify bundles and generate checksums
+        shell: bash
+        run: bash scripts/ci-verify-bundles.sh linux x86_64-unknown-linux-gnu
+
       - name: Collect updater artifacts
         id: collect
         shell: bash
@@ -560,6 +616,14 @@ jobs:
           if [ -n "$TAURI_SIGNING_PRIVATE_KEY" ]; then EXPECT="--expect-signed"; fi
           bash scripts/ci-collect-updater.sh linux x86_64-unknown-linux-gnu $EXPECT
 
+      - name: Attest build provenance
+        uses: actions/attest-build-provenance@v2
+        with:
+          subject-path: |
+            apps/desktop/src-tauri/target/x86_64-unknown-linux-gnu/release/bundle/**/*.deb
+            apps/desktop/src-tauri/target/x86_64-unknown-linux-gnu/release/bundle/**/*.rpm
+            apps/desktop/src-tauri/target/x86_64-unknown-linux-gnu/release/bundle/**/*.AppImage
+
       - name: Upload build artifacts
         uses: actions/upload-artifact@v4
         with:
@@ -569,7 +633,8 @@ jobs:
             apps/desktop/src-tauri/target/x86_64-unknown-linux-gnu/release/bundle/**/*.rpm
             apps/desktop/src-tauri/target/x86_64-unknown-linux-gnu/release/bundle/**/*.AppImage
             apps/desktop/src-tauri/target/x86_64-unknown-linux-gnu/release/bundle/**/*.sig
-          if-no-files-found: warn
+            apps/desktop/src-tauri/target/x86_64-unknown-linux-gnu/release/bundle/SHA256SUMS.txt
+          if-no-files-found: error
 
     outputs:
       sig: ${{ steps.collect.outputs.sig }}
@@ -582,6 +647,8 @@ jobs:
     needs: [build-windows, build-macos, build-macos-intel, build-linux]
     runs-on: ubuntu-latest
     if: startsWith(github.ref, 'refs/tags/v') || inputs.release_tag != ''
+    permissions:
+      contents: write
 
     steps:
       - uses: actions/checkout@v4
@@ -682,39 +749,14 @@ jobs:
           gh release view "$TAG" > /dev/null 2>&1 || \
             gh release create "$TAG" --title "DevPrism $TAG" --generate-notes --draft
 
-      - name: Rename and upload assets
+      - name: Rename, verify checksums, and upload assets
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
           TAG="${{ steps.tag.outputs.tag }}"
-          mkdir -p upload
-
-          copy_first() {
-            local dir="$1" name="$2" dest="$3"
-            local match
-            match=$(find "$dir" -name "$name" 2>/dev/null | head -1 || true)
-            if [ -n "$match" ]; then
-              cp "$match" "$dest"
-              echo "  $dest"
-            fi
-          }
-
-          # Rename platform artifacts to version-free names
-          copy_first artifacts/desktop-macos "*.dmg" upload/DevPrism-macOS.dmg
-          copy_first artifacts/desktop-macos "*.app.tar.gz" upload/DevPrism-macOS.app.tar.gz
-          copy_first artifacts/desktop-macos-intel "*.dmg" upload/DevPrism-macOS-Intel.dmg
-          copy_first artifacts/desktop-macos-intel "*.app.tar.gz" upload/DevPrism-macOS-Intel.app.tar.gz
-          copy_first artifacts/desktop-windows "*-setup.exe" upload/DevPrism-Windows-setup.exe
-          copy_first artifacts/desktop-windows "*.msi" upload/DevPrism-Windows.msi
-          copy_first artifacts/desktop-linux "*.deb" upload/DevPrism-Linux.deb
-          copy_first artifacts/desktop-linux "*.rpm" upload/DevPrism-Linux.rpm
-          copy_first artifacts/desktop-linux "*.AppImage" upload/DevPrism-Linux.AppImage
-
-          cp latest.json upload/
+          bash scripts/ci-prepare-release.sh artifacts upload latest.json
 
           echo "==> Uploading:"
-          ls -la upload/
-
           for file in upload/*; do
             [ -f "$file" ] || continue
             gh release upload "$TAG" "$file" --clobber

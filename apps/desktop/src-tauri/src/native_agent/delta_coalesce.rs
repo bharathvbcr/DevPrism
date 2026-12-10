@@ -152,10 +152,11 @@ mod forwarder_tests {
     use super::*;
 
     type Recording = Vec<(StreamDeltaKind, String)>;
+    type SharedRecording = std::rc::Rc<std::cell::RefCell<Recording>>;
 
     fn recorder() -> (
         DeltaForwarder<impl FnMut(StreamDeltaKind, &str)>,
-        std::rc::Rc<std::cell::RefCell<Recording>>,
+        SharedRecording,
     ) {
         let captured: std::rc::Rc<std::cell::RefCell<Recording>> =
             std::rc::Rc::new(std::cell::RefCell::new(Vec::new()));
@@ -205,7 +206,7 @@ mod forwarder_tests {
                         .map(|i| format!("t{i}"))
                         .collect::<String>()
                 );
-                assert_eq!(out.borrow().len() <= 1, true);
+                assert!(out.borrow().len() <= 1);
             }
         }
     }

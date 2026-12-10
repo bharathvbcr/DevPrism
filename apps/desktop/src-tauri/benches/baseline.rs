@@ -13,9 +13,7 @@ use std::path::PathBuf;
 use std::process::ExitCode;
 use std::time::{Duration, Instant};
 
-use claude_prism_desktop_lib::career_typst::engine::{
-    compile_resume_pdf, TypstCompileResult,
-};
+use claude_prism_desktop_lib::career_typst::engine::{compile_resume_pdf, TypstCompileResult};
 
 const THIRTY_PAGE: &str = include_str!("fixtures/thirty-page.typ");
 const ONE_PAGE: &str = "\
@@ -272,8 +270,8 @@ fn write_report(value: &serde_json::Value) -> Result<(), String> {
     if let Some(parent) = path.parent() {
         fs::create_dir_all(parent).map_err(|err| format!("create {}: {err}", parent.display()))?;
     }
-    let body = serde_json::to_vec_pretty(value)
-        .map_err(|err| format!("serialize report: {err}"))?;
+    let body =
+        serde_json::to_vec_pretty(value).map_err(|err| format!("serialize report: {err}"))?;
     fs::write(&path, body).map_err(|err| format!("write {}: {err}", path.display()))?;
     Ok(())
 }

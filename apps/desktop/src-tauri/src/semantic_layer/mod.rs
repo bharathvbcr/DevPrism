@@ -357,9 +357,11 @@ mod tests {
 
     #[test]
     fn shared_cache_lookup_and_store_round_trip() {
-        let mut config = SemanticLayerConfig::default();
-        config.enabled = true;
-        config.cache_enabled = true;
+        let config = SemanticLayerConfig {
+            enabled: true,
+            cache_enabled: true,
+            ..Default::default()
+        };
         sync_semantic_layer_config(config).unwrap();
 
         semantic_cache_store(

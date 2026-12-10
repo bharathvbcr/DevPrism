@@ -669,7 +669,7 @@ fn map_walk(dir: &Path, depth: usize, prefix: &str, lines: &mut Vec<String>, cou
             files.push(name);
         }
     }
-    dirs.sort_by(|a, b| a.0.to_lowercase().cmp(&b.0.to_lowercase()));
+    dirs.sort_by_key(|a| a.0.to_lowercase());
     files.sort_by_key(|f| f.to_lowercase());
 
     let total = dirs.len() + files.len();

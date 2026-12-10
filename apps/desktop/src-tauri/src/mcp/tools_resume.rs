@@ -1128,7 +1128,7 @@ pub async fn execute_resume_tool(
                             );
                         }
                         let section_order = db_clone
-                            .with_conn(|conn| career_db::list_personas_blocking(conn))?
+                            .with_conn(career_db::list_personas_blocking)?
                             .into_iter()
                             .find(|p| p.id == persona_id)
                             .map(|p| p.section_order)

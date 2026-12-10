@@ -156,17 +156,23 @@ bun run lint      # check
 bun run lint:fix  # auto-fix
 ```
 
-Rust code follows standard `rustfmt` conventions.
+Rust code follows standard `rustfmt` conventions and is linted with Clippy (`unwrap_used` and `expect_used` are denied in production code via `apps/desktop/src-tauri/Cargo.toml`).
+
+```bash
+bun run fmt:rust        # format Rust code with cargo fmt
+bun run fmt:rust:check  # verify Rust formatting without modifying files
+bun run lint:rust       # run cargo clippy --all-targets -- -D warnings
+```
 
 ### Pre-commit Hook
 
-A [Husky](https://typicode.github.io/husky/) pre-commit hook runs automatically on every commit. It checks and auto-fixes staged files via `biome check --staged --write`, so lint issues are caught before they reach the repository.
+A [Husky](https://typicode.github.io/husky/) pre-commit hook runs automatically on every commit. It checks and auto-fixes staged TypeScript/React files via `biome check --staged --write`, and formats staged `.rs` files with `rustfmt` (auto-formatting and re-staging on a clean working tree, or running `rustfmt --check` without modifying files when unstaged changes exist). Frontend-only commits with no staged `.rs` files skip the Rust check and do not require `rustfmt`.
 
 The hook is set up automatically when you run `bun install`.
 
 ### CI
 
-A GitHub Actions workflow runs `biome ci` on every pull request and push to `main`. PRs that fail lint checks cannot be merged.
+A GitHub Actions workflow runs `biome ci`, documentation and agent-instruction contract checks, `cargo fmt --check`, and `cargo clippy --all-targets -- -D warnings` on every pull request and push to `main`. PRs that fail lint checks cannot be merged.
 
 ## Pull Request Process
 

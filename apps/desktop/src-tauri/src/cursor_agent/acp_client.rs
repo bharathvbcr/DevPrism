@@ -15,6 +15,7 @@ use super::stream_adapter;
 
 struct AcpSession {
     child: Child,
+    #[allow(dead_code)]
     session_id: Option<String>,
 }
 

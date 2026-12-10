@@ -638,7 +638,7 @@ fn test_edge_case_max_line_cap_rejection_boundary() {
     // Exactly 8 MiB (MAX_LINE_BYTES)
     let mut line_8mb = String::with_capacity(MAX_LINE_BYTES);
     line_8mb.push_str(prefix);
-    line_8mb.extend(std::iter::repeat('z').take(MAX_LINE_BYTES - overhead));
+    line_8mb.extend(std::iter::repeat_n('z', MAX_LINE_BYTES - overhead));
     line_8mb.push_str(suffix);
     assert_eq!(line_8mb.len(), MAX_LINE_BYTES);
 
@@ -650,7 +650,7 @@ fn test_edge_case_max_line_cap_rejection_boundary() {
     // 8 MiB + 1 byte
     let mut line_oversized = String::with_capacity(MAX_LINE_BYTES + 1);
     line_oversized.push_str(prefix);
-    line_oversized.extend(std::iter::repeat('z').take(MAX_LINE_BYTES - overhead + 1));
+    line_oversized.extend(std::iter::repeat_n('z', MAX_LINE_BYTES - overhead + 1));
     line_oversized.push_str(suffix);
     assert_eq!(line_oversized.len(), MAX_LINE_BYTES + 1);
 

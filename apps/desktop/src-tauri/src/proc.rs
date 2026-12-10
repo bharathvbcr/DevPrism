@@ -86,12 +86,9 @@ impl ProcError {
 /// Reading must happen concurrently with waiting: a child that fills the OS
 /// pipe buffer blocks on write, and if we were only polling `try_wait` it would
 /// never exit — a deadlock that looks exactly like the hang we are preventing.
-fn spawn_readers(
-    child: &mut Child,
-) -> (
-    Option<std::thread::JoinHandle<Vec<u8>>>,
-    Option<std::thread::JoinHandle<Vec<u8>>>,
-) {
+type ReaderHandle = Option<std::thread::JoinHandle<Vec<u8>>>;
+
+fn spawn_readers(child: &mut Child) -> (ReaderHandle, ReaderHandle) {
     let out = child
         .stdout
         .take()

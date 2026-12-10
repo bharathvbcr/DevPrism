@@ -200,6 +200,7 @@ fn accumulated_turn_bytes(content: &str, thinking: &str, tool_arg_buffers: &[Str
     content.len() + thinking.len() + tool_arg_buffers.iter().map(|b| b.len()).sum::<usize>()
 }
 
+#[allow(clippy::too_many_arguments)]
 fn accumulate_openai_stream_line<F: FnMut(StreamDeltaKind, &str)>(
     v: &Value,
     content: &mut String,

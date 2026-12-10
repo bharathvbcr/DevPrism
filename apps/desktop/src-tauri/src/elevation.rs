@@ -272,8 +272,8 @@ mod tests {
         let path = PathBuf::from("a\"b\\c'd\nset probeCanary to 1\n");
         let script = build_mkdir_chown_script(&path, "alice", &path).unwrap();
         let source = osascript_admin_source(&script);
-        let decoded = decode_admin_script(&source)
-            .expect("AppleScript literal must close only at the end");
+        let decoded =
+            decode_admin_script(&source).expect("AppleScript literal must close only at the end");
         assert_eq!(decoded, script);
         assert!(decoded.contains('\n'));
         assert!(decoded.contains('"'));

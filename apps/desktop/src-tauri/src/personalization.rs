@@ -542,8 +542,10 @@ mod tests {
 
     #[test]
     fn builds_prompt_with_identity_only() {
-        let mut profile = PersonalizationProfile::default();
-        profile.enabled = true;
+        let mut profile = PersonalizationProfile {
+            enabled: true,
+            ..Default::default()
+        };
         profile.identity.name = "Ada Lovelace".into();
         profile.identity.role = "Researcher".into();
         profile.identity.writing_style = "Concise academic".into();
@@ -555,11 +557,13 @@ mod tests {
     #[test]
     fn builds_prompt_after_enough_signals() {
         with_temp_profile(|| {
-            let mut profile = PersonalizationProfile::default();
-            profile.enabled = true;
-            profile.interaction_count = 5;
-            profile.prefers_concise = 4;
-            profile.prefers_formal = 3;
+            let mut profile = PersonalizationProfile {
+                enabled: true,
+                interaction_count: 5,
+                prefers_concise: 4,
+                prefers_formal: 3,
+                ..Default::default()
+            };
             profile.space_kinds.insert("research-paper".into(), 5);
             profile.recent_topics = vec!["Tighten intro".into()];
             let block = build_personalization_prompt_from(&profile);
@@ -572,9 +576,11 @@ mod tests {
 
     #[test]
     fn empty_when_disabled() {
-        let mut profile = PersonalizationProfile::default();
-        profile.enabled = false;
-        profile.interaction_count = 10;
+        let mut profile = PersonalizationProfile {
+            enabled: false,
+            interaction_count: 10,
+            ..Default::default()
+        };
         profile.identity.name = "Test".into();
         assert!(build_personalization_prompt_from(&profile).is_empty());
     }
@@ -587,9 +593,11 @@ mod tests {
 
     #[test]
     fn empty_when_disabled_or_too_few_interactions() {
-        let mut profile = PersonalizationProfile::default();
-        profile.enabled = true;
-        profile.interaction_count = 1;
+        let profile = PersonalizationProfile {
+            enabled: true,
+            interaction_count: 1,
+            ..Default::default()
+        };
         assert!(build_personalization_prompt_from(&profile).is_empty());
     }
 
@@ -618,10 +626,12 @@ mod tests {
 
     #[test]
     fn augment_system_prompt_appends_block() {
-        let mut profile = PersonalizationProfile::default();
-        profile.enabled = true;
-        profile.interaction_count = 5;
-        profile.prefers_detailed = 4;
+        let profile = PersonalizationProfile {
+            enabled: true,
+            interaction_count: 5,
+            prefers_detailed: 4,
+            ..Default::default()
+        };
         let block = build_personalization_prompt_from(&profile);
         assert!(!block.is_empty());
         let augmented = augment_system_prompt(Some("Base rules.".into()));

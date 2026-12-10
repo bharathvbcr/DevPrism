@@ -716,7 +716,7 @@ mod nofollow {
     }
 
     fn refuse() -> io::Error {
-        io::Error::new(io::ErrorKind::Other, "refusing to follow symlink")
+        io::Error::other("refusing to follow symlink")
     }
 
     fn clear_errno() {
@@ -1220,7 +1220,7 @@ mod tests {
             "case-only relative child refused"
         );
 
-        let flipped = flip_component_case(&root.join("secret.txt"), root.file_name().unwrap());
+        let _flipped = flip_component_case(&root.join("secret.txt"), root.file_name().unwrap());
         #[cfg(not(target_os = "linux"))]
         {
             assert!(

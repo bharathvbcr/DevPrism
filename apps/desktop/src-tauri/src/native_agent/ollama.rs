@@ -150,6 +150,7 @@ pub enum StreamDeltaKind {
 /// `on_delta` for live UI streaming), collect any tool calls, and on the final
 /// `done` line record the prompt/eval token counts. Returns Err only for an
 /// explicit error envelope embedded in the stream.
+#[allow(clippy::too_many_arguments)]
 fn accumulate_stream_line<F: FnMut(StreamDeltaKind, &str)>(
     v: &Value,
     content: &mut String,

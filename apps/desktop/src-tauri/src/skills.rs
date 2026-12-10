@@ -1066,8 +1066,8 @@ async fn download_tarball_once(
         bytes.extend_from_slice(&chunk);
 
         if let Some(total) = total_size {
-            if total > 0 {
-                let percent = ((downloaded.saturating_mul(100)) / total).min(100);
+            if let Some(raw_percent) = downloaded.saturating_mul(100).checked_div(total) {
+                let percent = raw_percent.min(100);
                 if percent >= last_emitted_percent + 5 || percent == 100 {
                     emit_log(window, &format!("Download progress {}%", percent));
                     last_emitted_percent = percent;
@@ -1708,7 +1708,7 @@ pub async fn create_custom_skill(
     let yaml_desc = description
         .replace('\\', "\\\\")
         .replace('"', "\\\"")
-        .replace(|c: char| c == '\n' || c == '\r' || c == '\t', " ");
+        .replace(['\n', '\r', '\t'], " ");
     let body = if instructions.trim().is_empty() {
         "## Workflow\n\nDescribe the steps the agent should follow for this skill.\n".to_string()
     } else {
@@ -1835,7 +1835,7 @@ pub async fn create_skill_from_markdown(
     let yaml_desc = description
         .replace('\\', "\\\\")
         .replace('"', "\\\"")
-        .replace(|c: char| c == '\n' || c == '\r' || c == '\t', " ");
+        .replace(['\n', '\r', '\t'], " ");
     let contents = format!(
         "---\nname: {folder}\ndescription: \"{yaml_desc}\"\n---\n\n{body}\n",
         folder = folder,
@@ -1893,15 +1893,15 @@ async fn ensure_target_writable(target: &Path) -> Result<(), String> {
             )
         })?;
         let _ = std::fs::remove_file(&test_file);
-        return Ok(());
+        Ok(())
     }
 
     #[cfg(target_os = "windows")]
     {
-        return Err(format!(
+        Err(format!(
             "Failed to create directory {}. Please check permissions.",
             target.display()
-        ));
+        ))
     }
 }
 
@@ -2461,7 +2461,7 @@ mod tests {
     fn ustar_header(name: &str, size: u64, typeflag: u8, linkname: &str) -> [u8; 512] {
         fn put_octal(dst: &mut [u8], value: u64) {
             let text = format!("{value:o}");
-            assert!(text.len() + 1 <= dst.len());
+            assert!(text.len() < dst.len());
             dst.fill(b'0');
             let end = dst.len() - 1;
             let start = end - text.len();
@@ -2654,10 +2654,8 @@ mod tests {
                 }
                 if meta.is_dir() {
                     stack.push(path);
-                } else if meta.is_file() {
-                    if std::fs::read(&path).ok().as_deref() == Some(needle) {
-                        return true;
-                    }
+                } else if meta.is_file() && std::fs::read(&path).ok().as_deref() == Some(needle) {
+                    return true;
                 }
             }
         }
@@ -3031,7 +3029,7 @@ mod tests {
         let pax_body = adv_pax_record("size", &second_declared.to_string());
         let mut raw = Vec::new();
         raw.extend_from_slice(&ustar_header("repo/first.bin", first_len, b'0', ""));
-        raw.extend(std::iter::repeat(b'a').take(first_len as usize));
+        raw.extend(std::iter::repeat_n(b'a', first_len as usize));
         adv_pad_512(&mut raw);
         raw.extend_from_slice(&ustar_header(
             "./PaxHeaders/second",
@@ -3057,8 +3055,8 @@ mod tests {
         let mut second_header = None;
         {
             let mut archive = tar::Archive::new(flate2::read::GzDecoder::new(bytes.as_slice()));
-            let mut entries = archive.entries().unwrap();
-            while let Some(entry) = entries.next() {
+            let entries = archive.entries().unwrap();
+            for entry in entries {
                 let mut entry = entry.expect("tar entry");
                 let name = entry.path().unwrap().display().to_string();
                 let size = entry.size();
@@ -3150,8 +3148,8 @@ mod tests {
         let mut header_size = None;
         {
             let mut archive = tar::Archive::new(flate2::read::GzDecoder::new(bytes.as_slice()));
-            let mut entries = archive.entries().unwrap();
-            while let Some(entry) = entries.next() {
+            let entries = archive.entries().unwrap();
+            for entry in entries {
                 let mut entry = entry.expect("tar entry");
                 let is_file = entry.header().entry_type().is_file();
                 let size = entry.size();

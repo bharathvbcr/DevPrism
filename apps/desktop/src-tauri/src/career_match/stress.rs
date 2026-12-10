@@ -47,7 +47,7 @@ impl Lcg {
     }
 
     pub(crate) fn bool(&mut self) -> bool {
-        self.next_u64() % 2 == 0
+        self.next_u64().is_multiple_of(2)
     }
 
     /// A pseudo-random f64 that is sometimes NaN/infinite/absurd: the exact

@@ -22,6 +22,7 @@ mod history;
 pub mod latex;
 pub mod latexdiff;
 pub mod mcp;
+#[allow(dead_code)]
 pub(crate) mod native_agent;
 mod personalization;
 pub mod plugins;
@@ -433,10 +434,8 @@ mod project_scan {
             // Compile-time JSON. `classify_matches_fs_shared_ts_rules` parses the
             // same file, so a bad list fails the test rather than shipping quietly.
             #[allow(clippy::expect_used)]
-            serde_json::from_str(include_str!(
-                "../../src/lib/tauri/ignored-extensions.json"
-            ))
-            .expect("ignored-extensions.json must be a JSON array of strings")
+            serde_json::from_str(include_str!("../../src/lib/tauri/ignored-extensions.json"))
+                .expect("ignored-extensions.json must be a JSON array of strings")
         })
     }
 
@@ -484,6 +483,7 @@ mod project_scan {
         Some("other")
     }
 
+    #[allow(clippy::only_used_in_recursion)]
     pub fn walk(
         root: &std::path::Path,
         dir: &std::path::Path,
@@ -551,10 +551,9 @@ mod project_scan {
             // A user reference named `.bin` stays visible unless the shared list says otherwise.
             assert_eq!(classify("reference.bin"), Some("other"));
             assert_eq!(classify("weights.BIN"), Some("other"));
-            let listed: Vec<String> = serde_json::from_str(include_str!(
-                "../../src/lib/tauri/ignored-extensions.json"
-            ))
-            .unwrap();
+            let listed: Vec<String> =
+                serde_json::from_str(include_str!("../../src/lib/tauri/ignored-extensions.json"))
+                    .unwrap();
             assert!(
                 !listed.iter().any(|ext| ext.eq_ignore_ascii_case(".bin")),
                 ".bin is hidden only when the shared list names it"
@@ -737,7 +736,7 @@ fn list_default_projects() -> Result<Vec<ProjectCandidate>, String> {
         });
     }
 
-    projects.sort_by(|a, b| b.last_modified.cmp(&a.last_modified));
+    projects.sort_by_key(|p| std::cmp::Reverse(p.last_modified));
     Ok(projects)
 }
 

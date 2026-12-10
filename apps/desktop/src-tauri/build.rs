@@ -13,7 +13,9 @@ fn main() {
     // See: https://github.com/bharathvbcr/DevPrism/issues/100
     #[cfg(target_os = "linux")]
     {
-        let manifest_dir = std::env::var("CARGO_MANIFEST_DIR").expect("CARGO_MANIFEST_DIR");
+        let Ok(manifest_dir) = std::env::var("CARGO_MANIFEST_DIR") else {
+            panic!("CARGO_MANIFEST_DIR must be set by Cargo");
+        };
         println!(
             "cargo:rustc-link-arg=-Wl,--version-script={}/symbols.map",
             manifest_dir

@@ -51,7 +51,7 @@ impl Lcg {
     }
 
     pub(crate) fn bool(&mut self) -> bool {
-        self.next_u64() % 2 == 0
+        self.next_u64().is_multiple_of(2)
     }
 }
 
@@ -563,6 +563,7 @@ struct DocFixture {
     root: PathBuf,
     sentinel: PathBuf,
     seed_resume: String,
+    #[allow(dead_code)]
     seed_notes: String,
 }
 
@@ -613,6 +614,7 @@ impl DocFixture {
         std::fs::read_to_string(self.root.join("main.typ")).is_ok_and(|c| c == self.seed_resume)
     }
 
+    #[allow(dead_code)]
     fn notes_intact(&self) -> bool {
         std::fs::read_to_string(self.root.join("chapters").join("notes.md"))
             .is_ok_and(|c| c == self.seed_notes)
@@ -720,7 +722,7 @@ async fn document_tools_cannot_touch_masters_or_escape_the_registered_root() {
                 obj.insert(
                     "edits".to_string(),
                     json!([{
-                        "old_string": rng.pick(&HOSTILE_STRINGS).to_string(),
+                        "old_string": rng.pick(HOSTILE_STRINGS).to_string(),
                         "new_string": "x",
                     }]),
                 );

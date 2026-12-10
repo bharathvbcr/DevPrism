@@ -1150,7 +1150,7 @@ mod tests {
         let _ = std::fs::remove_dir_all(&outside);
     }
 
-    #[cfg(unix)]
+    #[cfg(all(unix, not(target_os = "linux")))]
     fn flip_component_case(path: &Path, component: &std::ffi::OsStr) -> PathBuf {
         let mut out = PathBuf::new();
         for c in path.components() {
@@ -1220,9 +1220,9 @@ mod tests {
             "case-only relative child refused"
         );
 
-        let _flipped = flip_component_case(&root.join("secret.txt"), root.file_name().unwrap());
         #[cfg(not(target_os = "linux"))]
         {
+            let flipped = flip_component_case(&root.join("secret.txt"), root.file_name().unwrap());
             assert!(
                 flipped.exists(),
                 "case-variant path did not resolve on this volume: {}",

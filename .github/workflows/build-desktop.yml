@@ -201,9 +201,10 @@ jobs:
           LIN_SIG: ${{ needs.build-linux.outputs.sig }}
           LIN_URL: ${{ needs.build-linux.outputs.url }}
         run: |
-          export VERSION="${TAG#v}"
-          export PUB_DATE=$(date -u +"%Y-%m-%dT%H:%M:%SZ")
-          export BASE_URL="https://github.com/bharathvbcr/DevPrism/releases/download/$TAG"
+          VERSION="${TAG#v}"
+          PUB_DATE=$(date -u +"%Y-%m-%dT%H:%M:%SZ")
+          BASE_URL="https://github.com/bharathvbcr/DevPrism/releases/download/$TAG"
+          export VERSION PUB_DATE BASE_URL
 
           node -e '
             const fs = require("fs");

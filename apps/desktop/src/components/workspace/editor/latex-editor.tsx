@@ -40,14 +40,16 @@ import {
 import { latex, latexLinter } from "codemirror-lang-latex";
 import { bibtex } from "./lang-bibtex";
 import { latexAutocomplete } from "./latex-autocomplete";
-import { typstLinter } from "./typst-linter";
+import { compileDiagnosticsLinter } from "./compile-diagnostics-linter";
 import { typstAutocomplete } from "./typst-autocomplete";
 import {
   linter,
   lintGutter,
+  forceLinting,
   forEachDiagnostic,
   type Diagnostic,
 } from "@codemirror/lint";
+import { useDiagnosticsStore } from "@/stores/diagnostics-store";
 import {
   useDocumentStore,
   registerEditorContentFlush,
@@ -216,6 +218,7 @@ export function LatexEditor() {
   const setCursorPosition = useDocumentStore((s) => s.setCursorPosition);
   const setSelectionRange = useDocumentStore((s) => s.setSelectionRange);
   const jumpToPosition = useDocumentStore((s) => s.jumpToPosition);
+  const diagnosticsRevision = useDiagnosticsStore((s) => s.revision);
   const clearJumpRequest = useDocumentStore((s) => s.clearJumpRequest);
 
   const _setIsCompiling = useDocumentStore((s) => s.setIsCompiling);
@@ -852,10 +855,11 @@ export function LatexEditor() {
             : latex({ enableLinting: false, enableAutocomplete: false }),
         ...(activeFile?.type === "tex" ? [latexAutocomplete()] : []),
         ...(activeFile?.type === "typst"
-          ? [typstAutocomplete(), typstLinter()]
+          ? [typstAutocomplete(), compileDiagnosticsLinter(), lintGutter()]
           : []),
         ...(activeFile?.type === "tex"
           ? [
+              compileDiagnosticsLinter(),
               linter((view) => {
                 // Wait until the Lezer parser has fully parsed the document
                 // to avoid false positives from incomplete syntax trees
@@ -1393,13 +1397,24 @@ export function LatexEditor() {
   useEffect(() => {
     const view = viewRef.current;
     if (!view || jumpToPosition === null) return;
+    const clampedPos = Math.max(
+      0,
+      Math.min(jumpToPosition, view.state.doc.length),
+    );
     view.dispatch({
-      selection: { anchor: jumpToPosition },
-      effects: EditorView.scrollIntoView(jumpToPosition, { y: "center" }),
+      selection: { anchor: clampedPos },
+      effects: EditorView.scrollIntoView(clampedPos, { y: "center" }),
     });
     view.focus();
     clearJumpRequest();
   }, [jumpToPosition, clearJumpRequest]);
+
+  // Trigger immediate CodeMirror re-lint whenever unified compiler diagnostics update.
+  useEffect(() => {
+    const view = viewRef.current;
+    if (!view) return;
+    forceLinting(view);
+  }, [diagnosticsRevision]);
 
   // === Comments: attach/detach the store to the current project ===
   useEffect(() => {

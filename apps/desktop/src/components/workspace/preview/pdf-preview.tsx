@@ -30,6 +30,11 @@ import {
 import { writeFile, mkdir, exists } from "@tauri-apps/plugin-fs";
 import { join } from "@tauri-apps/api/path";
 import {
+  type CompileDiagnostic,
+  useDiagnosticsStore,
+} from "@/stores/diagnostics-store";
+import { jumpToDiagnostic } from "@/lib/jump-to-diagnostic";
+import {
   useDocumentStore,
   getPdfBytes,
   getCurrentPdfBytes,
@@ -358,6 +363,7 @@ export function PdfPreview() {
   const contentGeneration = useDocumentStore((s) => s.contentGeneration);
   const pdfRevision = useDocumentStore((s) => s.pdfRevision);
   const compileError = useDocumentStore((s) => s.compileError);
+  const diagnosticsByRoot = useDiagnosticsStore((s) => s.byRoot);
   const isCompiling = useDocumentStore((s) => s.isCompiling);
   const isSaving = useDocumentStore((s) => s.isSaving);
   const setPdfData = useDocumentStore((s) => s.setPdfData);
@@ -1423,16 +1429,72 @@ export function PdfPreview() {
   }, [pdfSelection, highlightCurrentSelection]);
 
   const renderContent = () => {
-    const errors = compileError
-      ? [
-          ...new Set(
-            compileError
-              .split(/\s*[!\n]\s*/)
-              .map((s) => s.trim())
-              .filter((s) => s.length > 0 && s !== "Compilation failed"),
-          ),
-        ]
+    const rootDiagnostics: CompileDiagnostic[] = currentRootFileId
+      ? (diagnosticsByRoot[currentRootFileId] ?? [])
       : [];
+    const errorDiagnostics = rootDiagnostics.filter(
+      (d) => d.severity === "error",
+    );
+    const structuredDiagnostics =
+      errorDiagnostics.length > 0 ? errorDiagnostics : rootDiagnostics;
+
+    const displayDiagnostics: Array<{
+      id: string;
+      message: string;
+      file: string | null;
+      line: number | null;
+      column: number | null;
+    }> =
+      structuredDiagnostics.length > 0
+        ? structuredDiagnostics.map((d) => ({
+            id: d.id,
+            message:
+              d.hints.length > 0
+                ? `${d.message} (${d.hints.join("; ")})`
+                : d.message,
+            file: d.file || null,
+            line: d.line,
+            column: d.column,
+          }))
+        : compileError
+          ? [
+              {
+                id: "compile-error-fallback",
+                message: compileError,
+                file:
+                  currentCompileRoot?.targetPath ??
+                  activeFile?.relativePath ??
+                  null,
+                line: null,
+                column: null,
+              },
+            ]
+          : [];
+
+    const errors = displayDiagnostics.map((d) => d.message);
+
+    const formatDiagnosticLocation = (diag: {
+      file: string | null;
+      line: number | null;
+    }): string | null => {
+      if (diag.file && diag.line != null) return `${diag.file}:${diag.line}`;
+      if (diag.file) return diag.file;
+      if (diag.line != null) return `line ${diag.line}`;
+      return null;
+    };
+
+    const handleDiagnosticClick = (diag: {
+      file: string | null;
+      line: number | null;
+      column: number | null;
+    }) => {
+      if (!diag.file) return;
+      jumpToDiagnostic({
+        file: diag.file,
+        line: diag.line,
+        column: diag.column,
+      });
+    };
 
     const handleFixWithAi = () => {
       const prompt = buildCompileFixPrompt();
@@ -1491,12 +1553,30 @@ export function PdfPreview() {
             </div>
             <div className="rounded-lg border border-destructive/20 bg-background">
               <div className="max-h-60 divide-y divide-border overflow-y-auto">
-                {errors.map((error, i) => (
-                  <div key={i} className="flex items-start gap-2.5 px-3 py-2.5">
-                    <AlertCircleIcon className="mt-0.5 size-3.5 shrink-0 text-destructive/70" />
-                    <span className="text-foreground text-sm">{error}</span>
-                  </div>
-                ))}
+                {displayDiagnostics.map((diag) => {
+                  const location = formatDiagnosticLocation(diag);
+                  return (
+                    <button
+                      key={diag.id}
+                      type="button"
+                      onClick={() => handleDiagnosticClick(diag)}
+                      disabled={!diag.file}
+                      className="flex w-full items-start gap-2.5 px-3 py-2.5 text-left transition-colors hover:bg-muted/50 disabled:cursor-default disabled:hover:bg-transparent"
+                    >
+                      <AlertCircleIcon className="mt-0.5 size-3.5 shrink-0 text-destructive/70" />
+                      <div className="flex min-w-0 flex-1 flex-col gap-0.5">
+                        <span className="text-foreground text-sm">
+                          {diag.message}
+                        </span>
+                        {location && (
+                          <span className="font-mono text-muted-foreground text-xs">
+                            {location}
+                          </span>
+                        )}
+                      </div>
+                    </button>
+                  );
+                })}
               </div>
             </div>
             {compileExplanation && (
@@ -1640,21 +1720,53 @@ export function PdfPreview() {
               </Button>
             </div>
 
-            <div className="mt-1 line-clamp-1 text-foreground/90 text-xs">
-              {errors[0] ?? "Unknown compilation error"}
-            </div>
+            <button
+              type="button"
+              onClick={() =>
+                displayDiagnostics[0] &&
+                handleDiagnosticClick(displayDiagnostics[0])
+              }
+              disabled={!displayDiagnostics[0]?.file}
+              className="mt-1 flex w-full items-center justify-between gap-2 text-left text-foreground/90 text-xs transition-colors hover:text-foreground disabled:cursor-default"
+            >
+              <span className="line-clamp-1">
+                {displayDiagnostics[0]?.message ?? "Unknown compilation error"}
+              </span>
+              {displayDiagnostics[0] &&
+                formatDiagnosticLocation(displayDiagnostics[0]) && (
+                  <span className="shrink-0 font-mono text-[11px] text-muted-foreground">
+                    {formatDiagnosticLocation(displayDiagnostics[0])}
+                  </span>
+                )}
+            </button>
 
             {showStaleErrorDetails && (
               <div className="mt-2.5 space-y-2">
                 <div className="max-h-40 divide-y divide-border overflow-y-auto rounded border border-destructive/20 bg-muted/20 text-xs">
-                  {errors.map((error, i) => (
-                    <div key={i} className="flex items-start gap-2 p-2">
-                      <AlertCircleIcon className="mt-0.5 size-3 shrink-0 text-destructive/70" />
-                      <span className="font-mono text-[11px] text-foreground">
-                        {error}
-                      </span>
-                    </div>
-                  ))}
+                  {displayDiagnostics.map((diag) => {
+                    const location = formatDiagnosticLocation(diag);
+                    return (
+                      <button
+                        key={diag.id}
+                        type="button"
+                        onClick={() => handleDiagnosticClick(diag)}
+                        disabled={!diag.file}
+                        className="flex w-full items-start gap-2 p-2 text-left transition-colors hover:bg-muted/50 disabled:cursor-default disabled:hover:bg-transparent"
+                      >
+                        <AlertCircleIcon className="mt-0.5 size-3 shrink-0 text-destructive/70" />
+                        <div className="flex min-w-0 flex-1 flex-col gap-0.5">
+                          <span className="font-mono text-[11px] text-foreground">
+                            {diag.message}
+                          </span>
+                          {location && (
+                            <span className="font-mono text-[10px] text-muted-foreground">
+                              {location}
+                            </span>
+                          )}
+                        </div>
+                      </button>
+                    );
+                  })}
                 </div>
 
                 {compileExplanation && (

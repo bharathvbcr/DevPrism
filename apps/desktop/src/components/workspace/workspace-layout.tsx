@@ -35,10 +35,7 @@ import {
   CHAT_DRAWER_OPEN_EVENT,
   CHAT_DRAWER_TOGGLE_EVENT,
 } from "@/lib/chat-drawer-events";
-import {
-  getAllTypstDiagnostics,
-  typstDiagnosticsRegistry,
-} from "@/lib/typst-diagnostics";
+import { useDiagnosticsStore } from "@/stores/diagnostics-store";
 import {
   FolderIcon,
   ListTreeIcon,
@@ -113,20 +110,11 @@ export function WorkspaceLayout() {
   );
   const [problemsDockOpen, setProblemsDockOpen] = useState(false);
   const [assistantOpen, setAssistantOpen] = useState(false);
-  const [diagnosticCount, setDiagnosticCount] = useState(0);
+  const diagnosticCount = useDiagnosticsStore((s) => s.all.length);
 
   const anyStreaming = useClaudeChatStore((s) =>
     s.tabs.some((t) => t.isStreaming),
   );
-
-  useEffect(() => {
-    const updateDiags = () => {
-      const diags = getAllTypstDiagnostics();
-      setDiagnosticCount(diags.length);
-    };
-    updateDiags();
-    return typstDiagnosticsRegistry.subscribe(updateDiags);
-  }, []);
 
   useEffect(() => {
     const onToggle = () => setAssistantOpen((prev) => !prev);

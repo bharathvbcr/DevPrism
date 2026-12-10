@@ -12,14 +12,9 @@ import {
 import { cn } from "@/lib/utils";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
-import { useDocumentStore } from "@/stores/document-store";
-import { useEditorTabsStore } from "@/stores/editor-tabs-store";
 import { useClaudeChatStore } from "@/stores/claude-chat-store";
-import {
-  getAllTypstDiagnostics,
-  typstDiagnosticsRegistry,
-  type TypstDiagnostic,
-} from "@/lib/typst-diagnostics";
+import { useDiagnosticsStore } from "@/stores/diagnostics-store";
+import { jumpToDiagnostic } from "@/lib/jump-to-diagnostic";
 
 export const PROBLEMS_DOCK_MIN_HEIGHT = 60;
 export const PROBLEMS_DOCK_MAX_HEIGHT = 500;
@@ -67,54 +62,24 @@ export const ProblemsDock: React.FC<ProblemsDockProps> = ({
   const [page, setPage] = useState(1);
   const pageSize = 100;
 
-  const [typstDiags, setTypstDiags] = useState<TypstDiagnostic[]>([]);
-  const compileError = useDocumentStore((s) => s.compileError);
-  const activeFileId = useDocumentStore((s) => s.activeFileId);
-  const files = useDocumentStore((s) => s.files);
-
-  useEffect(() => {
-    setTypstDiags(getAllTypstDiagnostics());
-    return typstDiagnosticsRegistry.subscribe(() => {
-      setTypstDiags(getAllTypstDiagnostics());
-    });
-  }, []);
+  const storeDiagnostics = useDiagnosticsStore((s) => s.all);
 
   useEffect(() => {
     setPage(1);
   }, [filter, search]);
 
   const allDiagnostics = useMemo<WorkspaceDiagnostic[]>(() => {
-    const list: WorkspaceDiagnostic[] = [];
-
-    // Typst compiler diagnostics
-    typstDiags.forEach((d, idx) => {
-      list.push({
-        id: `typst_${idx}_${d.file}_${d.line}`,
-        file: d.file || activeFileId || "document.typ",
-        line: d.line ?? 1,
-        column: d.column ?? 1,
-        message:
-          d.message + (d.hints?.length ? ` (${d.hints.join("; ")})` : ""),
-        severity: d.severity,
-        source: "typst",
-      });
-    });
-
-    // LaTeX / general compile error
-    if (compileError && list.length === 0) {
-      list.push({
-        id: "compile_err",
-        file: activeFileId || "main.tex",
-        line: 1,
-        column: 1,
-        message: compileError,
-        severity: "error",
-        source: "latex",
-      });
-    }
-
-    return list;
-  }, [typstDiags, compileError, activeFileId]);
+    return storeDiagnostics.map((d) => ({
+      id: d.id,
+      file: d.file || (d.source === "typst" ? "document.typ" : "main.tex"),
+      line: d.line ?? 1,
+      column: d.column ?? 1,
+      message:
+        d.hints.length > 0 ? `${d.message} (${d.hints.join("; ")})` : d.message,
+      severity: d.severity,
+      source: d.source,
+    }));
+  }, [storeDiagnostics]);
 
   const filteredDiagnostics = useMemo(() => {
     return allDiagnostics.filter((d) => {
@@ -148,26 +113,11 @@ export const ProblemsDock: React.FC<ProblemsDockProps> = ({
   ).length;
 
   const handleRowClick = (diag: WorkspaceDiagnostic) => {
-    // 1. Open tab & activate file
-    const docFile = files.find(
-      (f) => f.relativePath === diag.file || f.id === diag.file,
-    );
-    const targetPath = docFile ? docFile.relativePath : diag.file;
-    const targetId = docFile ? docFile.id : diag.file;
-
-    useEditorTabsStore.getState().openTab({ path: targetPath });
-    useDocumentStore.getState().setActiveFile(targetId);
-
-    // 2. Approximate position jump based on line
-    if (docFile?.content) {
-      const lines = docFile.content.split("\n");
-      let offset = 0;
-      for (let i = 0; i < Math.min(diag.line - 1, lines.length); i++) {
-        offset += lines[i].length + 1;
-      }
-      offset += Math.max(0, (diag.column ?? 1) - 1);
-      useDocumentStore.getState().requestJumpToPosition(offset);
-    }
+    jumpToDiagnostic({
+      file: diag.file,
+      line: diag.line,
+      column: diag.column,
+    });
   };
 
   const handleFixWithAI = () => {

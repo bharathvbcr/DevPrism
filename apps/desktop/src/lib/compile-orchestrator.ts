@@ -1,4 +1,8 @@
 import {
+  fromLatexCompileError,
+  fromTypstDiagnostics,
+} from "@/lib/compile-diagnostics";
+import {
   fileAffectsCompileRoot,
   hasPinnedCompileRoot,
   resolveActiveCompileTarget,
@@ -6,7 +10,9 @@ import {
 import type { CompileEngineKind } from "@/lib/compile-targets";
 import { createLogger } from "@/lib/debug/logger";
 import { formatCompileError, isSupersededCompile } from "@/lib/latex-compiler";
-import { compileTargetToPdf } from "@/lib/project-compile";
+import { compileTargetToPdf, TypstCompileError } from "@/lib/project-compile";
+import type { TypstDiagnostic } from "@/lib/typst-diagnostics";
+import { useDiagnosticsStore } from "@/stores/diagnostics-store";
 import {
   type DocumentState,
   flushPendingEditorEdits,
@@ -186,15 +192,32 @@ export async function runCompile(
 
     const useTexlive =
       useSettingsStore.getState().compilerBackend === "texlive";
+    let typstDiagnostics: TypstDiagnostic[] = [];
     const data = await compileTargetToPdf(
       state.projectRoot,
       targetPath,
       engine,
       useTexlive,
+      {
+        onTypstDiagnostics: (diags) => {
+          typstDiagnostics = diags;
+        },
+      },
     );
 
     compiledGeneration = attributable ? startGeneration : null;
     useDocumentStore.getState().setPdfData(data, rootId, compiledGeneration);
+    if (engine === "typst" && typstDiagnostics.length > 0) {
+      useDiagnosticsStore
+        .getState()
+        .setRootDiagnostics(
+          rootId,
+          fromTypstDiagnostics(targetPath, typstDiagnostics),
+          targetPath,
+        );
+    } else {
+      useDiagnosticsStore.getState().clearRoot(rootId);
+    }
 
     if (afterSuccess) {
       // A missing build report must never turn a successful compile into a
@@ -211,6 +234,55 @@ export async function runCompile(
     if (!isSupersededCompile(error)) {
       const message = formatCompileError(error);
       useDocumentStore.getState().setCompileError(message, rootId);
+      const diagnosticsStore = useDiagnosticsStore.getState();
+      if (error instanceof TypstCompileError) {
+        const structured = [...error.errors, ...error.warnings];
+        if (structured.length > 0) {
+          diagnosticsStore.setRootDiagnostics(
+            rootId,
+            fromTypstDiagnostics(targetPath, structured),
+            targetPath,
+          );
+        } else {
+          diagnosticsStore.setRootDiagnostics(
+            rootId,
+            [
+              {
+                file: targetPath,
+                line: 1,
+                column: 1,
+                severity: "error",
+                message,
+                source: "typst",
+                hints: [],
+              },
+            ],
+            targetPath,
+          );
+        }
+      } else if (engine === "latex") {
+        diagnosticsStore.setRootDiagnostics(
+          rootId,
+          fromLatexCompileError(targetPath, message),
+          targetPath,
+        );
+      } else {
+        diagnosticsStore.setRootDiagnostics(
+          rootId,
+          [
+            {
+              file: targetPath,
+              line: 1,
+              column: 1,
+              severity: "error",
+              message,
+              source: "typst",
+              hints: [],
+            },
+          ],
+          targetPath,
+        );
+      }
       if (banner) {
         const firstLine =
           message

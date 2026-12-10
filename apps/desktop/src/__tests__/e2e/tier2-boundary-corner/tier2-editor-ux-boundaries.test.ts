@@ -263,7 +263,7 @@ describe("Tier 2: Editor & UX Boundary & Corner Cases (Features 1 - 5)", () => {
   // =========================================================================
   describe("Feature 4: Workspace-Integrated Resume Organizer Boundaries", () => {
     it("T2-F04-01: empty variants list displays empty state CTA message", async () => {
-      const variants = await harness.invoke("list_variants", {
+      const variants = await harness.invoke("variant_list", {
         projectRoot: "/empty-proj",
       });
       const renderEmptyState = (items: any[]) => {
@@ -278,7 +278,7 @@ describe("Tier 2: Editor & UX Boundary & Corner Cases (Features 1 - 5)", () => {
     });
 
     it("T2-F04-02: handles variant with empty job description gracefully", async () => {
-      const v = await harness.invoke("create_variant", {
+      const v = await harness.invoke("variant_create", {
         projectRoot: "/proj",
         name: "Empty JD Variant",
         jd: "",
@@ -290,13 +290,13 @@ describe("Tier 2: Editor & UX Boundary & Corner Cases (Features 1 - 5)", () => {
     });
 
     it("T2-F04-03: rapid sequential variant switching does not cause race condition in active path", async () => {
-      const v1 = await harness.invoke("create_variant", {
+      const v1 = await harness.invoke("variant_create", {
         projectRoot: "/proj",
         name: "Var 1",
         jd: "",
         status: "draft",
       });
-      const v2 = await harness.invoke("create_variant", {
+      const v2 = await harness.invoke("variant_create", {
         projectRoot: "/proj",
         name: "Var 2",
         jd: "",
@@ -318,7 +318,7 @@ describe("Tier 2: Editor & UX Boundary & Corner Cases (Features 1 - 5)", () => {
     });
 
     it("T2-F04-04: slugifies variant names containing illegal filesystem characters", async () => {
-      const v = await harness.invoke("create_variant", {
+      const v = await harness.invoke("variant_create", {
         projectRoot: "/proj",
         name: "Google: Staff / SRE & Cloud (L6) *HOT*",
         jd: "JD",
@@ -332,14 +332,14 @@ describe("Tier 2: Editor & UX Boundary & Corner Cases (Features 1 - 5)", () => {
     });
 
     it("T2-F04-05: ATS readiness score boundaries (0 and 100) are accepted and rendered correctly", async () => {
-      const v0 = await harness.invoke("create_variant", {
+      const v0 = await harness.invoke("variant_create", {
         projectRoot: "/proj",
         name: "Low ATS",
         jd: "",
         status: "draft",
         atsScore: 0,
       });
-      const v100 = await harness.invoke("create_variant", {
+      const v100 = await harness.invoke("variant_create", {
         projectRoot: "/proj",
         name: "Perfect ATS",
         jd: "",
@@ -352,7 +352,7 @@ describe("Tier 2: Editor & UX Boundary & Corner Cases (Features 1 - 5)", () => {
 
       // Score > 100 rejected
       await expect(
-        harness.invoke("update_variant", {
+        harness.invoke("variant_update", {
           projectRoot: "/proj",
           variantId: v0.id,
           atsScore: 150,

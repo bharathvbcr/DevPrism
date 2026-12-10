@@ -1,5 +1,5 @@
 import { describe, it, expect, beforeEach, vi } from "vitest";
-import { useResumeVariantsStore } from "@/stores/resume-variants-store";
+import { useVariantsStore } from "@/stores/variants-store";
 import { useDocumentStore } from "@/stores/document-store";
 import { useSpacesStore } from "@/stores/spaces-store";
 import type { VariantInfo } from "@/lib/tauri/variants";
@@ -11,8 +11,7 @@ const _slugCounter = 1;
 vi.mock("@tauri-apps/api/core", () => ({
   invoke: vi.fn(async (cmd: string, args: any) => {
     switch (cmd) {
-      case "variant_list":
-      case "list_variants": {
+      case "variant_list": {
         return Array.from(mockVariants.values()).sort(
           (a, b) => b.createdAt - a.createdAt,
         );
@@ -22,8 +21,7 @@ vi.mock("@tauri-apps/api/core", () => ({
         if (!v) throw new Error("That version no longer exists.");
         return v;
       }
-      case "variant_create":
-      case "create_variant": {
+      case "variant_create": {
         const name = (args.name ?? "").trim();
         if (!name) throw new Error("Version name cannot be empty.");
 
@@ -69,8 +67,7 @@ vi.mock("@tauri-apps/api/core", () => ({
         mockVariants.set(finalSlug, info);
         return info;
       }
-      case "variant_update":
-      case "update_variant": {
+      case "variant_update": {
         const v = mockVariants.get(args.variantId);
         if (!v) throw new Error("That version no longer exists.");
 
@@ -123,8 +120,7 @@ vi.mock("@tauri-apps/api/core", () => ({
         mockVariants.set(args.variantId, updated);
         return updated;
       }
-      case "variant_delete":
-      case "delete_variant": {
+      case "variant_delete": {
         mockVariants.delete(args.variantId);
         return;
       }
@@ -137,7 +133,7 @@ vi.mock("@tauri-apps/api/core", () => ({
   }),
 }));
 
-describe("Feature 15: useResumeVariantsStore Empirical Stress Suite", () => {
+describe("Feature 15: useVariantsStore Empirical Stress Suite", () => {
   const masterRoot = "/home/user/Documents/DevPrism/MyResume";
 
   beforeEach(() => {
@@ -150,7 +146,7 @@ describe("Feature 15: useResumeVariantsStore Empirical Stress Suite", () => {
       spaceForProject: vi.fn(() => null),
       assignProject: vi.fn(),
     });
-    useResumeVariantsStore.setState({
+    useVariantsStore.setState({
       ownerRoot: null,
       activeVariantId: null,
       variants: [],
@@ -165,8 +161,8 @@ describe("Feature 15: useResumeVariantsStore Empirical Stress Suite", () => {
   // =========================================================================
   describe("ATS Score Boundary Values", () => {
     it("accepts boundary values 0 and 100", async () => {
-      await useResumeVariantsStore.getState().sync(masterRoot);
-      const store = useResumeVariantsStore.getState();
+      await useVariantsStore.getState().sync(masterRoot);
+      const store = useVariantsStore.getState();
 
       const vMin = await store.create("Score Min", "JD", "draft", {
         atsScore: 0,
@@ -180,8 +176,8 @@ describe("Feature 15: useResumeVariantsStore Empirical Stress Suite", () => {
     });
 
     it("rejects invalid negative scores (-1, -100)", async () => {
-      await useResumeVariantsStore.getState().sync(masterRoot);
-      const store = useResumeVariantsStore.getState();
+      await useVariantsStore.getState().sync(masterRoot);
+      const store = useVariantsStore.getState();
 
       await expect(
         store.create("Invalid Negative", "JD", "draft", { atsScore: -1 }),
@@ -193,8 +189,8 @@ describe("Feature 15: useResumeVariantsStore Empirical Stress Suite", () => {
     });
 
     it("rejects invalid overflow scores (101, 255, 9999)", async () => {
-      await useResumeVariantsStore.getState().sync(masterRoot);
-      const store = useResumeVariantsStore.getState();
+      await useVariantsStore.getState().sync(masterRoot);
+      const store = useVariantsStore.getState();
 
       await expect(
         store.create("Invalid 101", "JD", "draft", { atsScore: 101 }),
@@ -206,8 +202,8 @@ describe("Feature 15: useResumeVariantsStore Empirical Stress Suite", () => {
     });
 
     it("rejects invalid score on update patch", async () => {
-      await useResumeVariantsStore.getState().sync(masterRoot);
-      const store = useResumeVariantsStore.getState();
+      await useVariantsStore.getState().sync(masterRoot);
+      const store = useVariantsStore.getState();
 
       const v = await store.create("Valid Variant", "JD", "draft", {
         atsScore: 85,
@@ -229,8 +225,8 @@ describe("Feature 15: useResumeVariantsStore Empirical Stress Suite", () => {
   // =========================================================================
   describe("Duplicate Slugs & Name Collisions", () => {
     it("resolves duplicate names with incremental slug suffix", async () => {
-      await useResumeVariantsStore.getState().sync(masterRoot);
-      const store = useResumeVariantsStore.getState();
+      await useVariantsStore.getState().sync(masterRoot);
+      const store = useVariantsStore.getState();
 
       const v1 = await store.create("Backend Lead", "JD 1", "draft");
       const v2 = await store.create("Backend Lead", "JD 2", "draft");
@@ -240,7 +236,7 @@ describe("Feature 15: useResumeVariantsStore Empirical Stress Suite", () => {
       expect(v2.id).toBe("backend-lead-2");
       expect(v3.id).toBe("backend-lead-3");
 
-      const all = useResumeVariantsStore.getState().variants;
+      const all = useVariantsStore.getState().variants;
       expect(all).toHaveLength(3);
       expect(all.map((v) => v.id)).toEqual([
         "backend-lead-3",
@@ -250,8 +246,8 @@ describe("Feature 15: useResumeVariantsStore Empirical Stress Suite", () => {
     });
 
     it("handles adversarial characters and non-alphanumeric names", async () => {
-      await useResumeVariantsStore.getState().sync(masterRoot);
-      const store = useResumeVariantsStore.getState();
+      await useVariantsStore.getState().sync(masterRoot);
+      const store = useVariantsStore.getState();
 
       // Only punctuation -> fallback to 'version'
       const vPunct = await store.create("!!!", "", "draft");
@@ -277,8 +273,8 @@ describe("Feature 15: useResumeVariantsStore Empirical Stress Suite", () => {
   // =========================================================================
   describe("Metadata Partial Updates & Field Preservation", () => {
     it("preserves untouched extended fields during partial updates", async () => {
-      await useResumeVariantsStore.getState().sync(masterRoot);
-      const store = useResumeVariantsStore.getState();
+      await useVariantsStore.getState().sync(masterRoot);
+      const store = useVariantsStore.getState();
 
       const initial = await store.create(
         "Initial Variant",
@@ -324,20 +320,20 @@ describe("Feature 15: useResumeVariantsStore Empirical Stress Suite", () => {
   // =========================================================================
   describe("Project Switch & Lifecycle", () => {
     it("switches to master when active variant is deleted", async () => {
-      await useResumeVariantsStore.getState().sync(masterRoot);
-      const store = useResumeVariantsStore.getState();
+      await useVariantsStore.getState().sync(masterRoot);
+      const store = useVariantsStore.getState();
 
       const v = await store.create("To Delete", "JD", "draft");
-      expect(useResumeVariantsStore.getState().activeVariantId).toBe(v.id);
+      expect(useVariantsStore.getState().activeVariantId).toBe(v.id);
 
       await store.remove(v.id);
-      expect(useResumeVariantsStore.getState().variants).toHaveLength(0);
-      expect(useResumeVariantsStore.getState().activeVariantId).toBeNull();
+      expect(useVariantsStore.getState().variants).toHaveLength(0);
+      expect(useVariantsStore.getState().activeVariantId).toBeNull();
     });
 
     it("double delete handles gracefully without throwing", async () => {
-      await useResumeVariantsStore.getState().sync(masterRoot);
-      const store = useResumeVariantsStore.getState();
+      await useVariantsStore.getState().sync(masterRoot);
+      const store = useVariantsStore.getState();
 
       const v = await store.create("Test Delete", "JD", "draft");
       await store.remove(v.id);
@@ -346,9 +342,9 @@ describe("Feature 15: useResumeVariantsStore Empirical Stress Suite", () => {
 
     it("derives owner correctly when synced from variant project path", async () => {
       const variantPath = `${masterRoot}/.prism/variants/my-variant`;
-      await useResumeVariantsStore.getState().sync(variantPath);
+      await useVariantsStore.getState().sync(variantPath);
 
-      const state = useResumeVariantsStore.getState();
+      const state = useVariantsStore.getState();
       expect(state.ownerRoot).toBe(masterRoot);
       expect(state.activeVariantId).toBe("my-variant");
     });

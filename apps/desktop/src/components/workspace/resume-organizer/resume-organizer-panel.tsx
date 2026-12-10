@@ -1,5 +1,5 @@
 import { useState, useEffect, useMemo } from "react";
-import { useResumeVariantsStore } from "@/stores/resume-variants-store";
+import { useVariantsStore } from "@/stores/variants-store";
 import { useDocumentStore } from "@/stores/document-store";
 import type { VariantInfo } from "@/lib/tauri/variants";
 import { MasterVariantCard } from "./master-variant-card";
@@ -30,10 +30,10 @@ import { cn } from "@/lib/utils";
 
 export function ResumeOrganizerPanel() {
   const projectRoot = useDocumentStore((s) => s.projectRoot);
-  const variants = useResumeVariantsStore((s) => s.variants);
-  const loading = useResumeVariantsStore((s) => s.loading);
-  const sync = useResumeVariantsStore((s) => s.sync);
-  const refresh = useResumeVariantsStore((s) => s.refresh);
+  const variants = useVariantsStore((s) => s.variants);
+  const loading = useVariantsStore((s) => s.loading);
+  const sync = useVariantsStore((s) => s.sync);
+  const refresh = useVariantsStore((s) => s.refresh);
 
   // Filters & Search
   const [statusFilter, setStatusFilter] = useState("all");

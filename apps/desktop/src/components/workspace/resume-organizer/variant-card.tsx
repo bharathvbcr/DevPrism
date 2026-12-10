@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { useResumeVariantsStore } from "@/stores/resume-variants-store";
+import { useVariantsStore } from "@/stores/variants-store";
 import type { VariantInfo } from "@/lib/tauri/variants";
 import { cn } from "@/lib/utils";
 import {
@@ -39,9 +39,9 @@ export function VariantCard({
   onTailor,
   onCompare,
 }: VariantCardProps) {
-  const activeVariantId = useResumeVariantsStore((s) => s.activeVariantId);
-  const switchTo = useResumeVariantsStore((s) => s.switchTo);
-  const remove = useResumeVariantsStore((s) => s.remove);
+  const activeVariantId = useVariantsStore((s) => s.activeVariantId);
+  const switchTo = useVariantsStore((s) => s.switchTo);
+  const remove = useVariantsStore((s) => s.remove);
   const [deleting, setDeleting] = useState(false);
 
   const isActive = activeVariantId === variant.id;
@@ -102,7 +102,7 @@ export function VariantCard({
     <div
       onClick={() => {
         if (!isActive) {
-          switchTo(variant.id);
+          switchTo(variant.id, { resetTabs: true });
         }
       }}
       className={cn(
@@ -151,7 +151,7 @@ export function VariantCard({
               className="h-6 px-2 text-[11px]"
               onClick={(e) => {
                 e.stopPropagation();
-                switchTo(variant.id);
+                switchTo(variant.id, { resetTabs: true });
               }}
             >
               Switch

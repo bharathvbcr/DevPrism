@@ -172,7 +172,7 @@ describe("Tier 4: Real-World Application Scenarios", () => {
     `;
 
     // 1. Create tailored variant
-    const variant = await harness.invoke("create_variant", {
+    const variant = await harness.invoke("variant_create", {
       projectRoot,
       name: "Datadog Staff",
       jd: targetJD,
@@ -237,7 +237,7 @@ describe("Tier 4: Real-World Application Scenarios", () => {
     const projectRoot = "/career/resumes";
 
     // 1. Create multiple variants across companies
-    const _v1 = await harness.invoke("create_variant", {
+    const _v1 = await harness.invoke("variant_create", {
       projectRoot,
       name: "Google L6 SRE",
       jd: "Google JD",
@@ -247,7 +247,7 @@ describe("Tier 4: Real-World Application Scenarios", () => {
       atsScore: 88,
     });
 
-    const v2 = await harness.invoke("create_variant", {
+    const v2 = await harness.invoke("variant_create", {
       projectRoot,
       name: "Stripe Staff Eng",
       jd: "Stripe JD",
@@ -257,7 +257,7 @@ describe("Tier 4: Real-World Application Scenarios", () => {
       atsScore: 94,
     });
 
-    const _v3 = await harness.invoke("create_variant", {
+    const _v3 = await harness.invoke("variant_create", {
       projectRoot,
       name: "Netflix Infra",
       jd: "Netflix JD",
@@ -268,11 +268,11 @@ describe("Tier 4: Real-World Application Scenarios", () => {
     });
 
     // 2. List variants
-    const all = await harness.invoke("list_variants", { projectRoot });
+    const all = await harness.invoke("variant_list", { projectRoot });
     expect(all).toHaveLength(3);
 
     // 3. Update status (e.g. Stripe moves from interview -> offer)
-    const updated = await harness.invoke("update_variant", {
+    const updated = await harness.invoke("variant_update", {
       projectRoot,
       variantId: v2.id,
       status: "offer",
@@ -282,7 +282,7 @@ describe("Tier 4: Real-World Application Scenarios", () => {
     expect(updated.atsScore).toBe(96);
 
     // 4. Filter by status
-    const listAfter = await harness.invoke("list_variants", { projectRoot });
+    const listAfter = await harness.invoke("variant_list", { projectRoot });
     const offers = listAfter.filter((v: any) => v.status === "offer");
     expect(offers).toHaveLength(1);
     expect(offers[0].company).toBe("Stripe");

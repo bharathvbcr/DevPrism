@@ -17,7 +17,7 @@ import {
   SelectTrigger,
   SelectValue,
 } from "@/components/ui/select";
-import { useResumeVariantsStore } from "@/stores/resume-variants-store";
+import { useVariantsStore } from "@/stores/variants-store";
 import type { SeniorityLevel } from "@/lib/tauri/variants";
 import { toast } from "sonner";
 import { Loader2Icon, PlusIcon } from "lucide-react";
@@ -59,7 +59,7 @@ export function CreateVariantDialog({
 
     setSubmitting(true);
     try {
-      const created = await useResumeVariantsStore
+      const created = await useVariantsStore
         .getState()
         .create(trimmedName, jd.trim() || undefined, status, {
           company: company.trim() || undefined,

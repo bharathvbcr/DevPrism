@@ -10,8 +10,8 @@ import {
   writeTexFileContent,
 } from "@/lib/tauri/fs";
 import {
-  createVariant,
-  deleteVariant,
+  variantCreate,
+  variantDelete,
   type VariantInfo,
 } from "@/lib/tauri/variants";
 import { normalizeProjectName, getProjectNameError } from "@/lib/project-name";
@@ -199,7 +199,7 @@ async function rollbackMaterialize(state: {
   const { masterPath, variant, projectPath, createdNewFolder } = state;
   try {
     if (variant && masterPath) {
-      await deleteVariant(masterPath, variant.id);
+      await variantDelete(masterPath, variant.id);
     } else if (createdNewFolder && projectPath) {
       await deleteFolderFromDisk(projectPath);
     }
@@ -259,7 +259,7 @@ export async function materializeSynthesis(
       if (!(await exists(masterPath))) {
         throw new Error("Master resume project folder no longer exists.");
       }
-      variant = await createVariant(
+      variant = await variantCreate(
         masterPath,
         versionName,
         options.jdText,

@@ -897,12 +897,6 @@ pub async fn variant_list(project_root: String) -> Result<Vec<VariantInfo>, Stri
         .map_err(|e| format!("List versions task failed: {}", e))?
 }
 
-/// Legacy alias for `variant_list`.
-#[tauri::command]
-pub async fn list_variants(project_root: String) -> Result<Vec<VariantInfo>, String> {
-    variant_list(project_root).await
-}
-
 /// Get a single variant by id.
 #[tauri::command]
 pub async fn variant_get(project_root: String, variant_id: String) -> Result<VariantInfo, String> {
@@ -944,35 +938,6 @@ pub async fn variant_create(
     .map_err(|e| format!("Create version task failed: {}", e))?
 }
 
-/// Compatibility alias for `variant_create`.
-#[tauri::command]
-pub async fn create_variant(
-    project_root: String,
-    name: String,
-    jd: Option<String>,
-    status: Option<String>,
-    company: Option<String>,
-    role: Option<String>,
-    seniority: Option<String>,
-    persona: Option<String>,
-    ats_score: Option<i64>,
-    base_resume_source_path: Option<String>,
-) -> Result<VariantInfo, String> {
-    variant_create(
-        project_root,
-        name,
-        jd,
-        status,
-        company,
-        role,
-        seniority,
-        persona,
-        ats_score,
-        base_resume_source_path,
-    )
-    .await
-}
-
 /// Patch a version's metadata (name / status / target text). Any `None` field
 /// is left unchanged.
 #[tauri::command]
@@ -1006,47 +971,12 @@ pub async fn variant_update(
     .map_err(|e| format!("Update version task failed: {}", e))?
 }
 
-/// Compatibility alias for `variant_update`.
-#[tauri::command]
-pub async fn update_variant(
-    project_root: String,
-    variant_id: String,
-    name: Option<String>,
-    status: Option<String>,
-    jd: Option<String>,
-    company: Option<String>,
-    role: Option<String>,
-    seniority: Option<String>,
-    persona: Option<String>,
-    ats_score: Option<i64>,
-) -> Result<VariantInfo, String> {
-    variant_update(
-        project_root,
-        variant_id,
-        name,
-        status,
-        jd,
-        company,
-        role,
-        seniority,
-        persona,
-        ats_score,
-    )
-    .await
-}
-
 /// Permanently delete a tailored version and its folder.
 #[tauri::command]
 pub async fn variant_delete(project_root: String, variant_id: String) -> Result<(), String> {
     tokio::task::spawn_blocking(move || delete_variant_blocking(&project_root, &variant_id))
         .await
         .map_err(|e| format!("Delete version task failed: {}", e))?
-}
-
-/// Compatibility alias for `variant_delete`.
-#[tauri::command]
-pub async fn delete_variant(project_root: String, variant_id: String) -> Result<(), String> {
-    variant_delete(project_root, variant_id).await
 }
 
 /// Bind a job description to a variant.

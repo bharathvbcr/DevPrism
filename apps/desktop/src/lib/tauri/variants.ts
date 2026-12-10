@@ -65,22 +65,11 @@ export interface UpdateVariantPatch {
 
 /** List all versions for the project that owns `projectRoot` (owner is derived,
  * so passing a variant path works too). */
-export function listVariants(projectRoot: string): Promise<VariantInfo[]> {
-  return invoke<VariantInfo[]>("list_variants", { projectRoot });
-}
-
 export function variantList(projectRoot: string): Promise<VariantInfo[]> {
   return invoke<VariantInfo[]>("variant_list", { projectRoot });
 }
 
 /** Retrieve a single variant by ID. */
-export function getVariant(
-  projectRoot: string,
-  variantId: string,
-): Promise<VariantInfo> {
-  return invoke<VariantInfo>("variant_get", { projectRoot, variantId });
-}
-
 export function variantGet(
   projectRoot: string,
   variantId: string,
@@ -89,27 +78,6 @@ export function variantGet(
 }
 
 /** Snapshot the master into a new tailored version and return it. */
-export function createVariant(
-  projectRoot: string,
-  name: string,
-  jd?: string,
-  status?: string,
-  options?: CreateVariantOptions,
-): Promise<VariantInfo> {
-  return invoke<VariantInfo>("create_variant", {
-    projectRoot,
-    name,
-    jd: jd ?? null,
-    status: status ?? null,
-    company: options?.company ?? null,
-    role: options?.role ?? null,
-    seniority: options?.seniority ?? null,
-    persona: options?.persona ?? null,
-    atsScore: options?.atsScore ?? null,
-    baseResumeSourcePath: options?.baseResumeSourcePath ?? null,
-  });
-}
-
 export function variantCreate(
   projectRoot: string,
   name: string,
@@ -132,25 +100,6 @@ export function variantCreate(
 }
 
 /** Patch a version's metadata. Omitted fields are left unchanged. */
-export function updateVariant(
-  projectRoot: string,
-  variantId: string,
-  patch: UpdateVariantPatch,
-): Promise<VariantInfo> {
-  return invoke<VariantInfo>("update_variant", {
-    projectRoot,
-    variantId,
-    name: patch.name ?? null,
-    status: patch.status ?? null,
-    jd: patch.jd ?? null,
-    company: patch.company ?? null,
-    role: patch.role ?? null,
-    seniority: patch.seniority ?? null,
-    persona: patch.persona ?? null,
-    atsScore: patch.atsScore ?? null,
-  });
-}
-
 export function variantUpdate(
   projectRoot: string,
   variantId: string,
@@ -171,22 +120,6 @@ export function variantUpdate(
 }
 
 /** Bind a target job description to a variant. */
-export function bindVariantJd(
-  projectRoot: string,
-  variantId: string,
-  jdText: string,
-  company?: string,
-  role?: string,
-): Promise<VariantInfo> {
-  return invoke<VariantInfo>("variant_bind_jd", {
-    projectRoot,
-    variantId,
-    jdText,
-    company: company ?? null,
-    role: role ?? null,
-  });
-}
-
 export function variantBindJd(
   projectRoot: string,
   variantId: string,
@@ -204,13 +137,6 @@ export function variantBindJd(
 }
 
 /** Permanently delete a version and its folder. */
-export function deleteVariant(
-  projectRoot: string,
-  variantId: string,
-): Promise<void> {
-  return invoke<void>("delete_variant", { projectRoot, variantId });
-}
-
 export function variantDelete(
   projectRoot: string,
   variantId: string,

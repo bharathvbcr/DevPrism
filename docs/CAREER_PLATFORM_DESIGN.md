@@ -532,7 +532,7 @@ Covered in §§1.5, 2.2–2.4, 3.1–3.2, 3.5, 3.7 above. Tests include distill 
 | Career SQLite host | `apps/desktop/src-tauri/src/career_db/` (`mod.rs`, `schema.rs`, `vectors.rs`, `ingest.rs`, `variants.rs`) |
 | Vani tailoring & matching | `apps/desktop/src-tauri/src/career_match/` (`mod.rs`, `tailor.rs`, `metrics.rs`) |
 | Manvi resume bridge | `apps/desktop/src-tauri/src/native_agent/manvi_resume_bridge.rs` (`--approve-fd 3` POSIX pipe & NDJSON supervisor) |
-| Variants manifest & DAG | `apps/desktop/src-tauri/src/variants.rs` & `apps/desktop/src/stores/resume-variants-store.ts` |
+| Variants manifest & DAG | `apps/desktop/src-tauri/src/variants.rs` & `apps/desktop/src/stores/variants-store.ts` |
 | Typst compile & AST sync | `apps/desktop/src-tauri/src/career_typst/` (`mod.rs`, `engine.rs`, `project.rs`, `sync.rs`) |
 | Progress UI store | `apps/desktop/src/stores/synthesis-store.ts` |
 | Career tab memory | `apps/desktop/src/stores/career-store.ts` (`openCareer`) |

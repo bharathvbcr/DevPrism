@@ -10,7 +10,7 @@ import { ResumeOrganizerPanel } from "@/components/workspace/resume-organizer/re
 import { BindJdDialog } from "@/components/workspace/resume-organizer/bind-jd-dialog";
 import { CreateVariantDialog } from "@/components/workspace/resume-organizer/create-variant-dialog";
 import { EditVariantDialog } from "@/components/workspace/resume-organizer/edit-variant-dialog";
-import { useResumeVariantsStore } from "@/stores/resume-variants-store";
+import { useVariantsStore } from "@/stores/variants-store";
 import { useDocumentStore } from "@/stores/document-store";
 import { useEditorTabsStore } from "@/stores/editor-tabs-store";
 import type { VariantInfo } from "@/lib/tauri/variants";
@@ -25,7 +25,7 @@ vi.mock("@tauri-apps/api/core", () => ({
     if (mockInvokeReject) {
       throw mockInvokeReject;
     }
-    if (cmd === "variant_list" || cmd === "list_variants") {
+    if (cmd === "variant_list") {
       return mockTauriVariants;
     }
     if (cmd === "variant_get") {
@@ -197,7 +197,7 @@ describe("Milestone 4 Feature 4 Adversarial Stress Suite", () => {
       }),
     });
 
-    useResumeVariantsStore.setState({
+    useVariantsStore.setState({
       ownerRoot: "/projects/resume",
       activeVariantId: null,
       variants: [],
@@ -235,7 +235,7 @@ describe("Milestone 4 Feature 4 Adversarial Stress Suite", () => {
     });
 
     it("renders loading state spinner when loading is true and variants are empty", async () => {
-      useResumeVariantsStore.setState({
+      useVariantsStore.setState({
         variants: [],
         loading: true,
       });
@@ -253,7 +253,7 @@ describe("Milestone 4 Feature 4 Adversarial Stress Suite", () => {
     it("renders 60+ variants cleanly without DOM explosion or frame drops", async () => {
       const manyVariants = generateVariants(65);
       mockTauriVariants = [...manyVariants];
-      useResumeVariantsStore.setState({
+      useVariantsStore.setState({
         variants: manyVariants,
         selectedVariant: manyVariants[0],
       });
@@ -282,7 +282,7 @@ describe("Milestone 4 Feature 4 Adversarial Stress Suite", () => {
     it("filters 100 variants rapidly across search query and status dropdown", async () => {
       const hundredVariants = generateVariants(100);
       mockTauriVariants = [...hundredVariants];
-      useResumeVariantsStore.setState({
+      useVariantsStore.setState({
         variants: hundredVariants,
         selectedVariant: hundredVariants[0],
       });
@@ -354,7 +354,7 @@ describe("Milestone 4 Feature 4 Adversarial Stress Suite", () => {
       ];
 
       mockTauriVariants = [...malformedVariants];
-      useResumeVariantsStore.setState({
+      useVariantsStore.setState({
         variants: malformedVariants,
         selectedVariant: malformedVariants[0],
       });
@@ -380,7 +380,7 @@ describe("Milestone 4 Feature 4 Adversarial Stress Suite", () => {
   describe("2. Rapid Variant Switching & Editor Tabs Concurrency", () => {
     it("cleans up editor tabs and leaves zero stale handles after switching", async () => {
       const variants = generateVariants(3);
-      useResumeVariantsStore.setState({
+      useVariantsStore.setState({
         ownerRoot: "/projects/resume",
         activeVariantId: null,
         variants,
@@ -409,7 +409,9 @@ describe("Milestone 4 Feature 4 Adversarial Stress Suite", () => {
       expect(useEditorTabsStore.getState().dirtyTabIds).toHaveLength(1);
 
       // Switch to variant 1
-      await useResumeVariantsStore.getState().switchTo(variants[0].id);
+      await useVariantsStore
+        .getState()
+        .switchTo(variants[0].id, { resetTabs: true });
 
       // Verify that tabs were cleanly reset and populated ONLY with variant 1's main file
       const updatedTabs = useEditorTabsStore.getState().tabs;
@@ -428,26 +430,26 @@ describe("Milestone 4 Feature 4 Adversarial Stress Suite", () => {
 
     it("survives rapid consecutive switchTo calls across variants and master", async () => {
       const variants = generateVariants(5);
-      useResumeVariantsStore.setState({
+      useVariantsStore.setState({
         ownerRoot: "/projects/resume",
         activeVariantId: null,
         variants,
       });
 
-      const store = useResumeVariantsStore.getState();
+      const store = useVariantsStore.getState();
 
       // Rapidly call switchTo in sequential succession
       for (const v of variants) {
-        await store.switchTo(v.id);
-        expect(useResumeVariantsStore.getState().activeVariantId).toBe(v.id);
+        await store.switchTo(v.id, { resetTabs: true });
+        expect(useVariantsStore.getState().activeVariantId).toBe(v.id);
         const tabs = useEditorTabsStore.getState().tabs;
         expect(tabs).toHaveLength(1);
         expect(tabs[0].id).toBe(`${v.path}/main.typ`);
       }
 
       // Switch back to master (variantId = null)
-      await store.switchTo(null);
-      expect(useResumeVariantsStore.getState().activeVariantId).toBeNull();
+      await store.switchTo(null, { resetTabs: true });
+      expect(useVariantsStore.getState().activeVariantId).toBeNull();
       const masterTabs = useEditorTabsStore.getState().tabs;
       expect(masterTabs).toHaveLength(1);
       expect(masterTabs[0].id).toBe("/projects/resume/main.typ");
@@ -455,7 +457,7 @@ describe("Milestone 4 Feature 4 Adversarial Stress Suite", () => {
 
     it("drops concurrent overlapping switchTo calls safely via switching lock", async () => {
       const variants = generateVariants(4);
-      useResumeVariantsStore.setState({
+      useVariantsStore.setState({
         ownerRoot: "/projects/resume",
         activeVariantId: null,
         variants,
@@ -471,11 +473,11 @@ describe("Milestone 4 Feature 4 Adversarial Stress Suite", () => {
         ),
       });
 
-      const store = useResumeVariantsStore.getState();
+      const store = useVariantsStore.getState();
 
       // Launch first switch (in-flight)
       const promise1 = store.switchTo(variants[0].id);
-      expect(useResumeVariantsStore.getState().switching).toBe(true);
+      expect(useVariantsStore.getState().switching).toBe(true);
 
       // Attempt second switch while first is in-flight
       const promise2 = store.switchTo(variants[1].id);
@@ -494,15 +496,13 @@ describe("Milestone 4 Feature 4 Adversarial Stress Suite", () => {
       });
       await promise1;
 
-      expect(useResumeVariantsStore.getState().switching).toBe(false);
-      expect(useResumeVariantsStore.getState().activeVariantId).toBe(
-        variants[0].id,
-      );
+      expect(useVariantsStore.getState().switching).toBe(false);
+      expect(useVariantsStore.getState().activeVariantId).toBe(variants[0].id);
     });
 
     it("resets switching flag safely when openProject throws an error", async () => {
       const variants = generateVariants(2);
-      useResumeVariantsStore.setState({
+      useVariantsStore.setState({
         ownerRoot: "/projects/resume",
         activeVariantId: null,
         variants,
@@ -514,19 +514,19 @@ describe("Milestone 4 Feature 4 Adversarial Stress Suite", () => {
         }),
       });
 
-      const store = useResumeVariantsStore.getState();
+      const store = useVariantsStore.getState();
 
       await expect(store.switchTo(variants[0].id)).rejects.toThrow(
         "Disk read failure or path inaccessible",
       );
 
       // Ensure store is not permanently deadlocked
-      expect(useResumeVariantsStore.getState().switching).toBe(false);
+      expect(useVariantsStore.getState().switching).toBe(false);
     });
 
     it("handles switching to project with no main files without throwing", async () => {
       const variants = generateVariants(1);
-      useResumeVariantsStore.setState({
+      useVariantsStore.setState({
         ownerRoot: "/projects/resume",
         activeVariantId: null,
         variants,
@@ -544,7 +544,9 @@ describe("Milestone 4 Feature 4 Adversarial Stress Suite", () => {
       });
 
       await expect(
-        useResumeVariantsStore.getState().switchTo(variants[0].id),
+        useVariantsStore
+          .getState()
+          .switchTo(variants[0].id, { resetTabs: true }),
       ).resolves.not.toThrow();
 
       // Tabs should be reset to 0 without errors
@@ -651,7 +653,7 @@ describe("Milestone 4 Feature 4 Adversarial Stress Suite", () => {
       const variant = generateVariants(1)[0];
       variant.atsScore = 75;
       mockTauriVariants = [variant];
-      useResumeVariantsStore.setState({
+      useVariantsStore.setState({
         ownerRoot: "/projects/resume",
         variants: [variant],
       });

@@ -16,7 +16,7 @@ import {
   SelectTrigger,
   SelectValue,
 } from "@/components/ui/select";
-import { useResumeVariantsStore } from "@/stores/resume-variants-store";
+import { useVariantsStore } from "@/stores/variants-store";
 import type { VariantInfo, SeniorityLevel } from "@/lib/tauri/variants";
 import { toast } from "sonner";
 import { Loader2Icon, PencilIcon } from "lucide-react";
@@ -78,7 +78,7 @@ export function EditVariantDialog({
           ? Math.max(0, Math.min(100, parsedAts))
           : undefined;
 
-      await useResumeVariantsStore.getState().update(variant.id, {
+      await useVariantsStore.getState().update(variant.id, {
         name: trimmedName,
         company: company.trim() || undefined,
         role: role.trim() || undefined,

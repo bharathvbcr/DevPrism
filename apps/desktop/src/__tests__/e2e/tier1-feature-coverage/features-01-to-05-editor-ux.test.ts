@@ -397,7 +397,7 @@ describe("Tier 1: Editor & UX Feature Coverage (Features 1 - 5)", () => {
   // =========================================================================
   describe("Feature 4: Workspace-Integrated Resume Organizer", () => {
     it("T1-F04-01: mounts organizer panel without unmounting workspace editor", async () => {
-      const variants = await harness.invoke("list_variants", {
+      const variants = await harness.invoke("variant_list", {
         projectRoot: "/proj",
       });
       expect(Array.isArray(variants)).toBe(true);
@@ -405,7 +405,7 @@ describe("Tier 1: Editor & UX Feature Coverage (Features 1 - 5)", () => {
     });
 
     it("T1-F04-02: displays variants with metadata tags and ATS scores", async () => {
-      await harness.invoke("create_variant", {
+      await harness.invoke("variant_create", {
         projectRoot: "/proj",
         name: "Google Staff SRE",
         jd: "JD for Google SRE",
@@ -415,7 +415,7 @@ describe("Tier 1: Editor & UX Feature Coverage (Features 1 - 5)", () => {
         atsScore: 89,
       });
 
-      const variants = await harness.invoke("list_variants", {
+      const variants = await harness.invoke("variant_list", {
         projectRoot: "/proj",
       });
       expect(variants).toHaveLength(1);
@@ -426,7 +426,7 @@ describe("Tier 1: Editor & UX Feature Coverage (Features 1 - 5)", () => {
     });
 
     it("T1-F04-03: switching variants sets active variant path in workspace", async () => {
-      const v = await harness.invoke("create_variant", {
+      const v = await harness.invoke("variant_create", {
         projectRoot: "/proj",
         name: "Stripe Backend",
         jd: "JD Stripe",
@@ -437,14 +437,14 @@ describe("Tier 1: Editor & UX Feature Coverage (Features 1 - 5)", () => {
     });
 
     it("T1-F04-04: in-place update of target JD persists to variant", async () => {
-      const v = await harness.invoke("create_variant", {
+      const v = await harness.invoke("variant_create", {
         projectRoot: "/proj",
         name: "Datadog Eng",
         jd: "Old JD",
         status: "draft",
       });
 
-      const updated = await harness.invoke("update_variant", {
+      const updated = await harness.invoke("variant_update", {
         projectRoot: "/proj",
         variantId: v.id,
         jd: "New Targeted JD for Datadog",
@@ -454,26 +454,26 @@ describe("Tier 1: Editor & UX Feature Coverage (Features 1 - 5)", () => {
     });
 
     it("T1-F04-05: filters variant list by status", async () => {
-      await harness.invoke("create_variant", {
+      await harness.invoke("variant_create", {
         projectRoot: "/proj",
         name: "V1",
         jd: "",
         status: "draft",
       });
-      await harness.invoke("create_variant", {
+      await harness.invoke("variant_create", {
         projectRoot: "/proj",
         name: "V2",
         jd: "",
         status: "applied",
       });
-      await harness.invoke("create_variant", {
+      await harness.invoke("variant_create", {
         projectRoot: "/proj",
         name: "V3",
         jd: "",
         status: "interview",
       });
 
-      const all = await harness.invoke("list_variants", {
+      const all = await harness.invoke("variant_list", {
         projectRoot: "/proj",
       });
       const applied = all.filter((item: any) => item.status === "applied");

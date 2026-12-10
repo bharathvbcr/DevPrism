@@ -22,7 +22,7 @@ import {
   parseStoredMatchReport,
   atsScoreFromReport,
 } from "@/lib/resume-synthesis";
-import { useResumeVariantsStore } from "@/stores/resume-variants-store";
+import { useVariantsStore } from "@/stores/variants-store";
 import type { VariantInfo, SeniorityLevel } from "@/lib/tauri/variants";
 import { toast } from "sonner";
 import {
@@ -117,7 +117,7 @@ export function BindJdDialog({
     if (!variant) return;
     setSubmitting(true);
     try {
-      await useResumeVariantsStore
+      await useVariantsStore
         .getState()
         .bindJd(
           variant.id,
@@ -127,7 +127,7 @@ export function BindJdDialog({
         );
       // Also update seniority if changed
       if (seniority && seniority !== variant.seniority) {
-        await useResumeVariantsStore
+        await useVariantsStore
           .getState()
           .update(variant.id, { seniority: seniority as SeniorityLevel });
       }

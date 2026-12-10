@@ -376,7 +376,7 @@ Completions honor the selected chat provider (Ollama / OpenAI-compat / Claude Co
 | Career SQLite host | `apps/desktop/src-tauri/src/career_db/` (`mod.rs`, `schema.rs`, `vectors.rs`, `ingest.rs`, `variants.rs`) |
 | Vani tailoring & matching | `apps/desktop/src-tauri/src/career_match/` (`mod.rs`, `tailor.rs`, `metrics.rs`) |
 | Manvi resume bridge | `apps/desktop/src-tauri/src/native_agent/manvi_resume_bridge.rs` |
-| Variants manifest & DAG | `apps/desktop/src-tauri/src/variants.rs` & `apps/desktop/src/stores/resume-variants-store.ts` |
+| Variants manifest & DAG | `apps/desktop/src-tauri/src/variants.rs` & `apps/desktop/src/stores/variants-store.ts` |
 | Typst compile & AST sync | `apps/desktop/src-tauri/src/career_typst/` (`career_typst_compile`, `career_typst_compile_project`, `typst_sync_forward`, `typst_sync_inverse`) |
 | Progress UI store | `apps/desktop/src/stores/synthesis-store.ts` |
 

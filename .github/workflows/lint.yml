@@ -6,14 +6,17 @@ on:
   push:
     branches: [main]
 
+permissions:
+  contents: read
+
 jobs:
   lint:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
 
-      - uses: oven-sh/setup-bun@v2
-      - uses: actions/setup-node@v4
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
         with:
           node-version: 22
 
@@ -31,6 +34,27 @@ jobs:
 
       - name: Agent instructions contract
         run: bun run agents:verify:all
+
+      - name: Workflow security
+        run: |
+          set -euo pipefail
+          TOOLS_DIR="$RUNNER_TEMP/workflow-security-tools"
+          mkdir -p "$TOOLS_DIR"
+
+          ACTIONLINT_VERSION="1.7.12"
+          ACTIONLINT_SHA256="8aca8db96f1b94770f1b0d72b6dddcb1ebb8123cb3712530b08cc387b349a3d8"
+          curl -fsSL "https://github.com/rhysd/actionlint/releases/download/v${ACTIONLINT_VERSION}/actionlint_${ACTIONLINT_VERSION}_linux_amd64.tar.gz" -o "$TOOLS_DIR/actionlint.tar.gz"
+          echo "${ACTIONLINT_SHA256}  $TOOLS_DIR/actionlint.tar.gz" | sha256sum -c -
+          tar -xzf "$TOOLS_DIR/actionlint.tar.gz" -C "$TOOLS_DIR" actionlint
+
+          ZIZMOR_VERSION="1.33.1"
+          ZIZMOR_SHA256="3e6a301c7a820a2501915f5a9de8c0486da82bdec7965f068477538a98743d43"
+          curl -fsSL "https://github.com/zizmorcore/zizmor/releases/download/v${ZIZMOR_VERSION}/zizmor-x86_64-unknown-linux-gnu.tar.gz" -o "$TOOLS_DIR/zizmor.tar.gz"
+          echo "${ZIZMOR_SHA256}  $TOOLS_DIR/zizmor.tar.gz" | sha256sum -c -
+          tar -xzf "$TOOLS_DIR/zizmor.tar.gz" -C "$TOOLS_DIR" zizmor
+
+          "$TOOLS_DIR/actionlint" .github/workflows/*.yml
+          "$TOOLS_DIR/zizmor" --no-online-audits --min-confidence medium .github/workflows/*.yml
 
       # One iteration, not a gate. Rust/Typst is not installed on this job;
       # a required cargo, vitest, or tsc step is a different card.

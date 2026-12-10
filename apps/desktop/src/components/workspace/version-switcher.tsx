@@ -382,7 +382,7 @@ function TailorDialog({
 }: {
   open: boolean;
   onOpenChange: (open: boolean) => void;
-  onCreate: (name: string, jd: string, status: string) => Promise<void>;
+  onCreate: (name: string, jd: string, status: string) => Promise<unknown>;
   config: SpaceFeatureConfig;
 }) {
   const aiNaming = useSettingsStore((s) => s.aiNaming);

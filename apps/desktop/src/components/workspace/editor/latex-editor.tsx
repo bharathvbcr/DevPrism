@@ -30,6 +30,8 @@ import {
   setSearchQuery as setSearchQueryEffect,
   findNext,
   findPrevious,
+  replaceNext,
+  replaceAll,
 } from "@codemirror/search";
 import {
   unifiedMergeView,
@@ -269,9 +271,20 @@ export function LatexEditor() {
   }, [activeFileId]);
 
   const [isSearchOpen, setIsSearchOpen] = useState(false);
+  const [isReplaceOpen, setIsReplaceOpen] = useState(false);
   const [searchQuery, setSearchQuery] = useState("");
+  const [replaceQuery, setReplaceQuery] = useState("");
+  const [caseSensitive, setCaseSensitive] = useState(false);
+  const [wholeWord, setWholeWord] = useState(false);
+  const [useRegex, setUseRegex] = useState(false);
+  const [regexError, setRegexError] = useState<string | null>(null);
+  const [searchFocusRequest, setSearchFocusRequest] = useState<{
+    target: "search" | "replace";
+    seq: number;
+  }>({ target: "search", seq: 0 });
   const [matchCount, setMatchCount] = useState(0);
   const [currentMatch, setCurrentMatch] = useState(0);
+  const lastSearchCriteriaRef = useRef("");
   const [mergeChunkInfo, setMergeChunkInfo] = useState({
     total: 0,
     current: 0,
@@ -520,63 +533,165 @@ export function LatexEditor() {
     afterChunkAction(view, idx);
   };
 
-  useEffect(() => {
-    if (!searchQuery || !activeFileContent) {
-      setMatchCount(0);
-      setCurrentMatch(0);
-      return;
+  const buildSearchQuery = useCallback(
+    () =>
+      new SearchQuery({
+        search: searchQuery,
+        replace: replaceQuery,
+        caseSensitive,
+        wholeWord,
+        regexp: useRegex,
+        literal: !useRegex,
+      }),
+    [searchQuery, replaceQuery, caseSensitive, wholeWord, useRegex],
+  );
+
+  const recountMatches = useCallback(
+    (view: EditorView | null, query: SearchQuery) => {
+      if (!searchQuery) {
+        setRegexError(null);
+        setMatchCount(0);
+        setCurrentMatch(0);
+        return;
+      }
+
+      if (!query.valid) {
+        let message = "Invalid regular expression";
+        if (useRegex) {
+          try {
+            new RegExp(searchQuery);
+          } catch (err) {
+            if (err instanceof Error && err.message) {
+              message = err.message;
+            }
+          }
+        }
+        setRegexError(message);
+        setMatchCount(0);
+        setCurrentMatch(0);
+        return;
+      }
+
+      setRegexError(null);
+      if (!view) {
+        setMatchCount(0);
+        setCurrentMatch(0);
+        return;
+      }
+
+      const { from: selFrom, to: selTo } = view.state.selection.main;
+      let total = 0;
+      let activeIdx = 0;
+      const cursor = query.getCursor(view.state.doc);
+      for (let item = cursor.next(); !item.done; item = cursor.next()) {
+        total++;
+        if (
+          activeIdx === 0 &&
+          item.value.from === selFrom &&
+          item.value.to === selTo
+        ) {
+          activeIdx = total;
+        }
+      }
+      setMatchCount(total);
+      setCurrentMatch(total > 0 ? (activeIdx > 0 ? activeIdx : 1) : 0);
+    },
+    [searchQuery, useRegex],
+  );
+
+  const openEditorSearch = useCallback((replaceMode: boolean) => {
+    setIsSearchOpen(true);
+    if (replaceMode) {
+      setIsReplaceOpen(true);
     }
-    const regex = new RegExp(
-      searchQuery.replace(/[.*+?^${}()|[\]\\]/g, "\\$&"),
-      "gi",
-    );
-    const matches = activeFileContent.match(regex);
-    setMatchCount(matches?.length ?? 0);
-    setCurrentMatch(matches && matches.length > 0 ? 1 : 0);
-  }, [searchQuery, activeFileContent]);
+    setSearchFocusRequest((prev) => ({
+      target: replaceMode ? "replace" : "search",
+      seq: prev.seq + 1,
+    }));
+  }, []);
+
+  const closeEditorSearch = useCallback(() => {
+    setIsSearchOpen(false);
+    setIsReplaceOpen(false);
+    setSearchQuery("");
+    setRegexError(null);
+    viewRef.current?.focus();
+  }, []);
 
   useEffect(() => {
+    const canSearchText = isTextFile && !isLargeFileNotLoaded;
     const handleKeyDown = (e: KeyboardEvent) => {
-      if ((e.metaKey || e.ctrlKey) && e.key === "f") {
+      if (e.defaultPrevented || !canSearchText) return;
+      if (!(e.metaKey || e.ctrlKey) || e.shiftKey || e.altKey) return;
+      const key = e.key.toLowerCase();
+      if (key === "f") {
         e.preventDefault();
-        setIsSearchOpen(true);
+        openEditorSearch(false);
+      } else if (key === "h") {
+        e.preventDefault();
+        openEditorSearch(true);
       }
     };
     window.addEventListener("keydown", handleKeyDown);
     return () => window.removeEventListener("keydown", handleKeyDown);
-  }, []);
+  }, [isTextFile, isLargeFileNotLoaded, openEditorSearch]);
 
   useEffect(() => {
     const view = viewRef.current;
-    if (!view) return;
-    const query = new SearchQuery({
-      search: searchQuery,
-      caseSensitive: false,
-      literal: true,
-    });
-    view.dispatch({ effects: setSearchQueryEffect.of(query) });
-    if (searchQuery) findNext(view);
-  }, [searchQuery]);
+    const query = buildSearchQuery();
+    const criteriaKey = `${searchQuery}\0${caseSensitive}\0${wholeWord}\0${useRegex}`;
+    const criteriaChanged = lastSearchCriteriaRef.current !== criteriaKey;
+    lastSearchCriteriaRef.current = criteriaKey;
+
+    if (view) {
+      view.dispatch({ effects: setSearchQueryEffect.of(query) });
+      if (criteriaChanged && searchQuery && query.valid) {
+        findNext(view);
+      }
+    }
+    recountMatches(view, query);
+  }, [
+    buildSearchQuery,
+    recountMatches,
+    searchQuery,
+    caseSensitive,
+    wholeWord,
+    useRegex,
+    activeFileContent,
+    activeFileId,
+  ]);
 
   const handleFindNext = (options?: { focusEditor?: boolean }) => {
     const view = viewRef.current;
-    if (view) {
+    const query = buildSearchQuery();
+    if (view && query.valid) {
       findNext(view);
-      if (matchCount > 0) {
-        setCurrentMatch((current) => (current % matchCount) + 1);
-      }
+      recountMatches(view, query);
       if (options?.focusEditor !== false) view.focus();
     }
   };
   const handleFindPrevious = (options?: { focusEditor?: boolean }) => {
     const view = viewRef.current;
-    if (view) {
+    const query = buildSearchQuery();
+    if (view && query.valid) {
       findPrevious(view);
-      if (matchCount > 0) {
-        setCurrentMatch((current) => (current <= 1 ? matchCount : current - 1));
-      }
+      recountMatches(view, query);
       if (options?.focusEditor !== false) view.focus();
     }
+  };
+  const handleReplaceNext = () => {
+    const view = viewRef.current;
+    const query = buildSearchQuery();
+    if (!view || !query.valid) return;
+    replaceNext(view);
+    recountMatches(view, query);
+  };
+  const handleReplaceAll = () => {
+    const view = viewRef.current;
+    const query = buildSearchQuery();
+    if (!view || !query.valid) return;
+    replaceAll(view);
+    recountMatches(view, query);
   };
 
   // Compile (Mod-Enter from the editor).
@@ -754,6 +869,22 @@ export function LatexEditor() {
           key: "Mod-f",
           run: () => {
             setIsSearchOpen(true);
+            setSearchFocusRequest((prev) => ({
+              target: "search",
+              seq: prev.seq + 1,
+            }));
+            return true;
+          },
+        },
+        {
+          key: "Mod-h",
+          run: () => {
+            setIsSearchOpen(true);
+            setIsReplaceOpen(true);
+            setSearchFocusRequest((prev) => ({
+              target: "replace",
+              seq: prev.seq + 1,
+            }));
             return true;
           },
         },
@@ -762,6 +893,7 @@ export function LatexEditor() {
           run: () => {
             if (isSearchOpenRef.current) {
               setIsSearchOpen(false);
+              setIsReplaceOpen(false);
               return true;
             }
             return false;
@@ -2312,6 +2444,20 @@ export function LatexEditor() {
         onImageScaleChange={isPdf || isImage ? setImageScale : undefined}
         cropMode={isImage ? cropMode : undefined}
         onCropToggle={isImage ? () => setCropMode((v) => !v) : undefined}
+        isSearchOpen={
+          !isPdf && !isImage && !isLargeFileNotLoaded ? isSearchOpen : undefined
+        }
+        onToggleSearch={
+          !isPdf && !isImage && !isLargeFileNotLoaded
+            ? () => {
+                if (isSearchOpen) {
+                  closeEditorSearch();
+                } else {
+                  openEditorSearch(false);
+                }
+              }
+            : undefined
+        }
         problemsSlot={
           !isPdf &&
           !isImage &&
@@ -2385,15 +2531,25 @@ export function LatexEditor() {
         <SearchPanel
           searchQuery={searchQuery}
           onSearchQueryChange={setSearchQuery}
-          onClose={() => {
-            setIsSearchOpen(false);
-            setSearchQuery("");
-            viewRef.current?.focus();
-          }}
+          replaceQuery={replaceQuery}
+          onReplaceQueryChange={setReplaceQuery}
+          isReplaceOpen={isReplaceOpen}
+          onToggleReplace={() => setIsReplaceOpen((v) => !v)}
+          caseSensitive={caseSensitive}
+          onToggleCaseSensitive={() => setCaseSensitive((v) => !v)}
+          wholeWord={wholeWord}
+          onToggleWholeWord={() => setWholeWord((v) => !v)}
+          useRegex={useRegex}
+          onToggleUseRegex={() => setUseRegex((v) => !v)}
+          regexError={regexError}
+          onClose={closeEditorSearch}
           onFindNext={handleFindNext}
           onFindPrevious={handleFindPrevious}
+          onReplaceNext={handleReplaceNext}
+          onReplaceAll={handleReplaceAll}
           matchCount={matchCount}
           currentMatch={currentMatch}
+          focusRequest={searchFocusRequest}
         />
       )}
       {!isPdf && !isImage && !isLargeFileNotLoaded && reviewingSnapshot && (

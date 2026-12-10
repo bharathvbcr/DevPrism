@@ -290,6 +290,7 @@ export function PdfViewer({
   onCapture,
   onCancelCapture,
 }: PdfViewerProps) {
+  const pdfRootRef = useRef<HTMLDivElement>(null);
   const containerRef = useRef<HTMLDivElement>(null);
   const contentRef = useRef<HTMLDivElement>(null);
   // Keep the latest callbacks without re-subscribing observers each render.
@@ -606,11 +607,29 @@ export function PdfViewer({
     aiSemanticSearch,
   ]);
 
-  // Ctrl/Cmd+F opens the in-PDF search; Escape closes it.
+  // Ctrl/Cmd+F opens the in-PDF search; Escape closes it — scoped to focus inside the PDF pane.
   useEffect(() => {
     if (!isActive) return;
     const onKey = (e: KeyboardEvent) => {
-      if ((e.metaKey || e.ctrlKey) && (e.key === "f" || e.key === "F")) {
+      const target = e.target;
+      const targetNode =
+        target instanceof Node &&
+        target !== document &&
+        target !== document.body &&
+        target !== document.documentElement
+          ? target
+          : document.activeElement;
+      const isFocusedInPdf =
+        targetNode instanceof Node &&
+        Boolean(pdfRootRef.current?.contains(targetNode));
+
+      if (
+        (e.metaKey || e.ctrlKey) &&
+        !e.shiftKey &&
+        !e.altKey &&
+        (e.key === "f" || e.key === "F")
+      ) {
+        if (!isFocusedInPdf) return;
         e.preventDefault();
         e.stopPropagation();
         setSearchOpen(true);
@@ -618,7 +637,7 @@ export function PdfViewer({
           searchInputRef.current?.focus();
           searchInputRef.current?.select();
         });
-      } else if (e.key === "Escape" && searchOpen) {
+      } else if (e.key === "Escape" && searchOpen && isFocusedInPdf) {
         setSearchOpen(false);
       }
     };
@@ -1597,7 +1616,7 @@ export function PdfViewer({
       : null;
 
   return (
-    <div className="relative flex min-h-0 flex-1 flex-col">
+    <div ref={pdfRootRef} className="relative flex min-h-0 flex-1 flex-col">
       {searchOpen && (
         <div className="absolute top-3 right-3 z-30 flex items-center gap-1 rounded-lg border border-border bg-background/95 px-2 py-1 shadow-lg backdrop-blur">
           <SearchIcon className="size-3.5 shrink-0 text-muted-foreground" />

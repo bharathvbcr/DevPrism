@@ -240,7 +240,7 @@ pub fn audit_rendered_literals(source: &str) -> Option<String> {
                     backslashes += 1;
                     continue;
                 }
-                if c == '"' && backslashes % 2 == 0 {
+                if c == '"' && backslashes.is_multiple_of(2) {
                     end = Some(i);
                     break;
                 }
@@ -387,7 +387,7 @@ mod tests {
     fn oversized_text_is_clamped_and_still_compiles() {
         let huge = "x".repeat(MAX_SLOT_CHARS * 4);
         let b = block_with(&huge, &huge, &[&huge]);
-        let src = render_resume(&huge, &[huge.clone()], &[b], None);
+        let src = render_resume(&huge, std::slice::from_ref(&huge), &[b], None);
         assert!(audit_rendered_literals(&src).is_none());
         let r = engine::compile_resume_pdf(&src);
         assert!(r.success, "errors: {:?}", r.errors);

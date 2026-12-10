@@ -1,4 +1,5 @@
 #[cfg(test)]
+#[allow(clippy::module_inception)]
 mod tests {
     use crate::career_db::{Bullet, CareerDbState, DateRange, ExperienceBlock, SkillTag};
     use crate::mcp::protocol::{
@@ -1651,9 +1652,11 @@ Minimum Qualifications
             }
         });
         let tessl_url = format!("http://{addr}");
-        let mut config = crate::semantic_layer::SemanticLayerConfig::default();
-        config.embed_base_url = Some(tessl_url);
-        config.embed_model = Some("embeddinggemma-2-tessl".to_string());
+        let config = crate::semantic_layer::SemanticLayerConfig {
+            embed_base_url: Some(tessl_url),
+            embed_model: Some("embeddinggemma-2-tessl".to_string()),
+            ..Default::default()
+        };
         crate::semantic_layer::sync_semantic_layer_config(config).unwrap();
 
         let db = CareerDbState::open_in_memory().expect("in-memory career db");

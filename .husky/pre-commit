@@ -76,28 +76,65 @@ if [ "${unquotable:-0}" -gt 0 ]; then
 	exit 1
 fi
 
-# With a clean working tree, biome's only edits are to staged files, so they
-# can be re-staged wholesale. Otherwise `git add` here could sweep unrelated
-# unstaged work into the commit, so check without writing and let the author
-# apply the fixes deliberately.
+# With a clean working tree, biome's and rustfmt's only edits are to staged
+# files, so they can be re-staged wholesale. Otherwise `git add` here could
+# sweep unrelated unstaged work into the commit, so check without writing and
+# let the author apply the fixes deliberately.
+clean_tree=0
 if git diff --quiet; then
+	clean_tree=1
+fi
+
+if [ "$clean_tree" = 1 ]; then
 	status=0
 	"$biome" check --staged --write --no-errors-on-unmatched || status=$?
 	[ "$status" -eq 0 ] || exit "$status"
-	if git diff --quiet; then
-		exit 0
+	if ! git diff --quiet; then
+		git add -u || {
+			echo "pre-commit: failed to stage biome's fixes" >&2
+			exit 1
+		}
 	fi
-	git add -u || {
-		echo "pre-commit: failed to stage biome's fixes" >&2
-		exit 1
-	}
+else
+	status=0
+	"$biome" check --staged --no-errors-on-unmatched || status=$?
+	if [ "$status" -ne 0 ]; then
+		echo "pre-commit: the working tree has unstaged changes, so fixes were not applied" >&2
+		echo "automatically. Run 'bun run lint:fix', stage the result, and commit again." >&2
+		exit "$status"
+	fi
+fi
+
+# Format or check staged Rust files with rustfmt. Skip when no .rs files are staged.
+staged_rs=$(git -c core.quotePath=false diff --cached --name-only --diff-filter=ACMR -- '*.rs')
+if [ -z "$staged_rs" ]; then
+	exit 0
+fi
+
+if ! command -v rustfmt >/dev/null 2>&1; then
+	echo "pre-commit: rustfmt not found in PATH — install it with 'rustup component add rustfmt'" >&2
+	exit 1
+fi
+
+if [ "$clean_tree" = 1 ]; then
+	status=0
+	git -c core.quotePath=false diff --cached --name-only -z --diff-filter=ACMR -- '*.rs' |
+		xargs -0 rustfmt --edition 2021 || status=$?
+	[ "$status" -eq 0 ] || exit "$status"
+	if ! git diff --quiet; then
+		git add -u || {
+			echo "pre-commit: failed to stage rustfmt's fixes" >&2
+			exit 1
+		}
+	fi
 	exit 0
 fi
 
 status=0
-"$biome" check --staged --no-errors-on-unmatched || status=$?
+git -c core.quotePath=false diff --cached --name-only -z --diff-filter=ACMR -- '*.rs' |
+	xargs -0 rustfmt --edition 2021 --check || status=$?
 if [ "$status" -ne 0 ]; then
-	echo "pre-commit: the working tree has unstaged changes, so fixes were not applied" >&2
-	echo "automatically. Run 'bun run lint:fix', stage the result, and commit again." >&2
+	echo "pre-commit: the working tree has unstaged changes, so Rust formatting fixes were not applied" >&2
+	echo "automatically. Run 'bun run fmt:rust', stage the result, and commit again." >&2
 fi
 exit "$status"

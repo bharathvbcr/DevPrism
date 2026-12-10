@@ -524,10 +524,7 @@ pub async fn execute_career_tool(
             // only that model's vectors: equal dimensions (768-d for both
             // nomic-embed-text and EmbeddingGemma 2) cannot keep a query from
             // being scored against another model's vectors.
-            let active_db_model = db
-                .with_conn(|conn| career_db::active_embed_model(conn))
-                .ok()
-                .flatten();
+            let active_db_model = db.with_conn(career_db::active_embed_model).ok().flatten();
             let embed = match crate::native_agent::resolve_embed_target(
                 active_db_model.clone(),
                 None,
@@ -573,7 +570,7 @@ pub async fn execute_career_tool(
                                 // Without this, a filtered search returned
                                 // semantic hits the lexical pass would exclude.
                                 if let Some(kinds) = &owner_kinds {
-                                    if !kinds.iter().any(|k| *k == h.owner_kind) {
+                                    if !kinds.contains(&h.owner_kind) {
                                         continue;
                                     }
                                 }
@@ -770,7 +767,7 @@ pub async fn execute_career_tool(
             let mut merged: Vec<Value> = Vec::new();
             let mut seen: std::collections::HashSet<(String, String)> =
                 std::collections::HashSet::new();
-            for h in semantic_hits.into_iter().chain(lexical.into_iter()) {
+            for h in semantic_hits.into_iter().chain(lexical) {
                 let key = (
                     h.get("ownerKind")
                         .and_then(|v| v.as_str())
@@ -850,7 +847,7 @@ pub async fn execute_career_tool(
             })
             .await
             .map_err(|e| JsonRpcError::internal_error(format!("profile task error: {e}")))?
-            .map_err(|e| JsonRpcError::internal_error(e))?;
+            .map_err(JsonRpcError::internal_error)?;
 
             Ok(json!({
                 "blocks": profile.0,
@@ -994,7 +991,7 @@ pub async fn execute_career_tool(
             })
             .await
             .map_err(|e| JsonRpcError::internal_error(format!("upsert block task error: {e}")))?
-            .map_err(|e| JsonRpcError::internal_error(e))?;
+            .map_err(JsonRpcError::internal_error)?;
 
             Ok(json!({
                 "success": true,
@@ -1077,7 +1074,7 @@ pub async fn execute_career_tool(
                 })
                 .await
                 .map_err(|e| JsonRpcError::internal_error(format!("delete task error: {e}")))?
-                .map_err(|e| JsonRpcError::internal_error(e))?;
+                .map_err(JsonRpcError::internal_error)?;
 
                 return Ok(json!({
                     "success": true,
@@ -1097,7 +1094,7 @@ pub async fn execute_career_tool(
             })
             .await
             .map_err(|e| JsonRpcError::internal_error(format!("check block error: {e}")))?
-            .map_err(|e| JsonRpcError::internal_error(e))?;
+            .map_err(JsonRpcError::internal_error)?;
 
             let block = block_opt.ok_or_else(|| {
                 JsonRpcError::invalid_params(format!("Block '{block_id}' not found"))
@@ -1134,10 +1131,10 @@ pub async fn execute_career_tool(
 
                 let nonce = elicitations.issue("career_delete_block", &block.id);
                 let mrtr = InputRequiredResult::new_bound(requests, &state_payload, &nonce)
-                    .map_err(|e| JsonRpcError::internal_error(e))?;
+                    .map_err(JsonRpcError::internal_error)?;
 
-                return Ok(serde_json::to_value(mrtr)
-                    .map_err(|e| JsonRpcError::internal_error(e.to_string()))?);
+                return serde_json::to_value(mrtr)
+                    .map_err(|e| JsonRpcError::internal_error(e.to_string()));
             }
 
             // Otherwise delete immediately
@@ -1148,7 +1145,7 @@ pub async fn execute_career_tool(
             })
             .await
             .map_err(|e| JsonRpcError::internal_error(format!("delete task error: {e}")))?
-            .map_err(|e| JsonRpcError::internal_error(e))?;
+            .map_err(JsonRpcError::internal_error)?;
 
             Ok(json!({
                 "success": true,
@@ -1262,7 +1259,7 @@ pub async fn execute_career_tool(
             })
             .await
             .map_err(|e| JsonRpcError::internal_error(format!("add facts error: {e}")))?
-            .map_err(|e| JsonRpcError::internal_error(e))?;
+            .map_err(JsonRpcError::internal_error)?;
 
             Ok(json!({
                 "success": true,
@@ -1278,7 +1275,7 @@ pub async fn execute_career_tool(
             })
             .await
             .map_err(|e| JsonRpcError::internal_error(format!("personas error: {e}")))?
-            .map_err(|e| JsonRpcError::internal_error(e))?;
+            .map_err(JsonRpcError::internal_error)?;
 
             Ok(json!({
                 "personas": personas,
@@ -1325,7 +1322,7 @@ pub async fn execute_career_tool(
             })
             .await
             .map_err(|e| JsonRpcError::internal_error(format!("upsert persona error: {e}")))?
-            .map_err(|e| JsonRpcError::internal_error(e))?;
+            .map_err(JsonRpcError::internal_error)?;
 
             Ok(json!({
                 "success": true,
@@ -1408,7 +1405,7 @@ pub async fn execute_career_tool(
             })
             .await
             .map_err(|e| JsonRpcError::internal_error(format!("ingest error: {e}")))?
-            .map_err(|e| JsonRpcError::internal_error(e))?;
+            .map_err(JsonRpcError::internal_error)?;
 
             Ok(json!({
                 "sourceId": report.source_id,

@@ -335,9 +335,7 @@ async fn traversal_and_binary_writes_are_refused() {
 #[tokio::test]
 async fn major_reduction_requires_explicit_acknowledgement() {
     let dir = temp_project("reduction");
-    let long: String = std::iter::repeat("line of content\n")
-        .take(60)
-        .collect::<String>();
+    let long: String = "line of content\n".repeat(60);
     std::fs::write(dir.join("notes.md"), &long).expect("seed");
     let srv = server();
     register_project(&srv, &dir);

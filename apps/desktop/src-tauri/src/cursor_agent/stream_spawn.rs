@@ -134,8 +134,7 @@ async fn run_cursor_agent(
         resume_session_id.as_deref(),
     );
 
-    let adapter: Arc<dyn Fn(&str) -> Option<String> + Send + Sync> =
-        Arc::new(|line| stream_adapter::adapt_cursor_line(line));
+    let adapter: crate::agent_process::LineAdapter = Arc::new(stream_adapter::adapt_cursor_line);
 
     spawn_agent_process(
         window,
@@ -410,15 +409,13 @@ mod tests {
         let cwd = dir.path().to_str().expect("utf8 cwd");
         let key = "test-key-not-a-secret";
 
-        let stream =
-            build_stream_command_with_key("/usr/bin/true", cwd, "prompt", None, Some(key));
+        let stream = build_stream_command_with_key("/usr/bin/true", cwd, "prompt", None, Some(key));
         assert_eq!(cursor_key_override(&stream).as_deref(), Some(key));
 
         let print = cursor_print_command("/usr/bin/true", cwd, vec!["-p".to_string()], Some(key));
         assert_eq!(cursor_key_override(&print).as_deref(), Some(key));
 
-        let blank =
-            cursor_print_command("/usr/bin/true", cwd, vec!["-p".to_string()], Some(" \t"));
+        let blank = cursor_print_command("/usr/bin/true", cwd, vec!["-p".to_string()], Some(" \t"));
         assert!(
             cursor_key_override(&blank).is_none(),
             "a blank key must not be placed on the child"
@@ -430,7 +427,10 @@ mod tests {
         );
 
         let src = include_str!("stream_spawn.rs");
-        let prod = src.split("\n#[cfg(test)]").next().expect("production source");
+        let prod = src
+            .split("\n#[cfg(test)]")
+            .next()
+            .expect("production source");
         let stream_fn = prod
             .split("fn build_stream_command(")
             .nth(1)
@@ -470,7 +470,10 @@ mod tests {
         let print = cursor_print_command(
             "/bin/sh",
             cwd,
-            vec!["-c".to_string(), "printf %s \"$CURSOR_API_KEY\"".to_string()],
+            vec![
+                "-c".to_string(),
+                "printf %s \"$CURSOR_API_KEY\"".to_string(),
+            ],
             Some(key),
         );
         assert_eq!(cursor_key_override(&print).as_deref(), Some(key));
@@ -502,7 +505,10 @@ mod tests {
         }
 
         let spawn_src = include_str!("stream_spawn.rs");
-        let prod = spawn_src.split("\n#[cfg(test)]").next().expect("production");
+        let prod = spawn_src
+            .split("\n#[cfg(test)]")
+            .next()
+            .expect("production");
         let print_fn = prod
             .split("pub async fn complete_cursor_print(")
             .nth(1)
@@ -523,7 +529,10 @@ mod tests {
         let mut cmd = cursor_print_command(
             "/bin/sh",
             cwd,
-            vec!["-c".to_string(), "printf %s \"$CURSOR_API_KEY\"".to_string()],
+            vec![
+                "-c".to_string(),
+                "printf %s \"$CURSOR_API_KEY\"".to_string(),
+            ],
             Some("test-key-not-a-secret"),
         );
         cmd.stdin(std::process::Stdio::null());
@@ -592,12 +601,7 @@ mod tests {
         let started = std::time::Instant::now();
         let bounded = tokio::time::timeout(
             std::time::Duration::from_secs(8),
-            finish_cursor_print_child(
-                &mut child,
-                std::time::Duration::from_secs(1),
-                None,
-                None,
-            ),
+            finish_cursor_print_child(&mut child, std::time::Duration::from_secs(1), None, None),
         )
         .await;
         let err = match bounded {
@@ -623,7 +627,10 @@ mod tests {
         if !sleep_gone {
             cred_kill_pid(sleep_pid);
         }
-        assert!(err.contains("E_CLI_TIMEOUT"), "expected a timeout error, got {err}");
+        assert!(
+            err.contains("E_CLI_TIMEOUT"),
+            "expected a timeout error, got {err}"
+        );
         assert!(started.elapsed() < std::time::Duration::from_secs(8));
         assert!(gone, "recorded pid {child_pid} still running after timeout");
         assert!(
@@ -808,12 +815,7 @@ mod tests {
         let started = std::time::Instant::now();
         let bounded = tokio::time::timeout(
             std::time::Duration::from_secs(8),
-            finish_cursor_print_child(
-                &mut child,
-                std::time::Duration::from_secs(2),
-                None,
-                None,
-            ),
+            finish_cursor_print_child(&mut child, std::time::Duration::from_secs(2), None, None),
         )
         .await;
         let result = match bounded {

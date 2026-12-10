@@ -849,7 +849,7 @@ pub type HeatLevel = u8;
 
 /// Density bands: 0 cold · <1% → 1 · <2% → 2 · <3.5% → 3 (ideal) · <5% → 4 · ≥5% hot.
 pub fn heat_level_for_density(density: f64) -> HeatLevel {
-    if !(density > 0.0) || !density.is_finite() {
+    if !density.is_finite() || density <= 0.0 {
         return 0;
     }
     if density < 1.0 {
@@ -1042,7 +1042,7 @@ fn push_normalized_link(raw: &str, links: &mut Vec<String>, seen: &mut Vec<Strin
     if links.len() >= 5 {
         return;
     }
-    let trimmed = raw.trim_end_matches(|c| matches!(c, ')' | ',' | '.' | ';'));
+    let trimmed = raw.trim_end_matches([')', ',', '.', ';']);
     if trimmed.is_empty() {
         return;
     }
@@ -1703,7 +1703,7 @@ fn extract_location(text: &str) -> Option<String> {
                     .any(|c| before_city.to_lowercase().ends_with(c));
                 if connector_ok {
                     let combined = format!("{}, {}", text[last_start..abs].trim(), state);
-                    if best.as_ref().map_or(true, |(pos, _)| abs < *pos) {
+                    if best.as_ref().is_none_or(|(pos, _)| abs < *pos) {
                         best = Some((abs, combined));
                     }
                 }
@@ -2616,12 +2616,7 @@ mod tests {
     #[test]
     fn heatmap_flags_keyword_stuffing() {
         let jd = "Looking for dedicated platform engineers.";
-        let stuffed = format!(
-            "SKILLS\n{}",
-            std::iter::repeat("platform engineers dedicated ")
-                .take(40)
-                .collect::<String>()
-        );
+        let stuffed = format!("SKILLS\n{}", "platform engineers dedicated ".repeat(40));
         let heat = generate_keyword_heatmap(&stuffed, jd);
         assert_eq!(heat.overused_keywords.len(), 3);
         let skills = heat.sections.iter().find(|s| s.name == "Skills").unwrap();

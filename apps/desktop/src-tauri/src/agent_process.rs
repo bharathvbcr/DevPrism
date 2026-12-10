@@ -106,7 +106,7 @@ pub async fn spawn_agent_process(
     stdin_payload: Option<String>,
     provider_metadata: Option<SpawnProviderMetadata>,
     line_adapter: Option<LineAdapter>,
-    activity_label: &str,
+    #[cfg_attr(not(target_os = "macos"), allow(unused_variables))] activity_label: &str,
 ) -> Result<(), String> {
     let window_label = window.label().to_string();
     let process_key = process_key(&window_label, &tab_id);

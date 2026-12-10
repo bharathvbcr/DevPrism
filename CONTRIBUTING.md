@@ -166,17 +166,22 @@ The hook is set up automatically when you run `bun install`.
 
 ### CI
 
-A GitHub Actions workflow runs `biome ci` on every pull request and push to `main`. PRs that fail lint checks cannot be merged.
+GitHub Actions (`.github/workflows/lint.yml`) runs path-filtered verification on every pull request and runs all suites unconditionally on pushes to `main`:
+
+- **`lint` (always runs):** Runs `bun run biome ci`, `bun run docs:verify --verbose`, `bun run agents:verify:all`, and the non-blocking benchmark smoke check.
+- **`frontend-test` (path-filtered on PRs):** Runs `bun run --filter=@devprism/desktop build` (`tsc -b && vite build`) and `bun run --filter=@devprism/desktop test` (`vitest run`) when a PR touches `apps/desktop/src/**`, `apps/desktop/public/**`, `apps/desktop/index.html`, `apps/desktop/package.json`, desktop build/test configs (`tsconfig.json`, `vite.config.ts`, `vitest.config.ts`, `postcss.config.mjs`), `package.json`, `bun.lock`, or `.github/workflows/lint.yml`.
+- **`rust-test` (path-filtered on PRs):** Runs `cargo test` in `apps/desktop/src-tauri` on Ubuntu 22.04 with Linux native dependencies when a PR touches `apps/desktop/src-tauri/**` or `.github/workflows/lint.yml`.
+- **`ci-gate` (always runs):** Required aggregator check that passes only when `changes` and `lint` succeed and every executed test job succeeds (allowing skipped conditional jobs on unrelated PRs).
 
 ## Pull Request Process
 
 1. Fork the repository
 2. Create a feature branch (`git checkout -b feat/my-feature`)
 3. Make your changes
-4. Run tests: `bun run test` (frontend) and `cargo test` (Rust)
+4. Run local checks: `bun run ci:local` (lint, docs/agent contracts, desktop build, and Vitest) and `cd apps/desktop/src-tauri && cargo test` (when touching Rust code)
 5. Commit — the pre-commit hook will auto-fix lint issues on staged files
 6. Push to your fork and open a PR
-7. CI will verify lint and tests pass
+7. CI will verify `lint`, applicable `frontend-test` / `rust-test` jobs, and `ci-gate` pass
 
 ### Commit Convention
 

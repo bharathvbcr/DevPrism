@@ -6,9 +6,49 @@ on:
   push:
     branches: [main]
 
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
 jobs:
+  changes:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: read
+      pull-requests: read
+    outputs:
+      frontend: ${{ github.event_name == 'push' && 'true' || steps.filter.outputs.frontend }}
+      rust: ${{ github.event_name == 'push' && 'true' || steps.filter.outputs.rust }}
+    steps:
+      - name: Detect changed paths
+        if: github.event_name == 'pull_request'
+        uses: dorny/paths-filter@v3
+        id: filter
+        with:
+          filters: |
+            frontend:
+              - 'apps/desktop/src/**'
+              - 'apps/desktop/public/**'
+              - 'apps/desktop/index.html'
+              - 'apps/desktop/package.json'
+              - 'apps/desktop/postcss.config.mjs'
+              - 'apps/desktop/tsconfig.json'
+              - 'apps/desktop/vite.config.ts'
+              - 'apps/desktop/vitest.config.ts'
+              - 'package.json'
+              - 'bun.lock'
+              - '.github/workflows/lint.yml'
+            rust:
+              - 'apps/desktop/src-tauri/**'
+              - '.github/workflows/lint.yml'
+
   lint:
     runs-on: ubuntu-latest
+    timeout-minutes: 10
     steps:
       - uses: actions/checkout@v4
 
@@ -16,6 +56,14 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: 22
+
+      - name: Cache Bun dependencies
+        uses: actions/cache@v4
+        with:
+          path: ~/.bun/install/cache
+          key: bun-${{ runner.os }}-${{ hashFiles('bun.lock') }}
+          restore-keys: |
+            bun-${{ runner.os }}-
 
       - run: bun install --frozen-lockfile
 
@@ -32,10 +80,111 @@ jobs:
       - name: Agent instructions contract
         run: bun run agents:verify:all
 
-      # One iteration, not a gate. Rust/Typst is not installed on this job;
-      # a required cargo, vitest, or tsc step is a different card.
+      # One iteration, not a gate. Rust/Typst is not installed on this job.
       - name: Benchmark smoke
         continue-on-error: true
         env:
           BENCH_SMOKE: "1"
         run: bun run --filter=@devprism/desktop bench -- --smoke --skip-rust
+
+  frontend-test:
+    needs: changes
+    if: github.event_name == 'push' || needs.changes.outputs.frontend == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: oven-sh/setup-bun@v2
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+
+      - name: Cache Bun dependencies
+        uses: actions/cache@v4
+        with:
+          path: ~/.bun/install/cache
+          key: bun-${{ runner.os }}-${{ hashFiles('bun.lock') }}
+          restore-keys: |
+            bun-${{ runner.os }}-
+
+      - run: bun install --frozen-lockfile
+
+      - name: Build desktop frontend
+        run: bun run --filter=@devprism/desktop build
+
+      - name: Run frontend tests
+        run: bun run --filter=@devprism/desktop test
+
+  rust-test:
+    needs: changes
+    if: github.event_name == 'push' || needs.changes.outputs.rust == 'true'
+    runs-on: ubuntu-22.04
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install Linux dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y \
+            libwebkit2gtk-4.1-dev libappindicator3-dev librsvg2-dev patchelf \
+            autoconf autoconf-archive automake libtool pkg-config \
+            libgraphite2-dev libicu-dev libfontconfig1-dev libharfbuzz-dev \
+            libssl-dev libfreetype-dev libpng-dev zlib1g-dev
+
+      - uses: dtolnay/rust-toolchain@stable
+
+      - uses: swatinem/rust-cache@v2
+        with:
+          workspaces: apps/desktop/src-tauri -> target
+
+      - name: Ensure frontendDist directory exists
+        run: mkdir -p apps/desktop/dist
+
+      - name: Run Rust tests
+        working-directory: apps/desktop/src-tauri
+        env:
+          TECTONIC_DEP_BACKEND: pkg-config
+          TECTONIC_PKGCONFIG_FORCE_SEMI_STATIC: "true"
+          CXXFLAGS: "-std=c++17"
+          CFLAGS: ""
+        run: cargo test
+
+  ci-gate:
+    needs: [changes, lint, frontend-test, rust-test]
+    if: always()
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Verify required CI jobs
+        env:
+          CHANGES_RESULT: ${{ needs.changes.result }}
+          LINT_RESULT: ${{ needs.lint.result }}
+          FRONTEND_RESULT: ${{ needs.frontend-test.result }}
+          RUST_RESULT: ${{ needs.rust-test.result }}
+        run: |
+          echo "changes:       $CHANGES_RESULT"
+          echo "lint:          $LINT_RESULT"
+          echo "frontend-test: $FRONTEND_RESULT"
+          echo "rust-test:     $RUST_RESULT"
+
+          if [ "$CHANGES_RESULT" != "success" ]; then
+            echo "::error::changes job did not succeed (result: $CHANGES_RESULT)"
+            exit 1
+          fi
+
+          if [ "$LINT_RESULT" != "success" ]; then
+            echo "::error::lint job did not succeed (result: $LINT_RESULT)"
+            exit 1
+          fi
+
+          if [ "$FRONTEND_RESULT" != "success" ] && [ "$FRONTEND_RESULT" != "skipped" ]; then
+            echo "::error::frontend-test job did not succeed (result: $FRONTEND_RESULT)"
+            exit 1
+          fi
+
+          if [ "$RUST_RESULT" != "success" ] && [ "$RUST_RESULT" != "skipped" ]; then
+            echo "::error::rust-test job did not succeed (result: $RUST_RESULT)"
+            exit 1
+          fi

@@ -167,14 +167,9 @@ pub fn contains_at_boundary(hay: &str, needle: &str) -> bool {
     false
 }
 
-/// True when `skill` appears in free text with word-boundary matching and
-/// alias variants. Port of `textCoversSkill`.
-pub fn text_covers_skill(text: &str, skill: &str) -> bool {
-    let hay = text.trim().to_lowercase();
-    if hay.is_empty() || skill.trim().is_empty() {
-        return false;
-    }
-
+/// Lowercased alias variants for `skill`, preserving the exact expansion
+/// used by [`text_covers_skill`].
+pub(crate) fn skill_variants(skill: &str) -> Vec<String> {
     let mut variants: Vec<String> = Vec::new();
     let push = |s: &str, out: &mut Vec<String>| {
         let t = s.trim().to_lowercase();
@@ -197,8 +192,20 @@ pub fn text_covers_skill(text: &str, skill: &str) -> bool {
             }
         }
     }
+    variants
+}
 
-    variants.iter().any(|v| contains_at_boundary(&hay, v))
+/// True when `skill` appears in free text with word-boundary matching and
+/// alias variants. Port of `textCoversSkill`.
+pub fn text_covers_skill(text: &str, skill: &str) -> bool {
+    let hay = text.trim().to_lowercase();
+    if hay.is_empty() || skill.trim().is_empty() {
+        return false;
+    }
+
+    skill_variants(skill)
+        .iter()
+        .any(|v| contains_at_boundary(&hay, v))
 }
 
 #[cfg(test)]

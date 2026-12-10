@@ -4,7 +4,10 @@ import {
   CLAUDE_CODE_PROVIDER_ID,
   CURSOR_CLI_PROVIDER_ID,
 } from "@/stores/claude-chat-store";
-import { useSettingsStore } from "@/stores/settings-store";
+import {
+  selectIsNativeBackend,
+  useSettingsStore,
+} from "@/stores/settings-store";
 import { useClaudeSetupStore } from "@/stores/claude-setup-store";
 import type { SpaceKind } from "@/lib/space-features";
 import { personalizationAssistHint } from "@/lib/personalization";
@@ -147,7 +150,7 @@ export function canUseAiAssist(): boolean {
   }
   // Ollama path (including fallback when selected credential is missing).
   return (
-    useSettingsStore.getState().nativeAgentEnabled ||
+    selectIsNativeBackend(useSettingsStore.getState()) ||
     Boolean(provider.providerCredentialId) ||
     Boolean(provider.model)
   );

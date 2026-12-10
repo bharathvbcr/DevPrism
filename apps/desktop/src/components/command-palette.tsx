@@ -3,7 +3,10 @@ import { Command } from "cmdk";
 import { Sparkles, Loader2 } from "lucide-react";
 
 import { cn } from "@/lib/utils";
-import { useSettingsStore } from "@/stores/settings-store";
+import {
+  selectIsNativeBackend,
+  useSettingsStore,
+} from "@/stores/settings-store";
 import { useClaudeChatStore } from "@/stores/claude-chat-store";
 import {
   chatDrawerShortcutLabel,
@@ -121,7 +124,7 @@ function buildActions(): PaletteAction[] {
       ],
       hint: FALLBACK_EMBED_MODEL.id,
       run: () => {
-        if (!settings().nativeAgentEnabled) return;
+        if (!selectIsNativeBackend(useSettingsStore.getState())) return;
         const creds = useClaudeSetupStore.getState().openAiCredentials ?? [];
         const baseUrl = getOllamaBaseUrl(resolveOllamaCredential(creds, null));
         void useOllamaPullStore

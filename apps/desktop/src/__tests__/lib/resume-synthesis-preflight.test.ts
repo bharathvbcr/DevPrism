@@ -48,17 +48,22 @@ vi.mock("@/lib/career", () => ({
   countKbChunksMissingEmbeddings: vi.fn(async () => 0),
 }));
 
-vi.mock("@/stores/settings-store", () => ({
-  useSettingsStore: {
-    getState: vi.fn(() => ({
-      aiAssistEnabled: true,
-      nativeAgentEnabled: true,
-      nativeNumCtx: null,
-      nativeTemperature: null,
-      nativeOllamaModel: "llama3.2",
-    })),
-  },
-}));
+vi.mock("@/stores/settings-store", async (importOriginal) => {
+  const actual =
+    await importOriginal<typeof import("@/stores/settings-store")>();
+  return {
+    ...actual,
+    useSettingsStore: {
+      getState: vi.fn(() => ({
+        aiAssistEnabled: true,
+        agentBackend: "native-ollama",
+        nativeNumCtx: null,
+        nativeTemperature: null,
+        nativeOllamaModel: "llama3.2",
+      })),
+    },
+  };
+});
 
 vi.mock("@/stores/claude-setup-store", () => ({
   useClaudeSetupStore: {
@@ -132,7 +137,7 @@ describe("checkSynthesisReadiness", () => {
     const { useSettingsStore } = await import("@/stores/settings-store");
     vi.mocked(useSettingsStore.getState).mockReturnValue({
       aiAssistEnabled: true,
-      nativeAgentEnabled: true,
+      agentBackend: "native-ollama",
       nativeNumCtx: null,
       nativeTemperature: null,
       nativeOllamaModel: "llama3.2",

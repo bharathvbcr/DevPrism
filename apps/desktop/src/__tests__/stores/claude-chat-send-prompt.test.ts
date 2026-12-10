@@ -129,7 +129,7 @@ describe("useClaudeChatStore.sendPrompt context assembly", () => {
     vi.mocked(invoke).mockImplementation(() => Promise.resolve(null));
     resetClaudeChatStore();
     setMockDocumentState();
-    useSettingsStore.getState().setNativeAgentEnabled(false);
+    useSettingsStore.getState().setAgentBackend("claude-code");
   });
 
   it("uses a plain file label and full file content for whole-file mentions", async () => {
@@ -422,7 +422,7 @@ describe("useClaudeChatStore.resumeSession", () => {
     vi.mocked(invoke).mockImplementation(() => Promise.resolve(null));
     resetClaudeChatStore();
     setMockDocumentState();
-    useSettingsStore.getState().setNativeAgentEnabled(false);
+    useSettingsStore.getState().setAgentBackend("claude-code");
   });
 
   it("restores token totals from loaded session history", async () => {
@@ -572,7 +572,7 @@ describe("useClaudeChatStore resumeSession history loading", () => {
     vi.mocked(invoke).mockImplementation(() => Promise.resolve(null));
     resetClaudeChatStore();
     setMockDocumentState();
-    useSettingsStore.getState().setNativeAgentEnabled(false);
+    useSettingsStore.getState().setAgentBackend("claude-code");
   });
 
   it("flags historyLoading during load and rejects sendPrompt until it completes", async () => {
@@ -668,11 +668,11 @@ describe("useClaudeChatStore native agent", () => {
     vi.mocked(invoke).mockReset();
     vi.mocked(invoke).mockImplementation(() => Promise.resolve(null));
     createSnapshotMock.mockClear();
-    useSettingsStore.getState().setNativeAgentEnabled(true);
+    useSettingsStore.getState().setAgentBackend("native-ollama");
   });
 
   afterEach(() => {
-    useSettingsStore.getState().setNativeAgentEnabled(false);
+    useSettingsStore.getState().setAgentBackend("claude-code");
   });
 
   function lastNativeArgs(): any {
@@ -982,13 +982,13 @@ describe("useClaudeChatStore.sendPrompt native prep watchdog", () => {
     setMockDocumentState();
     vi.mocked(invoke).mockReset();
     createSnapshotMock.mockClear();
-    useSettingsStore.getState().setNativeAgentEnabled(true);
+    useSettingsStore.getState().setAgentBackend("native-ollama");
   });
 
   afterEach(async () => {
     useClaudeChatStore.getState()._clearStreamWatchdog("tab-native-wd");
     vi.useRealTimers();
-    useSettingsStore.getState().setNativeAgentEnabled(false);
+    useSettingsStore.getState().setAgentBackend("claude-code");
   });
 
   it("keeps the bootstrap watchdog armed while prep ticks during a pending invoke", async () => {

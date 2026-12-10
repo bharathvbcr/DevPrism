@@ -60,7 +60,7 @@ const settingsState = {
   resumeSkillGroups: [],
   setResumeSkillGroups: vi.fn(),
   aiAssistEnabled: true,
-  nativeAgentEnabled: true,
+  agentBackend: "native-ollama" as const,
   nativeNumCtx: null as number | null,
   nativeTemperature: null as number | null,
   nativeOllamaModel: "llama3.2",
@@ -97,12 +97,14 @@ vi.mock("@/stores/career-store", () => ({
     }),
 }));
 
-vi.mock("@/stores/settings-store", () => {
+vi.mock("@/stores/settings-store", async (importOriginal) => {
+  const actual =
+    await importOriginal<typeof import("@/stores/settings-store")>();
   const useSettingsStore = Object.assign(
     (selector: (s: typeof settingsState) => unknown) => selector(settingsState),
     { getState: () => settingsState },
   );
-  return { useSettingsStore };
+  return { ...actual, useSettingsStore };
 });
 
 vi.mock("@/stores/claude-setup-store", () => ({

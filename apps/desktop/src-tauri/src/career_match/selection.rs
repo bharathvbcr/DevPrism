@@ -847,7 +847,12 @@ mod tests {
         let mut budget = SelectionBudget::for_pages(1);
         budget.per_bullet = 2;
         budget.blocks_per_section.insert("experience".into(), 99);
-        let r = knapsack_select(&[block.clone()], &budget, &[], DEFAULT_ORG_SCORE_GAP);
+        let r = knapsack_select(
+            std::slice::from_ref(&block),
+            &budget,
+            &[],
+            DEFAULT_ORG_SCORE_GAP,
+        );
         assert_eq!(r.selected.len(), 1);
         let capped = estimate_block_lines_capped(&block.block, CHARS_PER_LINE, 2);
         assert_eq!(capped, 4); // 2 header + 2 one-line bullets

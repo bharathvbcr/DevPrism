@@ -502,12 +502,14 @@ fn read_searchable(path: &Path, max_bytes: usize) -> Option<String> {
     {
         let le = buf[0] == 0xFF;
         let units: Vec<u16> = buf[2..]
-            .chunks_exact(2)
-            .map(|c| {
+            .as_chunks::<2>()
+            .0
+            .iter()
+            .map(|&c| {
                 if le {
-                    u16::from_le_bytes([c[0], c[1]])
+                    u16::from_le_bytes(c)
                 } else {
-                    u16::from_be_bytes([c[0], c[1]])
+                    u16::from_be_bytes(c)
                 }
             })
             .collect();
@@ -539,12 +541,14 @@ fn decode_capped(path: &Path, rel: &str, cap_bytes: usize) -> Result<(String, bo
     {
         let le = buf[0] == 0xFF;
         let units: Vec<u16> = buf[2..]
-            .chunks_exact(2)
-            .map(|c| {
+            .as_chunks::<2>()
+            .0
+            .iter()
+            .map(|&c| {
                 if le {
-                    u16::from_le_bytes([c[0], c[1]])
+                    u16::from_le_bytes(c)
                 } else {
-                    u16::from_be_bytes([c[0], c[1]])
+                    u16::from_be_bytes(c)
                 }
             })
             .collect();
@@ -2519,8 +2523,7 @@ mod tests {
         let root = dir.path();
         // A match-dense file with more matches than the whole global budget: without
         // a per-file cap it would starve every later file of the budget.
-        let dense = std::iter::repeat("FOO")
-            .take(100)
+        let dense = std::iter::repeat_n("FOO", 100)
             .collect::<Vec<_>>()
             .join("\n");
         std::fs::write(root.join("a_dense.txt"), dense).unwrap();

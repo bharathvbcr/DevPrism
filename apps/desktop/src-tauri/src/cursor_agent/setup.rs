@@ -72,10 +72,7 @@ pub async fn check_cursor_cli_status() -> Result<CursorCliStatus, String> {
             whoami.args(["whoami"]);
             apply_stored_cursor_api_key(&mut whoami);
             let authenticated = cursor_authenticated()
-                || whoami
-                    .output()
-                    .map(|o| o.status.success())
-                    .unwrap_or(false);
+                || whoami.output().map(|o| o.status.success()).unwrap_or(false);
             Ok(CursorCliStatus {
                 installed: version.is_some(),
                 authenticated,

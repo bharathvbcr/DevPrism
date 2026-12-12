@@ -47,17 +47,14 @@ pub fn pack_f32_le(vec: &[f32]) -> Vec<u8> {
 
 /// Unpack f32 little-endian BLOB. Returns error on truncated input.
 pub fn unpack_f32_le(bytes: &[u8]) -> Result<Vec<f32>, String> {
-    if bytes.len() % 4 != 0 {
+    if !bytes.len().is_multiple_of(4) {
         return Err(format!(
             "Embedding blob length {} is not a multiple of 4",
             bytes.len()
         ));
     }
     let mut out = Vec::with_capacity(bytes.len() / 4);
-    for chunk in bytes.chunks_exact(4) {
-        let arr: [u8; 4] = chunk
-            .try_into()
-            .map_err(|_| "Failed to read f32 chunk".to_string())?;
+    for &arr in bytes.as_chunks::<4>().0 {
         out.push(f32::from_le_bytes(arr));
     }
     Ok(out)

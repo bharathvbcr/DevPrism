@@ -495,14 +495,15 @@ fn collect_linear_chain(repo: &Repository) -> Result<Vec<Oid>, String> {
 ///
 /// Returns `Ok(None)` when there was nothing to do (below threshold, fully
 /// labeled, merge detected upstream of the refusal, etc.).
+type CompactionOutcome = Option<(CompactionReport, HashMap<Oid, Oid>)>;
+
+#[allow(dead_code)]
 pub fn history_compact_blocking(project_root: String) -> Result<Option<CompactionReport>, String> {
     let repo = open_repo(&project_root)?;
     Ok(compact_repo_if_needed(&repo)?.map(|(report, _)| report))
 }
 
-fn compact_repo_if_needed(
-    repo: &Repository,
-) -> Result<Option<(CompactionReport, HashMap<Oid, Oid>)>, String> {
+fn compact_repo_if_needed(repo: &Repository) -> Result<CompactionOutcome, String> {
     compact_repo_with(repo, COMPACT_THRESHOLD, COMPACT_KEEP_UNLABELED)
 }
 
@@ -512,7 +513,7 @@ fn compact_repo_with(
     repo: &Repository,
     threshold: usize,
     keep_unlabeled: usize,
-) -> Result<Option<(CompactionReport, HashMap<Oid, Oid>)>, String> {
+) -> Result<CompactionOutcome, String> {
     // Pre-flight: we need a symbolic HEAD on a branch to swap atomically.
     let branch_ref_name = {
         let head_ref = repo
@@ -527,7 +528,7 @@ fn compact_repo_with(
             .to_string()
     };
 
-    let chain = collect_linear_chain(&repo)?;
+    let chain = collect_linear_chain(repo)?;
     let before = chain.len();
     // Act when the graph is at or above the threshold; below it there is
     // nothing worth rebuilding.
@@ -535,7 +536,7 @@ fn compact_repo_with(
         return Ok(None);
     }
 
-    let tags = tag_map(&repo);
+    let tags = tag_map(repo);
     let labeled: HashSet<Oid> = tags.keys().copied().collect();
 
     // Keep every labeled commit plus the newest KEEP_UNLABELED unlabeled ones.
@@ -652,7 +653,7 @@ fn compact_repo_with(
         Ok(())
     }
 
-    if let Err((err, applied_remaps)) = remap_tags(&repo, &tag_names, &old_to_new) {
+    if let Err((err, applied_remaps)) = remap_tags(repo, &tag_names, &old_to_new) {
         for (refname, old_target) in applied_remaps.iter().rev() {
             let _ = repo.reference(refname, *old_target, true, "devprism: compaction rollback");
         }
@@ -1696,8 +1697,8 @@ mod tests {
         assert_eq!(after, K);
 
         // Newest content intact.
-        let list = history_list_blocking(r.clone(), u32::MAX as u32, 0).unwrap();
-        assert_eq!(list.len() as usize, K);
+        let list = history_list_blocking(r.clone(), u32::MAX, 0).unwrap();
+        assert_eq!(list.len(), K);
         let newest_content =
             history_file_at_blocking(r, list[0].id.clone(), "main.tex".into()).unwrap();
         assert_eq!(newest_content, format!("content v{}", created - 1));
@@ -1851,14 +1852,14 @@ mod tests {
 
         build_history(&dir, T + 5);
 
-        let before_list = history_list_blocking(r.clone(), u32::MAX as u32, 0).unwrap();
+        let before_list = history_list_blocking(r.clone(), u32::MAX, 0).unwrap();
         let err = compact_repo_with(&open_repo(&r).unwrap(), T, K)
             .err()
             .expect("merge history must be refused");
         assert!(err.contains("merge"), "got: {err}");
 
         // Untouched: same length, same tip id.
-        let after_list = history_list_blocking(r, u32::MAX as u32, 0).unwrap();
+        let after_list = history_list_blocking(r, u32::MAX, 0).unwrap();
         assert_eq!(before_list.len(), after_list.len());
         assert_eq!(before_list[0].id, after_list[0].id);
     }

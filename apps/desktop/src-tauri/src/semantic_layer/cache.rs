@@ -12,16 +12,9 @@ struct CacheEntry {
     last_accessed: Instant,
 }
 
+#[derive(Default)]
 pub struct SemanticCache {
     entries: HashMap<String, CacheEntry>,
-}
-
-impl Default for SemanticCache {
-    fn default() -> Self {
-        Self {
-            entries: HashMap::new(),
-        }
-    }
 }
 
 impl SemanticCache {
@@ -58,7 +51,7 @@ impl SemanticCache {
                 continue;
             }
             let score = cosine_similarity(embedding, &entry.embedding);
-            if best.as_ref().map_or(true, |(s, _)| score > *s) {
+            if best.as_ref().is_none_or(|(s, _)| score > *s) {
                 best = Some((score, entry.response.clone()));
             }
         }

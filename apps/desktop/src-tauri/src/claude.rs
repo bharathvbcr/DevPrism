@@ -4196,7 +4196,7 @@ fn native_anthropic_provider_kind(base_url: &str) -> Option<&'static str> {
 fn deepseek_origin_for_anthropic_base_url(base_url: &str) -> Option<String> {
     let lower = base_url.to_ascii_lowercase();
     let origin = http_origin(base_url)?;
-    if origin.to_ascii_lowercase() != "https://api.deepseek.com" || !lower.contains("/anthropic") {
+    if !origin.eq_ignore_ascii_case("https://api.deepseek.com") || !lower.contains("/anthropic") {
         return None;
     }
     Some(origin)
@@ -4252,6 +4252,7 @@ fn http_origin(value: &str) -> Option<String> {
 }
 
 #[tauri::command]
+#[allow(clippy::too_many_arguments)]
 pub async fn execute_claude_code(
     window: WebviewWindow,
     project_path: String,
@@ -4297,6 +4298,7 @@ pub async fn execute_claude_code(
 }
 
 #[tauri::command]
+#[allow(clippy::too_many_arguments)]
 pub async fn continue_claude_code(
     window: WebviewWindow,
     project_path: String,
@@ -4340,6 +4342,7 @@ pub async fn continue_claude_code(
 }
 
 #[tauri::command]
+#[allow(clippy::too_many_arguments)]
 pub async fn resume_claude_code(
     window: WebviewWindow,
     project_path: String,
@@ -4701,8 +4704,6 @@ fn summarize_session_title(text: &str) -> Option<String> {
         } else {
             format!("Research Paper: {}", truncate_session_title(topic, 56))
         }
-    } else if lower.contains("research paper") {
-        truncate_session_title(&normalized, 80)
     } else {
         truncate_session_title(&normalized, 80)
     };
@@ -4997,7 +4998,7 @@ fn list_claude_sessions_blocking(project_path: &str) -> Result<Vec<ClaudeSession
         });
     }
 
-    candidates.sort_by(|a, b| b.last_modified.cmp(&a.last_modified));
+    candidates.sort_by_key(|c| std::cmp::Reverse(c.last_modified));
 
     let mut sessions: Vec<ClaudeSessionInfo> = candidates
         .into_iter()
@@ -5008,7 +5009,7 @@ fn list_claude_sessions_blocking(project_path: &str) -> Result<Vec<ClaudeSession
         })
         .collect();
 
-    sessions.sort_by(|a, b| b.last_modified.cmp(&a.last_modified));
+    sessions.sort_by_key(|s| std::cmp::Reverse(s.last_modified));
 
     Ok(sessions)
 }
@@ -8187,7 +8188,8 @@ mod tests {
         assert_ne!(shell_pid as u32, std::process::id());
         assert_ne!(sleep_pid, shell_pid);
         assert_eq!(
-            sleep_ppid, inner_pid.to_string(),
+            sleep_ppid,
+            inner_pid.to_string(),
             "sleep should be a grandchild (ppid=inner), not the outer shell"
         );
         assert_ne!(
@@ -8288,7 +8290,11 @@ mod tests {
                 true
             }
             Ok(result) => {
-                assert_eq!(result.exit_code, 0, "setsid helper failed: {}", result.stderr);
+                assert_eq!(
+                    result.exit_code, 0,
+                    "setsid helper failed: {}",
+                    result.stderr
+                );
                 false
             }
         };
@@ -8359,7 +8365,9 @@ mod tests {
             format!("exited_ok={exited_ok} detail={detail} survived={survived} pid={sleep_pid}\n"),
         );
         if exited_ok {
-            eprintln!("A-16 residual success-path background sleep survived={survived} pid={sleep_pid}");
+            eprintln!(
+                "A-16 residual success-path background sleep survived={survived} pid={sleep_pid}"
+            );
         }
     }
 

@@ -543,7 +543,7 @@ fn http_response(status: u16, content_type: &str, body: &str) -> String {
         status,
         http_reason(status),
         content_type,
-        body.as_bytes().len(),
+        body.len(),
         body
     )
 }
@@ -587,7 +587,7 @@ fn provider_error_response(
         "HTTP/1.1 {} {}\r\nContent-Type: application/json; charset=utf-8\r\nContent-Length: {}\r\nConnection: close\r\n{}\r\n{}",
         status,
         http_reason(status),
-        body.as_bytes().len(),
+        body.len(),
         retry,
         body
     )
@@ -689,9 +689,8 @@ mod tests {
             "bad key sk-*** rejected"
         );
         let bearer_msg = format!(
-            "sent Authorization: {} {} upstream",
-            "Bearer",
-            format!("{}-{}", "sk", "fakeProjKey9999"),
+            "sent Authorization: {} {}-{} upstream",
+            "Bearer", "sk", "fakeProjKey9999",
         );
         assert_eq!(
             redact_secrets(&bearer_msg),
@@ -712,9 +711,8 @@ mod tests {
     #[test]
     fn compact_error_text_redacts_before_truncating() {
         let msg = format!(
-            "upstream said {} {} was invalid",
-            "Bearer",
-            format!("{}-{}-{}", "sk", "ant", "fakeKey0001"),
+            "upstream said {} {}-{}-{} was invalid",
+            "Bearer", "sk", "ant", "fakeKey0001",
         );
         let out = compact_error_text(&msg);
         assert!(!out.contains("fakeKey"));

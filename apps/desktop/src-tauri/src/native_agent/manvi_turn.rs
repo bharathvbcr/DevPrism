@@ -898,7 +898,7 @@ fn translate(st: &mut Translator, ev: &Value) -> Vec<Value> {
                     ids.push(tool.id);
                 }
             }
-            ids.extend(st.side_approvals.drain(..));
+            ids.append(&mut st.side_approvals);
             ids.into_iter()
                 .map(|id| {
                     json!({

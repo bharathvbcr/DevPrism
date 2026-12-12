@@ -431,10 +431,8 @@ mod project_scan {
             // Compile-time JSON. `classify_matches_fs_shared_ts_rules` parses the
             // same file, so a bad list fails the test rather than shipping quietly.
             #[allow(clippy::expect_used)]
-            serde_json::from_str(include_str!(
-                "../../src/lib/tauri/ignored-extensions.json"
-            ))
-            .expect("ignored-extensions.json must be a JSON array of strings")
+            serde_json::from_str(include_str!("../../src/lib/tauri/ignored-extensions.json"))
+                .expect("ignored-extensions.json must be a JSON array of strings")
         })
     }
 
@@ -483,7 +481,7 @@ mod project_scan {
     }
 
     pub fn walk(
-        root: &std::path::Path,
+        _root: &std::path::Path,
         dir: &std::path::Path,
         prefix: &str,
         files: &mut Vec<ScannedFile>,
@@ -508,7 +506,7 @@ mod project_scan {
                     continue;
                 }
                 folders.push(relative_path.clone());
-                walk(root, &entry_path, &relative_path, files, folders)?;
+                walk(_root, &entry_path, &relative_path, files, folders)?;
             } else if file_type.is_file() {
                 let Some(r#type) = classify(&name) else {
                     continue;
@@ -549,10 +547,9 @@ mod project_scan {
             // A user reference named `.bin` stays visible unless the shared list says otherwise.
             assert_eq!(classify("reference.bin"), Some("other"));
             assert_eq!(classify("weights.BIN"), Some("other"));
-            let listed: Vec<String> = serde_json::from_str(include_str!(
-                "../../src/lib/tauri/ignored-extensions.json"
-            ))
-            .unwrap();
+            let listed: Vec<String> =
+                serde_json::from_str(include_str!("../../src/lib/tauri/ignored-extensions.json"))
+                    .unwrap();
             assert!(
                 !listed.iter().any(|ext| ext.eq_ignore_ascii_case(".bin")),
                 ".bin is hidden only when the shared list names it"
@@ -735,7 +732,7 @@ fn list_default_projects() -> Result<Vec<ProjectCandidate>, String> {
         });
     }
 
-    projects.sort_by(|a, b| b.last_modified.cmp(&a.last_modified));
+    projects.sort_by_key(|p| std::cmp::Reverse(p.last_modified));
     Ok(projects)
 }
 

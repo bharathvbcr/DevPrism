@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useRef, useState, type ReactNode } from "react";
 import { getCurrentWebview } from "@tauri-apps/api/webview";
 import { getCurrentWindow } from "@tauri-apps/api/window";
 import {
@@ -13,6 +13,7 @@ import { Button } from "@/components/ui/button";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { InlineBanner } from "@/components/ui/inline-banner";
 import { Skeleton } from "@/components/ui/skeleton";
+import { ViewShell } from "@/components/ui/view-shell";
 import { debounce, onCareerDbChanged } from "@/lib/career/db-events";
 import {
   isResumeImportFileName,
@@ -204,8 +205,13 @@ export function CareerView() {
 
   if (!isTauri()) {
     return (
-      <div className="flex h-full flex-col bg-background text-foreground">
-        <CareerHeader onBack={closeCareer} />
+      <ViewShell
+        title="Career"
+        className="bg-background text-foreground"
+        renderHeader={(heading) => (
+          <CareerHeader heading={heading} onBack={closeCareer} />
+        )}
+      >
         <div className="mx-auto max-w-lg p-8">
           <InlineBanner
             kind="info"
@@ -213,13 +219,19 @@ export function CareerView() {
             message="The Career database uses local SQLite and is only available in the DevPrism desktop app."
           />
         </div>
-      </div>
+      </ViewShell>
     );
   }
 
   return (
-    <div className="flex h-full flex-col bg-background text-foreground">
-      <CareerHeader onBack={closeCareer} />
+    <ViewShell
+      title="Career"
+      className="bg-background text-foreground"
+      renderHeader={(heading) => (
+        <CareerHeader heading={heading} onBack={closeCareer} />
+      )}
+      mainClassName="flex flex-col px-5 pb-5"
+    >
       {dragging && (
         <div className="pointer-events-none fixed inset-0 z-[9997] flex items-center justify-center bg-background/70 p-6">
           <div className="flex w-full max-w-md flex-col items-center gap-2 rounded-xl border-2 border-primary/60 border-dashed px-6 py-10 text-center">
@@ -234,67 +246,71 @@ export function CareerView() {
           </div>
         </div>
       )}
-      <div className="flex min-h-0 flex-1 flex-col px-5 pb-5">
-        {error && (
-          <InlineBanner
-            className="mb-3"
-            kind="error"
-            title="Career database error"
-            message={error}
-          />
-        )}
-        <Tabs
-          value={activeTab}
-          onValueChange={(v) => setActiveTab(v as CareerTab)}
-          className="flex min-h-0 flex-1 flex-col gap-3"
+      {error && (
+        <InlineBanner
+          className="mb-3"
+          kind="error"
+          title="Career database error"
+          message={error}
+        />
+      )}
+      <Tabs
+        value={activeTab}
+        onValueChange={(v) => setActiveTab(v as CareerTab)}
+        className="flex min-h-0 flex-1 flex-col gap-3"
+      >
+        <TabsList className="w-fit shrink-0">
+          <TabsTrigger value="database" className="gap-1.5">
+            <DatabaseIcon className="size-3.5" />
+            Database
+          </TabsTrigger>
+          <TabsTrigger value="knowledge" className="gap-1.5">
+            <BookOpenIcon className="size-3.5" />
+            Knowledge
+          </TabsTrigger>
+          <TabsTrigger value="synthesize" className="gap-1.5">
+            <SparklesIcon className="size-3.5" />
+            Synthesize
+          </TabsTrigger>
+        </TabsList>
+        <TabsContent
+          value="database"
+          className="mt-0 min-h-0 flex-1 data-[state=inactive]:hidden"
         >
-          <TabsList className="w-fit shrink-0">
-            <TabsTrigger value="database" className="gap-1.5">
-              <DatabaseIcon className="size-3.5" />
-              Database
-            </TabsTrigger>
-            <TabsTrigger value="knowledge" className="gap-1.5">
-              <BookOpenIcon className="size-3.5" />
-              Knowledge
-            </TabsTrigger>
-            <TabsTrigger value="synthesize" className="gap-1.5">
-              <SparklesIcon className="size-3.5" />
-              Synthesize
-            </TabsTrigger>
-          </TabsList>
-          <TabsContent
-            value="database"
-            className="mt-0 min-h-0 flex-1 data-[state=inactive]:hidden"
-          >
-            {loading && blocks.length === 0 ? (
-              <div className="space-y-3 p-2">
-                <Skeleton className="h-8 w-48" />
-                <Skeleton className="h-24 w-full" />
-                <Skeleton className="h-24 w-full" />
-              </div>
-            ) : (
-              <CareerDatabaseTab />
-            )}
-          </TabsContent>
-          <TabsContent
-            value="knowledge"
-            className="mt-0 min-h-0 flex-1 data-[state=inactive]:hidden"
-          >
-            <CareerKnowledgeTab />
-          </TabsContent>
-          <TabsContent
-            value="synthesize"
-            className="mt-0 min-h-0 flex-1 data-[state=inactive]:hidden"
-          >
-            <CareerSynthesizeTab />
-          </TabsContent>
-        </Tabs>
-      </div>
-    </div>
+          {loading && blocks.length === 0 ? (
+            <div className="space-y-3 p-2">
+              <Skeleton className="h-8 w-48" />
+              <Skeleton className="h-24 w-full" />
+              <Skeleton className="h-24 w-full" />
+            </div>
+          ) : (
+            <CareerDatabaseTab />
+          )}
+        </TabsContent>
+        <TabsContent
+          value="knowledge"
+          className="mt-0 min-h-0 flex-1 data-[state=inactive]:hidden"
+        >
+          <CareerKnowledgeTab />
+        </TabsContent>
+        <TabsContent
+          value="synthesize"
+          className="mt-0 min-h-0 flex-1 data-[state=inactive]:hidden"
+        >
+          <CareerSynthesizeTab />
+        </TabsContent>
+      </Tabs>
+    </ViewShell>
   );
 }
 
-function CareerHeader({ onBack }: { onBack: () => void }) {
+function CareerHeader({
+  heading,
+  onBack,
+}: {
+  heading: ReactNode;
+  onBack: () => void;
+}) {
   return (
     <header className="flex h-[calc(48px+var(--titlebar-height))] shrink-0 items-center gap-3 border-border/70 border-b px-5 pt-[var(--titlebar-height)]">
       <Button
@@ -306,7 +322,7 @@ function CareerHeader({ onBack }: { onBack: () => void }) {
         <ArrowLeftIcon className="size-3.5" />
         Projects
       </Button>
-      <h1 className="font-semibold text-lg leading-none">Career</h1>
+      {heading}
       <span className="text-muted-foreground text-xs">
         Master experience database
       </span>

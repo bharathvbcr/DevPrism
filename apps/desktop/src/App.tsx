@@ -36,6 +36,13 @@ import { watchSemanticLayerConfigSync } from "@/lib/semantic-layer-bridge";
 import { usePersonalizationStore } from "@/stores/personalization-store";
 import { useCareerStore } from "@/stores/career-store";
 import { Skeleton } from "@/components/ui/skeleton";
+import {
+  Dialog,
+  DialogClose,
+  DialogContent,
+  DialogDescription,
+  DialogTitle,
+} from "@/components/ui/dialog";
 import { OllamaPullBanner } from "@/components/ollama-pull-banner";
 
 const log = createLogger("app");
@@ -361,38 +368,43 @@ export function App({ onReady }: { onReady?: () => void }) {
             </div>
           </div>
           <EnvironmentOnboarding />
-          {showDebug && (
-            <div className="fixed inset-0 z-[9998] flex items-end justify-center">
-              <div
-                className="absolute inset-0 bg-black/20"
-                onClick={() => setShowDebug(false)}
-              />
-              <div className="relative h-[60vh] w-full border-border border-t bg-background shadow-lg">
-                <div className="flex h-8 items-center justify-between border-border border-b bg-muted/50 px-3">
-                  <span className="font-medium text-xs">Debug Panel</span>
+          <Dialog open={showDebug} onOpenChange={setShowDebug}>
+            <DialogContent
+              showCloseButton={false}
+              aria-modal="true"
+              className="top-auto right-0 bottom-0 left-0 z-[9998] flex h-[60vh] w-full max-w-none translate-x-0 translate-y-0 flex-col gap-0 rounded-none border-border border-x-0 border-t border-b-0 bg-background p-0 shadow-lg sm:max-w-none"
+            >
+              <div className="flex h-8 shrink-0 items-center justify-between border-border border-b bg-muted/50 px-3">
+                <DialogTitle className="font-medium text-xs leading-normal">
+                  Debug Panel
+                </DialogTitle>
+                <DialogDescription className="sr-only">
+                  Application debug logs and diagnostics
+                </DialogDescription>
+                <DialogClose asChild>
                   <button
-                    className="text-muted-foreground text-xs hover:text-foreground"
-                    onClick={() => setShowDebug(false)}
+                    type="button"
+                    className="rounded-sm text-muted-foreground text-xs outline-none hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring"
                   >
                     Close (Ctrl+Shift+D)
                   </button>
-                </div>
-                <div className="h-[calc(60vh-2rem)] overflow-auto">
-                  <Suspense
-                    fallback={
-                      <div className="space-y-2 p-4">
-                        <Skeleton className="h-4 w-1/3" />
-                        <Skeleton className="h-3 w-full" />
-                        <Skeleton className="h-3 w-[90%]" />
-                      </div>
-                    }
-                  >
-                    <LazyDebugPage />
-                  </Suspense>
-                </div>
+                </DialogClose>
               </div>
-            </div>
-          )}
+              <div className="h-[calc(60vh-2rem)] overflow-auto">
+                <Suspense
+                  fallback={
+                    <div className="space-y-2 p-4">
+                      <Skeleton className="h-4 w-1/3" />
+                      <Skeleton className="h-3 w-full" />
+                      <Skeleton className="h-3 w-[90%]" />
+                    </div>
+                  }
+                >
+                  <LazyDebugPage />
+                </Suspense>
+              </div>
+            </DialogContent>
+          </Dialog>
           <Toaster />
           <Suspense fallback={null}>
             <TrackChangesPdfDialog />

@@ -8,6 +8,7 @@ import { LOCAL_ZOOM_SHORTCUTS_ATTR } from "@/lib/app-zoom";
 import { getAssetUrl, readImageAsDataUrl } from "@/lib/tauri/fs";
 import { isTauri } from "@/lib/runtime/is-tauri";
 import { Button } from "@/components/ui/button";
+import { FocusableViewport } from "@/components/ui/focusable-viewport";
 
 const MIN_SCALE = 0.25;
 const MAX_SCALE = 4;
@@ -391,11 +392,11 @@ export function ImagePreview({
   const _canCrop = !!file.dataUrl;
 
   return (
-    <div
+    <FocusableViewport
       ref={containerRef}
-      tabIndex={-1}
+      aria-label={`Image preview: ${file.name}`}
       {...{ [LOCAL_ZOOM_SHORTCUTS_ATTR]: "true" }}
-      className="relative h-full overflow-auto bg-muted/50 p-4 outline-none"
+      className="relative h-full overflow-auto bg-muted/50 p-4"
       style={
         cropMode
           ? { cursor: cropRect && !dragStart ? "default" : "crosshair" }
@@ -555,6 +556,6 @@ export function ImagePreview({
           </>
         )}
       </div>
-    </div>
+    </FocusableViewport>
   );
 }

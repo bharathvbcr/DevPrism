@@ -15,6 +15,11 @@ import {
   FileTextIcon,
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
+import {
+  InteractiveCard,
+  InteractiveCardActions,
+  InteractiveCardTrigger,
+} from "@/components/ui/card";
 import { ConfirmDialog } from "@/components/ui/confirm-dialog";
 import {
   DropdownMenu,
@@ -101,176 +106,150 @@ export function VariantCard({
     }
   };
 
+  const handleActivate = () => {
+    if (!isActive) {
+      switchTo(variant.id, { resetTabs: true });
+    }
+  };
+
   return (
-    <div
-      onClick={() => {
-        if (!isActive) {
-          switchTo(variant.id, { resetTabs: true });
-        }
-      }}
-      className={cn(
-        "group relative flex cursor-pointer flex-col gap-2 rounded-lg border p-3 transition-all",
-        isActive
-          ? "border-primary bg-primary/5 shadow-xs"
-          : "border-border bg-card hover:border-primary/50 hover:bg-muted/40",
-      )}
-    >
-      {/* Header: Name, slug, status & menu */}
-      <div className="flex items-start justify-between gap-2">
-        <div className="min-w-0 flex-1">
-          <div className="flex flex-wrap items-center gap-1.5">
-            <span className="font-semibold text-xs leading-none tracking-tight">
-              {variant.name}
-            </span>
-            <span
-              className={cn(
-                "rounded border px-1.5 py-0.5 font-medium text-[10px] uppercase tracking-wider",
-                getStatusBadgeClass(variant.status),
-              )}
-            >
-              {variant.status}
-            </span>
-            {variant.seniority && (
-              <span className="rounded bg-muted px-1.5 py-0.5 font-mono text-[10px] text-muted-foreground uppercase">
-                {variant.seniority}
+    <>
+      <InteractiveCard active={isActive}>
+        {/* Header: Name, slug, status & menu */}
+        <div className="flex items-start justify-between gap-2">
+          <div className="min-w-0 flex-1">
+            <div className="flex flex-wrap items-center gap-1.5">
+              <InteractiveCardTrigger
+                onClick={handleActivate}
+                aria-current={isActive ? "true" : undefined}
+                className="font-semibold text-xs leading-none tracking-tight"
+              >
+                {variant.name}
+              </InteractiveCardTrigger>
+              <span
+                className={cn(
+                  "rounded border px-1.5 py-0.5 font-medium text-[10px] uppercase tracking-wider",
+                  getStatusBadgeClass(variant.status),
+                )}
+              >
+                {variant.status}
               </span>
-            )}
+              {variant.seniority && (
+                <span className="rounded bg-muted px-1.5 py-0.5 font-mono text-[10px] text-muted-foreground uppercase">
+                  {variant.seniority}
+                </span>
+              )}
+            </div>
+            <p className="mt-0.5 truncate font-mono text-[10px] text-muted-foreground">
+              {variant.id}
+            </p>
           </div>
-          <p className="mt-0.5 truncate font-mono text-[10px] text-muted-foreground">
-            {variant.id}
-          </p>
-        </div>
 
-        <div className="flex shrink-0 items-center gap-1">
-          {isActive ? (
-            <span className="flex items-center gap-1 rounded-full bg-primary/10 px-2 py-0.5 font-medium text-[10px] text-primary">
-              <CheckCircle2Icon className="size-3" />
-              Active
-            </span>
-          ) : (
-            <Button
-              variant="ghost"
-              size="sm"
-              className="h-6 px-2 text-[11px]"
-              onClick={(e) => {
-                e.stopPropagation();
-                switchTo(variant.id, { resetTabs: true });
-              }}
-            >
-              Switch
-            </Button>
-          )}
-
-          <DropdownMenu>
-            <DropdownMenuTrigger asChild>
+          <InteractiveCardActions>
+            {isActive ? (
+              <span className="flex items-center gap-1 rounded-full bg-primary/10 px-2 py-0.5 font-medium text-[10px] text-primary">
+                <CheckCircle2Icon className="size-3" />
+                Active
+              </span>
+            ) : (
               <Button
                 variant="ghost"
-                size="icon"
-                className="size-6 text-muted-foreground"
-                onClick={(e) => e.stopPropagation()}
+                size="sm"
+                className="h-6 px-2 text-[11px]"
+                onClick={() => switchTo(variant.id, { resetTabs: true })}
               >
-                <MoreVerticalIcon className="size-3.5" />
+                Switch
               </Button>
-            </DropdownMenuTrigger>
-            <DropdownMenuContent align="end" className="w-44">
-              <DropdownMenuItem
-                onClick={(e) => {
-                  e.stopPropagation();
-                  onBindJd(variant);
-                }}
-              >
-                <Link2Icon className="mr-2 size-3.5 text-primary" />
-                Bind Job Description
-              </DropdownMenuItem>
-              <DropdownMenuItem
-                onClick={(e) => {
-                  e.stopPropagation();
-                  onTailor(variant);
-                }}
-              >
-                <SparklesIcon className="mr-2 size-3.5 text-primary" />
-                Tailor in Studio
-              </DropdownMenuItem>
-              <DropdownMenuItem
-                onClick={(e) => {
-                  e.stopPropagation();
-                  onCompare(variant);
-                }}
-              >
-                <GitCompareIcon className="mr-2 size-3.5" />
-                Compare with Master
-              </DropdownMenuItem>
-              <DropdownMenuItem
-                onClick={(e) => {
-                  e.stopPropagation();
-                  onEdit(variant);
-                }}
-              >
-                <PencilIcon className="mr-2 size-3.5" />
-                Edit Metadata
-              </DropdownMenuItem>
-              <DropdownMenuSeparator />
-              <DropdownMenuItem
-                onClick={(e) => {
-                  e.stopPropagation();
-                  setConfirmDeleteOpen(true);
-                }}
-                className="text-destructive focus:text-destructive"
-              >
-                <Trash2Icon className="mr-2 size-3.5" />
-                Delete Variant
-              </DropdownMenuItem>
-            </DropdownMenuContent>
-          </DropdownMenu>
+            )}
+
+            <DropdownMenu>
+              <DropdownMenuTrigger asChild>
+                <Button
+                  variant="ghost"
+                  size="icon"
+                  className="size-6 text-muted-foreground"
+                  aria-label={`More actions for ${variant.name}`}
+                >
+                  <MoreVerticalIcon className="size-3.5" />
+                </Button>
+              </DropdownMenuTrigger>
+              <DropdownMenuContent align="end" className="w-44">
+                <DropdownMenuItem onClick={() => onBindJd(variant)}>
+                  <Link2Icon className="mr-2 size-3.5 text-primary" />
+                  Bind Job Description
+                </DropdownMenuItem>
+                <DropdownMenuItem onClick={() => onTailor(variant)}>
+                  <SparklesIcon className="mr-2 size-3.5 text-primary" />
+                  Tailor in Studio
+                </DropdownMenuItem>
+                <DropdownMenuItem onClick={() => onCompare(variant)}>
+                  <GitCompareIcon className="mr-2 size-3.5" />
+                  Compare with Master
+                </DropdownMenuItem>
+                <DropdownMenuItem onClick={() => onEdit(variant)}>
+                  <PencilIcon className="mr-2 size-3.5" />
+                  Edit Metadata
+                </DropdownMenuItem>
+                <DropdownMenuSeparator />
+                <DropdownMenuItem
+                  onClick={() => setConfirmDeleteOpen(true)}
+                  className="text-destructive focus:text-destructive"
+                >
+                  <Trash2Icon className="mr-2 size-3.5" />
+                  Delete Variant
+                </DropdownMenuItem>
+              </DropdownMenuContent>
+            </DropdownMenu>
+          </InteractiveCardActions>
         </div>
-      </div>
 
-      {/* Target Info: Company and Role */}
-      {(variant.company || variant.role) && (
-        <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-muted-foreground text-xs">
-          {variant.company && (
-            <div className="flex items-center gap-1">
-              <BuildingIcon className="size-3 text-muted-foreground/70" />
-              <span className="truncate">{variant.company}</span>
-            </div>
-          )}
-          {variant.role && (
-            <div className="flex items-center gap-1">
-              <UserIcon className="size-3 text-muted-foreground/70" />
-              <span className="truncate">{variant.role}</span>
-            </div>
-          )}
-        </div>
-      )}
+        {/* Target Info: Company and Role */}
+        {(variant.company || variant.role) && (
+          <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-muted-foreground text-xs">
+            {variant.company && (
+              <div className="flex items-center gap-1">
+                <BuildingIcon className="size-3 text-muted-foreground/70" />
+                <span className="truncate">{variant.company}</span>
+              </div>
+            )}
+            {variant.role && (
+              <div className="flex items-center gap-1">
+                <UserIcon className="size-3 text-muted-foreground/70" />
+                <span className="truncate">{variant.role}</span>
+              </div>
+            )}
+          </div>
+        )}
 
-      {/* Footer: ATS Score, JD status, and Date */}
-      <div className="flex items-center justify-between border-border/50 border-t pt-2 text-xs">
-        <div className="flex items-center gap-2">
-          {variant.atsScore !== undefined && variant.atsScore !== null ? (
-            <span
-              className={cn(
-                "rounded border px-1.5 py-0.5 font-semibold text-[10px]",
-                getAtsBadgeClass(variant.atsScore),
-              )}
-            >
-              {variant.atsScore}% ATS
+        {/* Footer: ATS Score, JD status, and Date */}
+        <div className="flex items-center justify-between border-border/50 border-t pt-2 text-xs">
+          <div className="flex items-center gap-2">
+            {variant.atsScore !== undefined && variant.atsScore !== null ? (
+              <span
+                className={cn(
+                  "rounded border px-1.5 py-0.5 font-semibold text-[10px]",
+                  getAtsBadgeClass(variant.atsScore),
+                )}
+              >
+                {variant.atsScore}% ATS
+              </span>
+            ) : (
+              <span className="text-[10px] text-muted-foreground/70">
+                Unscored
+              </span>
+            )}
+
+            <span className="flex items-center gap-1 text-[10px] text-muted-foreground">
+              <FileTextIcon className="size-2.5" />
+              {jdWordCount > 0 ? `${jdWordCount}w JD` : "No JD"}
             </span>
-          ) : (
-            <span className="text-[10px] text-muted-foreground/70">
-              Unscored
-            </span>
-          )}
+          </div>
 
-          <span className="flex items-center gap-1 text-[10px] text-muted-foreground">
-            <FileTextIcon className="size-2.5" />
-            {jdWordCount > 0 ? `${jdWordCount}w JD` : "No JD"}
+          <span className="text-[10px] text-muted-foreground">
+            {formattedDate}
           </span>
         </div>
-
-        <span className="text-[10px] text-muted-foreground">
-          {formattedDate}
-        </span>
-      </div>
+      </InteractiveCard>
 
       <ConfirmDialog
         open={confirmDeleteOpen}
@@ -284,6 +263,6 @@ export function VariantCard({
         loading={deleting}
         onConfirm={handleDelete}
       />
-    </div>
+    </>
   );
 }

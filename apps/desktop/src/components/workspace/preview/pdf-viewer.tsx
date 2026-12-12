@@ -23,6 +23,7 @@ import { expandSearchTerms, canUseAiAssist } from "@/lib/ai-assist";
 import { useSettingsStore } from "@/stores/settings-store";
 import { LOCAL_ZOOM_SHORTCUTS_ATTR } from "@/lib/app-zoom";
 import { Skeleton } from "@/components/ui/skeleton";
+import { FocusableViewport } from "@/components/ui/focusable-viewport";
 import { MupdfPage, type PageAnnotation } from "./mupdf-page";
 import {
   useAnnotationStore,
@@ -1686,11 +1687,11 @@ export function PdfViewer({
           </button>
         </div>
       )}
-      <div
+      <FocusableViewport
         ref={containerRef}
-        tabIndex={-1}
+        aria-label="PDF document preview"
         {...{ [LOCAL_ZOOM_SHORTCUTS_ATTR]: "true" }}
-        className="min-h-0 flex-1 overflow-auto overscroll-contain outline-none [scrollbar-gutter:stable]"
+        className="min-h-0 flex-1 overflow-auto overscroll-contain [scrollbar-gutter:stable]"
         style={{
           cursor: captureMode ? "crosshair" : undefined,
           touchAction: captureMode ? "none" : "pan-x pan-y",
@@ -1768,7 +1769,7 @@ export function PdfViewer({
             style={selRect}
           />
         )}
-      </div>
+      </FocusableViewport>
     </div>
   );
 }

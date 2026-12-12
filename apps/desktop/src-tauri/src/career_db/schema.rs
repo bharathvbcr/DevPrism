@@ -53,12 +53,85 @@ CREATE TABLE IF NOT EXISTS known_projects (
     name TEXT NOT NULL DEFAULT '',
     last_opened_at INTEGER NOT NULL DEFAULT 0
 );
+CREATE TABLE IF NOT EXISTS block_children (
+    child_kind TEXT NOT NULL,
+    child_id TEXT NOT NULL,
+    block_id TEXT NOT NULL,
+    PRIMARY KEY (child_kind, child_id)
+) WITHOUT ROWID;
 CREATE INDEX IF NOT EXISTS idx_embeddings_owner_kind ON embeddings(owner_kind);
 CREATE INDEX IF NOT EXISTS idx_embeddings_model ON embeddings(model);
 CREATE INDEX IF NOT EXISTS idx_kb_chunks_source_id ON kb_chunks(source_id);
 CREATE INDEX IF NOT EXISTS idx_blocks_kind ON blocks(kind);
 CREATE INDEX IF NOT EXISTS idx_blocks_updated_at ON blocks(updated_at);
 CREATE INDEX IF NOT EXISTS idx_synthesis_runs_created_at ON synthesis_runs(created_at);
+CREATE INDEX IF NOT EXISTS idx_block_children_block_id ON block_children(block_id);
+
+CREATE TRIGGER IF NOT EXISTS trg_blocks_children_insert
+AFTER INSERT ON blocks
+BEGIN
+    DELETE FROM block_children WHERE block_id = NEW.id;
+    INSERT OR REPLACE INTO block_children (child_kind, child_id, block_id)
+    SELECT 'bullet', json_extract(c.value, '$.id'), NEW.id
+    FROM json_each(
+        CASE
+            WHEN json_valid(NEW.json) AND json_type(NEW.json, '$.bullets') = 'array'
+            THEN json_extract(NEW.json, '$.bullets')
+            ELSE '[]'
+        END
+    ) AS c
+    WHERE json_type(c.value) = 'object'
+      AND json_type(c.value, '$.id') = 'text'
+      AND json_extract(c.value, '$.id') != '';
+    INSERT OR REPLACE INTO block_children (child_kind, child_id, block_id)
+    SELECT 'fact', json_extract(c.value, '$.id'), NEW.id
+    FROM json_each(
+        CASE
+            WHEN json_valid(NEW.json) AND json_type(NEW.json, '$.facts') = 'array'
+            THEN json_extract(NEW.json, '$.facts')
+            ELSE '[]'
+        END
+    ) AS c
+    WHERE json_type(c.value) = 'object'
+      AND json_type(c.value, '$.id') = 'text'
+      AND json_extract(c.value, '$.id') != '';
+END;
+
+CREATE TRIGGER IF NOT EXISTS trg_blocks_children_update
+AFTER UPDATE OF json ON blocks
+BEGIN
+    DELETE FROM block_children WHERE block_id = OLD.id;
+    INSERT OR REPLACE INTO block_children (child_kind, child_id, block_id)
+    SELECT 'bullet', json_extract(c.value, '$.id'), NEW.id
+    FROM json_each(
+        CASE
+            WHEN json_valid(NEW.json) AND json_type(NEW.json, '$.bullets') = 'array'
+            THEN json_extract(NEW.json, '$.bullets')
+            ELSE '[]'
+        END
+    ) AS c
+    WHERE json_type(c.value) = 'object'
+      AND json_type(c.value, '$.id') = 'text'
+      AND json_extract(c.value, '$.id') != '';
+    INSERT OR REPLACE INTO block_children (child_kind, child_id, block_id)
+    SELECT 'fact', json_extract(c.value, '$.id'), NEW.id
+    FROM json_each(
+        CASE
+            WHEN json_valid(NEW.json) AND json_type(NEW.json, '$.facts') = 'array'
+            THEN json_extract(NEW.json, '$.facts')
+            ELSE '[]'
+        END
+    ) AS c
+    WHERE json_type(c.value) = 'object'
+      AND json_type(c.value, '$.id') = 'text'
+      AND json_extract(c.value, '$.id') != '';
+END;
+
+CREATE TRIGGER IF NOT EXISTS trg_blocks_children_delete
+AFTER DELETE ON blocks
+BEGIN
+    DELETE FROM block_children WHERE block_id = OLD.id;
+END;
 "#;
 
 pub fn init_schema(conn: &Connection) -> Result<(), String> {
@@ -85,6 +158,48 @@ pub fn init_schema(conn: &Connection) -> Result<(), String> {
         );",
     )
     .map_err(|e| format!("Failed to ensure known_projects: {e}"))?;
+    backfill_block_children(conn)?;
+    Ok(())
+}
+
+/// Idempotently backfill `block_children` from existing `blocks.json` rows.
+///
+/// New writes are kept in sync automatically by triggers on `blocks`, while
+/// databases created before `block_children` existed need an initial backfill
+/// on open.
+fn backfill_block_children(conn: &Connection) -> Result<(), String> {
+    conn.execute_batch(
+        r#"
+        INSERT OR IGNORE INTO block_children (child_kind, child_id, block_id)
+        SELECT 'bullet', json_extract(c.value, '$.id'), b.id
+        FROM blocks AS b,
+             json_each(
+                 CASE
+                     WHEN json_valid(b.json) AND json_type(b.json, '$.bullets') = 'array'
+                     THEN json_extract(b.json, '$.bullets')
+                     ELSE '[]'
+                 END
+             ) AS c
+        WHERE json_type(c.value) = 'object'
+          AND json_type(c.value, '$.id') = 'text'
+          AND json_extract(c.value, '$.id') != '';
+
+        INSERT OR IGNORE INTO block_children (child_kind, child_id, block_id)
+        SELECT 'fact', json_extract(c.value, '$.id'), b.id
+        FROM blocks AS b,
+             json_each(
+                 CASE
+                     WHEN json_valid(b.json) AND json_type(b.json, '$.facts') = 'array'
+                     THEN json_extract(b.json, '$.facts')
+                     ELSE '[]'
+                 END
+             ) AS c
+        WHERE json_type(c.value) = 'object'
+          AND json_type(c.value, '$.id') = 'text'
+          AND json_extract(c.value, '$.id') != '';
+        "#,
+    )
+    .map_err(|e| format!("Failed to backfill block_children: {e}"))?;
     Ok(())
 }
 
@@ -529,5 +644,143 @@ mod tests {
             )
             .unwrap();
         assert_eq!(model2, "nomic-embed-text");
+    }
+
+    #[test]
+    fn block_children_triggers_sync_on_insert_update_delete() {
+        let conn = Connection::open_in_memory().unwrap();
+        init_schema(&conn).unwrap();
+
+        let list_children = |c: &Connection| -> Vec<(String, String, String)> {
+            let mut stmt = c
+                .prepare(
+                    "SELECT child_kind, child_id, block_id FROM block_children ORDER BY child_kind, child_id",
+                )
+                .unwrap();
+            stmt.query_map([], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)))
+                .unwrap()
+                .collect::<Result<Vec<_>, _>>()
+                .unwrap()
+        };
+
+        // Insert block with bullets and facts (raw SQL, matching test fixtures and MCP writes).
+        conn.execute(
+            "INSERT INTO blocks (id, kind, json, updated_at) VALUES (?1, ?2, ?3, 0)",
+            params![
+                "exp_1",
+                "experience",
+                r#"{"id":"exp_1","kind":"experience","bullets":[{"id":"b1","canonical":"Did A"},{"id":"b2","canonical":"Did B"}],"facts":[{"id":"f1","text":"Fact 1"}]}"#
+            ],
+        )
+        .unwrap();
+        assert_eq!(
+            list_children(&conn),
+            vec![
+                ("bullet".into(), "b1".into(), "exp_1".into()),
+                ("bullet".into(), "b2".into(), "exp_1".into()),
+                ("fact".into(), "f1".into(), "exp_1".into()),
+            ]
+        );
+
+        // Update json: drop b1, keep b2, add b3 and f2.
+        conn.execute(
+            "UPDATE blocks SET json = ?2 WHERE id = ?1",
+            params![
+                "exp_1",
+                r#"{"id":"exp_1","kind":"experience","bullets":[{"id":"b2","canonical":"Did B2"},{"id":"b3","canonical":"Did C"}],"facts":[{"id":"f1","text":"Fact 1"},{"id":"f2","text":"Fact 2"}]}"#
+            ],
+        )
+        .unwrap();
+        assert_eq!(
+            list_children(&conn),
+            vec![
+                ("bullet".into(), "b2".into(), "exp_1".into()),
+                ("bullet".into(), "b3".into(), "exp_1".into()),
+                ("fact".into(), "f1".into(), "exp_1".into()),
+                ("fact".into(), "f2".into(), "exp_1".into()),
+            ]
+        );
+
+        // INSERT OR REPLACE also cleans up removed children even when recursive_triggers is OFF.
+        conn.execute(
+            "INSERT OR REPLACE INTO blocks (id, kind, json, updated_at) VALUES (?1, ?2, ?3, 1)",
+            params![
+                "exp_1",
+                "experience",
+                r#"{"id":"exp_1","kind":"experience","bullets":[{"id":"b4","canonical":"Only B4"}]}"#
+            ],
+        )
+        .unwrap();
+        assert_eq!(
+            list_children(&conn),
+            vec![("bullet".into(), "b4".into(), "exp_1".into())]
+        );
+
+        // Missing/null/empty/invalid JSON fields do not fail trigger execution.
+        conn.execute(
+            "INSERT INTO blocks (id, kind, json, updated_at) VALUES (?1, ?2, ?3, 0)",
+            params![
+                "exp_weird",
+                "experience",
+                r#"{"id":"exp_weird","bullets":null,"facts":"not-an-array"}"#
+            ],
+        )
+        .unwrap();
+        assert_eq!(
+            list_children(&conn),
+            vec![("bullet".into(), "b4".into(), "exp_1".into())]
+        );
+
+        // Delete removes all child mappings for that block.
+        conn.execute("DELETE FROM blocks WHERE id = 'exp_1'", [])
+            .unwrap();
+        assert!(list_children(&conn).is_empty());
+    }
+
+    #[test]
+    fn init_schema_backfills_block_children_idempotently() {
+        let conn = Connection::open_in_memory().unwrap();
+
+        // Simulate a legacy DB that already had blocks before block_children/triggers existed.
+        conn.execute_batch(
+            r#"
+            CREATE TABLE blocks (
+                id TEXT PRIMARY KEY,
+                kind TEXT,
+                json TEXT NOT NULL,
+                updated_at INTEGER
+            );
+            INSERT INTO blocks (id, kind, json, updated_at) VALUES (
+                'exp_legacy',
+                'experience',
+                '{"id":"exp_legacy","kind":"experience","bullets":[{"id":"b_leg","canonical":"Legacy bullet"}],"facts":[{"id":"f_leg","text":"Legacy fact"}]}',
+                0
+            );
+            "#,
+        )
+        .unwrap();
+
+        // First init_schema creates block_children, triggers, and backfills.
+        init_schema(&conn).unwrap();
+        // Second init_schema is idempotent.
+        init_schema(&conn).unwrap();
+
+        let mut stmt = conn
+            .prepare(
+                "SELECT child_kind, child_id, block_id FROM block_children ORDER BY child_kind, child_id",
+            )
+            .unwrap();
+        let rows: Vec<(String, String, String)> = stmt
+            .query_map([], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)))
+            .unwrap()
+            .collect::<Result<Vec<_>, _>>()
+            .unwrap();
+        assert_eq!(
+            rows,
+            vec![
+                ("bullet".into(), "b_leg".into(), "exp_legacy".into()),
+                ("fact".into(), "f_leg".into(), "exp_legacy".into()),
+            ]
+        );
     }
 }

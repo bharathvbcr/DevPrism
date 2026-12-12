@@ -7,7 +7,7 @@ mod agent_process;
 mod anthropic_proxy;
 #[cfg(target_os = "macos")]
 pub mod app_nap;
-mod career_db;
+pub mod career_db;
 pub mod career_match;
 pub mod career_typst;
 mod claude;

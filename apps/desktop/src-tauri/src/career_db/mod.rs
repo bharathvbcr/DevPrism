@@ -3,9 +3,9 @@
 //! DB path: `dirs::config_dir()/DevPrism/career.db`
 
 pub(crate) mod ingest;
-pub(crate) mod schema;
+pub mod schema;
 pub mod variants;
-pub(crate) mod vectors;
+pub mod vectors;
 
 use ingest::{IngestReport, KbChunkRow, KbSourceRow, PreparedSource};
 use rusqlite::{params, Connection, OptionalExtension};

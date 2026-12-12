@@ -231,7 +231,7 @@ export function DocumentOutline({
         )}
         {outline.length === 0 ? (
           <div className="flex flex-col items-center gap-1.5 px-3 py-6 text-center">
-            <ListTreeIcon className="size-5 text-muted-foreground/60" />
+            <ListTreeIcon className="size-5 text-muted-foreground" />
             <p className="text-muted-foreground text-xs leading-relaxed">
               No sections yet — add{" "}
               <code className="rounded bg-muted px-1 py-0.5 text-[11px]">
@@ -252,7 +252,7 @@ export function DocumentOutline({
                 title={`${item.title} · line ${item.line}`}
               >
                 <span className="min-w-0 flex-1 truncate">{item.title}</span>
-                <span className="shrink-0 text-[10px] text-muted-foreground/70 tabular-nums">
+                <span className="shrink-0 text-[10px] text-muted-foreground tabular-nums">
                   {item.line}
                 </span>
               </button>

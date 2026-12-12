@@ -1,12 +1,14 @@
 import {
   useState,
   useCallback,
+  useId,
   useMemo,
   useRef,
   useEffect,
   forwardRef,
 } from "react";
 import { formatAppVersionLabel, useAppVersion } from "@/hooks/use-app-version";
+import { useSpaceFeatures } from "@/hooks/use-space-features";
 import {
   FileTextIcon,
   FolderIcon,
@@ -540,6 +542,7 @@ export function Sidebar({
   onSectionChange,
 }: SidebarProps) {
   const appVersion = useAppVersion();
+  const projectRenameDescId = useId();
   const fileStructKeys = useDocumentStore(useShallow(selectFileStructKeys));
   const files = useMemo(() => {
     void fileStructKeys;
@@ -661,6 +664,8 @@ export function Sidebar({
   // When a tailored version is open, `projectRoot` points at the variant
   // folder; the header should still show the *master* project's name (the
   // version name is shown by the VersionSwitcher just below).
+  const { kind: spaceKind } = useSpaceFeatures();
+  const isResumeSpace = spaceKind === "resume";
   const ownerRoot = useVariantsStore((s) => s.ownerRoot);
   const onVariant = useVariantsStore((s) => s.activeVariantId !== null);
   const projectName = useMemo(() => {
@@ -1548,16 +1553,18 @@ export function Sidebar({
               >
                 <HomeIcon className="size-3.5" />
               </Button>
-              <Button
-                variant="ghost"
-                size="icon"
-                className="size-6 transition-all duration-150 ease-out hover:scale-105"
-                onClick={() => openCareer()}
-                title="Career database"
-                aria-label="Career database"
-              >
-                <BriefcaseIcon className="size-3.5" />
-              </Button>
+              {isResumeSpace && (
+                <Button
+                  variant="ghost"
+                  size="icon"
+                  className="size-6 transition-all duration-150 ease-out hover:scale-105"
+                  onClick={() => openCareer()}
+                  title="Career database"
+                  aria-label="Career database"
+                >
+                  <BriefcaseIcon className="size-3.5" />
+                </Button>
+              )}
             </div>
             <button
               type="button"
@@ -1576,7 +1583,7 @@ export function Sidebar({
                     ? "Rename project folder"
                     : undefined
               }
-              aria-label="Rename project folder"
+              aria-describedby={projectRenameDescId}
             >
               <span className="block truncate">{projectName}</span>
             </button>
@@ -1591,6 +1598,9 @@ export function Sidebar({
               />
             </div>
           </div>
+          <span id={projectRenameDescId} className="sr-only">
+            Rename project folder
+          </span>
 
           {/* Space-specific features (tailored versions, quick actions) */}
           <SpaceFeaturesBar />
@@ -1746,9 +1756,9 @@ export function Sidebar({
                       {displayTree.length === 0 &&
                         (normalizedFileFilter ? (
                           <div className="flex flex-col items-center gap-1 px-3 py-6 text-center text-muted-foreground text-xs">
-                            <SearchIcon className="size-4 opacity-60" />
+                            <SearchIcon className="size-4" />
                             <span>No files match</span>
-                            <span className="max-w-full truncate opacity-70">
+                            <span className="max-w-full truncate">
                               “{fileFilter.trim()}”
                             </span>
                           </div>
@@ -1758,11 +1768,9 @@ export function Sidebar({
                             onClick={() => openNewFileDialog()}
                             className="flex w-full flex-col items-center gap-1 rounded-md px-3 py-6 text-center text-muted-foreground text-xs transition-colors hover:bg-sidebar-accent/50 hover:text-foreground"
                           >
-                            <FolderPlusIcon className="size-4 opacity-60" />
+                            <FolderPlusIcon className="size-4" />
                             <span>No files yet</span>
-                            <span className="opacity-70">
-                              Add a file, or drop one here
-                            </span>
+                            <span>Add a file, or drop one here</span>
                           </button>
                         ))}
                       {displayTree.map((node) => (
@@ -2154,7 +2162,7 @@ export function Sidebar({
                 </div>
               )}
               {deleteError && (
-                <p className="rounded-md border border-destructive/30 bg-destructive/10 px-3 py-2 text-destructive text-xs">
+                <p className="rounded-md border border-destructive/30 bg-destructive/10 px-3 py-2 text-destructive-tint-foreground text-xs">
                   {deleteError}
                 </p>
               )}
@@ -3153,7 +3161,7 @@ function DevPrismSkillsDialog({
         </DialogHeader>
 
         {!projectPath && (
-          <p className="rounded-md border border-amber-500/30 bg-amber-500/10 px-3 py-2 text-amber-600 text-xs dark:text-amber-400">
+          <p className="rounded-md border border-warning/30 bg-warning/10 px-3 py-2 text-warning text-xs">
             Open a project to manage its skills.
           </p>
         )}
@@ -3210,7 +3218,7 @@ function DevPrismSkillsDialog({
                 <code className="rounded bg-muted px-1">{skillSlug}</code>
               </p>
             ) : (
-              <p className="text-[11px] text-amber-600 dark:text-amber-400">
+              <p className="text-[11px] text-warning">
                 Name must contain letters or numbers.
               </p>
             ))}
@@ -3289,7 +3297,7 @@ function DevPrismSkillsDialog({
                     <code className="rounded bg-muted px-1">{mdSlug}</code>
                   </p>
                 ) : (
-                  <p className="text-[11px] text-amber-600 dark:text-amber-400">
+                  <p className="text-[11px] text-warning">
                     Name must contain letters or numbers.
                   </p>
                 ))}

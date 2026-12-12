@@ -92,6 +92,7 @@ function seedStores() {
         type: "comment",
         status: "open",
         comment: "Tighten this intro",
+        proposed_replacement: null,
         anchor: {
           line_start: 3,
           line_end: 3,

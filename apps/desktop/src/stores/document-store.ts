@@ -47,8 +47,32 @@ import { createLogger } from "@/lib/debug/logger";
 
 const log = createLogger("document");
 const PROJECT_RENAME_LOCK_RETRY_DELAYS_MS = [150, 300, 600, 1000];
+const TEXT_READ_CONCURRENCY = 8;
 /** Monotonic token so a stale openProject run can never clobber a newer one. */
 let openSeq = 0;
+
+/**
+ * Run async work over `items` with a bounded worker pool so IPC file reads
+ * execute concurrently without overwhelming the bridge.
+ */
+async function runWithConcurrency<T>(
+  items: readonly T[],
+  concurrency: number,
+  worker: (item: T) => Promise<void>,
+): Promise<void> {
+  let cursor = 0;
+  const runWorker = async () => {
+    while (cursor < items.length) {
+      const item = items[cursor++]!;
+      await worker(item);
+    }
+  };
+  await Promise.all(
+    Array.from({ length: Math.min(concurrency, items.length) }, () =>
+      runWorker(),
+    ),
+  );
+}
 
 export interface ProjectFile {
   id: string; // relativePath is the id
@@ -479,23 +503,16 @@ export const useDocumentStore = create<DocumentState>()((set, get) => ({
         pf.type === "other" && (pf.fileSize ?? 0) > LARGE_FILE_THRESHOLD;
       return !isLargeNonEssential;
     });
-    const TEXT_READ_CONCURRENCY = 8;
-    let readCursor = 0;
-    const readWorker = async () => {
-      while (readCursor < loadableTextFiles.length) {
-        const pf = loadableTextFiles[readCursor++];
+    await runWithConcurrency(
+      loadableTextFiles,
+      TEXT_READ_CONCURRENCY,
+      async (pf) => {
         try {
           pf.content = await readTexFileContent(pf.absolutePath);
         } catch {
           pf.content = "";
         }
-      }
-    };
-    await Promise.all(
-      Array.from(
-        { length: Math.min(TEXT_READ_CONCURRENCY, loadableTextFiles.length) },
-        () => readWorker(),
-      ),
+      },
     );
 
     // A newer openProject superseded this run — bail before touching any state.
@@ -1326,41 +1343,98 @@ export const useDocumentStore = create<DocumentState>()((set, get) => ({
   },
 
   refreshFiles: async () => {
-    const { projectRoot, files, activeFileId } = get();
+    const { projectRoot } = get();
     if (!projectRoot) return;
+    const startOpenSeq = openSeq;
 
     const { files: fsFiles, folders: fsFolders } =
       await scanProjectFolder(projectRoot);
-    const existingMap = new Map(files.map((f) => [f.relativePath, f]));
-    const diskPaths = new Set(fsFiles.map((f) => f.relativePath));
+    if (openSeq !== startOpenSeq || get().projectRoot !== projectRoot) return;
 
+    const snapshotExistingMap = new Map(
+      get().files.map((f) => [f.relativePath, f]),
+    );
+    const readTargets: Array<{ relativePath: string; absolutePath: string }> =
+      [];
+
+    for (const fsFile of fsFiles) {
+      const existing = snapshotExistingMap.get(fsFile.relativePath);
+      if (existing) {
+        if (existing.isDirty) continue;
+        if (isTextContent(existing.type)) {
+          const isLargeNonEssential =
+            existing.type === "other" && fsFile.fileSize > LARGE_FILE_THRESHOLD;
+          // Only reload if it was previously loaded (not a skipped large file)
+          if (!isLargeNonEssential || existing.content !== undefined) {
+            readTargets.push({
+              relativePath: fsFile.relativePath,
+              absolutePath: existing.absolutePath,
+            });
+          }
+        }
+      } else {
+        const isLargeNonEssential =
+          fsFile.type === "other" && fsFile.fileSize > LARGE_FILE_THRESHOLD;
+        if (isTextContent(fsFile.type) && !isLargeNonEssential) {
+          readTargets.push({
+            relativePath: fsFile.relativePath,
+            absolutePath: fsFile.absolutePath,
+          });
+        }
+      }
+    }
+
+    const readContents = new Map<string, string>();
+    await runWithConcurrency(
+      readTargets,
+      TEXT_READ_CONCURRENCY,
+      async (target) => {
+        try {
+          readContents.set(
+            target.relativePath,
+            await readTexFileContent(target.absolutePath),
+          );
+        } catch {
+          /* keep previous content for existing files / skip unreadable new files */
+        }
+      },
+    );
+
+    const current = get();
+    if (openSeq !== startOpenSeq || current.projectRoot !== projectRoot) {
+      return;
+    }
+
+    const currentExistingMap = new Map(
+      current.files.map((f) => [f.relativePath, f]),
+    );
+    const diskPaths = new Set(fsFiles.map((f) => f.relativePath));
     const merged: ProjectFile[] = [];
 
     for (const fsFile of fsFiles) {
-      const existing = existingMap.get(fsFile.relativePath);
+      const existing = currentExistingMap.get(fsFile.relativePath);
 
       if (existing) {
         // Existing file — reload content from disk unless the user has unsaved edits
         if (existing.isDirty) {
           merged.push(existing);
         } else {
-          const updated = { ...existing, fileSize: fsFile.fileSize };
-          if (isTextContent(updated.type)) {
-            const isLargeNonEssential =
-              updated.type === "other" &&
-              fsFile.fileSize > LARGE_FILE_THRESHOLD;
-            // Only reload if it was previously loaded (not a skipped large file)
-            if (!isLargeNonEssential || updated.content !== undefined) {
-              try {
-                updated.content = await readTexFileContent(
-                  updated.absolutePath,
-                );
-              } catch {
-                /* keep previous content */
-              }
-            }
+          const hasReadContent = readContents.has(fsFile.relativePath);
+          const nextContent = hasReadContent
+            ? readContents.get(fsFile.relativePath)
+            : existing.content;
+          if (
+            nextContent === existing.content &&
+            fsFile.fileSize === existing.fileSize
+          ) {
+            merged.push(existing);
+          } else {
+            merged.push({
+              ...existing,
+              fileSize: fsFile.fileSize,
+              ...(hasReadContent ? { content: nextContent } : {}),
+            });
           }
-          merged.push(updated);
         }
       } else {
         // New file on disk
@@ -1373,14 +1447,8 @@ export const useDocumentStore = create<DocumentState>()((set, get) => ({
           isDirty: false,
           fileSize: fsFile.fileSize,
         };
-        const isLargeNonEssential =
-          pf.type === "other" && fsFile.fileSize > LARGE_FILE_THRESHOLD;
-        if (isTextContent(pf.type) && !isLargeNonEssential) {
-          try {
-            pf.content = await readTexFileContent(pf.absolutePath);
-          } catch {
-            /* skip unreadable */
-          }
+        if (readContents.has(fsFile.relativePath)) {
+          pf.content = readContents.get(fsFile.relativePath);
         }
         // Images render via getAssetUrl; dataUrls load on demand (crop flow).
         merged.push(pf);
@@ -1388,19 +1456,31 @@ export const useDocumentStore = create<DocumentState>()((set, get) => ({
     }
 
     // Keep dirty files that were deleted from disk (user hasn't saved yet)
-    for (const f of files) {
+    for (const f of current.files) {
       if (!diskPaths.has(f.relativePath) && f.isDirty) {
         merged.push(f);
       }
     }
 
-    const newActiveId = merged.some((f) => f.id === activeFileId)
-      ? activeFileId
+    const newActiveId = merged.some((f) => f.id === current.activeFileId)
+      ? current.activeFileId
       : (merged[0]?.id ?? "");
 
+    const filesUnchanged =
+      merged.length === current.files.length &&
+      merged.every((file, index) => file === current.files[index]);
+    const foldersUnchanged =
+      fsFolders.length === current.folders.length &&
+      fsFolders.every((folder, index) => folder === current.folders[index]);
+    const activeFileUnchanged = newActiveId === current.activeFileId;
+
+    if (filesUnchanged && foldersUnchanged && activeFileUnchanged) {
+      return;
+    }
+
     set((s) => ({
-      files: merged,
-      folders: fsFolders,
+      files: filesUnchanged ? s.files : merged,
+      folders: foldersUnchanged ? s.folders : fsFolders,
       activeFileId: newActiveId,
       contentGeneration: s.contentGeneration + 1,
     }));

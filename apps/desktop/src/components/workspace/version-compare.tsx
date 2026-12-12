@@ -23,9 +23,9 @@ import {
 } from "@/components/ui/dialog";
 
 const STATUS_COLOR: Record<VariantFileDiff["status"], string> = {
-  added: "#10b981",
-  modified: "#f59e0b",
-  deleted: "#ef4444",
+  added: "bg-success",
+  modified: "bg-warning",
+  deleted: "bg-destructive",
 };
 
 /**
@@ -215,7 +215,7 @@ export function VersionCompare({
                     type="button"
                     onClick={handleSummarize}
                     disabled={summarizing || combinedDiffText.length === 0}
-                    aria-label="Summarize version changes with AI"
+                    aria-label="Summarize changes with AI"
                     className={cn(
                       "inline-flex items-center gap-1.5 rounded-md border border-border/60 bg-background/80 px-2.5 py-1 text-xs transition-colors",
                       "text-muted-foreground hover:border-primary/40 hover:text-foreground",
@@ -231,7 +231,7 @@ export function VersionCompare({
                   </button>
                 )}
                 {summaryError && (
-                  <p className="mt-2 rounded-md border border-destructive/30 bg-destructive/10 px-2.5 py-1.5 text-destructive text-xs">
+                  <p className="mt-2 rounded-md border border-destructive/30 bg-destructive/10 px-2.5 py-1.5 text-destructive-tint-foreground text-xs">
                     {summaryError}
                   </p>
                 )}
@@ -259,8 +259,10 @@ export function VersionCompare({
                       )}
                     >
                       <span
-                        className="size-2 shrink-0 rounded-full"
-                        style={{ backgroundColor: STATUS_COLOR[d.status] }}
+                        className={cn(
+                          "size-2 shrink-0 rounded-full",
+                          STATUS_COLOR[d.status],
+                        )}
                         title={d.status}
                         aria-hidden
                       />
@@ -269,12 +271,12 @@ export function VersionCompare({
                       </span>
                       <span className="shrink-0 text-[10px] text-muted-foreground">
                         {stats.added > 0 && (
-                          <span className="text-emerald-400">
-                            +{stats.added}
-                          </span>
+                          <span className="text-success">+{stats.added}</span>
                         )}{" "}
                         {stats.removed > 0 && (
-                          <span className="text-red-400">−{stats.removed}</span>
+                          <span className="text-destructive">
+                            −{stats.removed}
+                          </span>
                         )}
                       </span>
                     </button>
@@ -291,11 +293,11 @@ export function VersionCompare({
                         key={idx}
                         className={cn(
                           "flex px-2",
-                          row.kind === "word" && "bg-amber-500/10",
+                          row.kind === "word" && "bg-diff-word-bg",
                           row.kind === "add" &&
-                            "bg-emerald-500/15 text-emerald-200",
+                            "bg-diff-add-bg text-diff-add-text",
                           row.kind === "del" &&
-                            "bg-red-500/15 text-red-200 line-through",
+                            "bg-diff-del-bg text-diff-del-text line-through",
                         )}
                       >
                         <span className="w-4 shrink-0 select-none text-muted-foreground">

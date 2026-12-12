@@ -333,7 +333,7 @@ function CompilePreviewTargetItem({
             {presentation.title}
           </span>
           {hasError && (
-            <span className="shrink-0 rounded-full bg-destructive/10 px-1.5 py-0.5 font-medium text-[10px] text-destructive">
+            <span className="shrink-0 rounded-full bg-destructive/10 px-1.5 py-0.5 font-medium text-[10px] text-destructive-tint-foreground">
               Error
             </span>
           )}
@@ -1552,7 +1552,7 @@ export function PdfPreview() {
                       }
                       className="flex w-full cursor-pointer items-start gap-2.5 px-3 py-2.5 text-left transition-colors hover:bg-muted/50"
                     >
-                      <AlertCircleIcon className="mt-0.5 size-3.5 shrink-0 text-destructive/70" />
+                      <AlertCircleIcon className="mt-0.5 size-3.5 shrink-0 text-destructive-text" />
                       <div className="flex min-w-0 flex-1 items-start justify-between gap-2">
                         <span className="text-foreground text-sm">
                           {error.message}
@@ -1619,7 +1619,11 @@ export function PdfPreview() {
                 size="sm"
                 className="gap-1.5"
                 title="Copy errors to clipboard"
-                aria-label="Copy errors to clipboard"
+                aria-label={
+                  copiedError
+                    ? "Copied errors to clipboard"
+                    : "Copy errors to clipboard"
+                }
                 onClick={handleCopyErrors}
               >
                 {copiedError ? (
@@ -1637,7 +1641,7 @@ export function PdfPreview() {
     if (!pdfData) {
       return (
         <div className="flex flex-1 flex-col items-center justify-center bg-muted/30 p-8">
-          <FileTextIcon className="mb-4 size-16 text-muted-foreground/50" />
+          <FileTextIcon className="mb-4 size-16 text-muted-foreground" />
           <h2 className="mb-2 font-medium text-lg text-muted-foreground">
             PDF Preview
           </h2>
@@ -1687,7 +1691,7 @@ export function PdfPreview() {
               <span className="font-semibold text-xs tracking-tight">
                 Compilation Failed (Showing Previous PDF)
               </span>
-              <span className="ml-auto rounded-full bg-destructive/15 px-2 py-0.5 font-medium text-[11px] text-destructive">
+              <span className="ml-auto rounded-full bg-destructive/15 px-2 py-0.5 font-medium text-[11px] text-destructive-tint-foreground">
                 {parsedErrors.length}{" "}
                 {parsedErrors.length === 1 ? "error" : "errors"}
               </span>
@@ -1696,6 +1700,12 @@ export function PdfPreview() {
                 size="icon"
                 className="h-6 w-6 text-muted-foreground hover:text-foreground"
                 onClick={() => setShowStaleErrorDetails((prev) => !prev)}
+                aria-expanded={showStaleErrorDetails}
+                aria-label={
+                  showStaleErrorDetails
+                    ? "Collapse error details"
+                    : "Expand error details"
+                }
                 title={
                   showStaleErrorDetails
                     ? "Collapse error details"
@@ -1732,7 +1742,7 @@ export function PdfPreview() {
                         }
                         className="flex w-full cursor-pointer items-start gap-2 p-2 text-left transition-colors hover:bg-muted/50"
                       >
-                        <AlertCircleIcon className="mt-0.5 size-3 shrink-0 text-destructive/70" />
+                        <AlertCircleIcon className="mt-0.5 size-3 shrink-0 text-destructive-text" />
                         <div className="flex min-w-0 flex-1 items-start justify-between gap-2">
                           <span className="font-mono text-[11px] text-foreground">
                             {error.message}
@@ -1804,7 +1814,11 @@ export function PdfPreview() {
                 size="sm"
                 className="h-7 gap-1 px-2 text-xs"
                 title="Copy errors to clipboard"
-                aria-label="Copy errors to clipboard"
+                aria-label={
+                  copiedError
+                    ? "Copied errors to clipboard"
+                    : "Copy errors to clipboard"
+                }
                 onClick={handleCopyErrors}
               >
                 {copiedError ? (
@@ -2538,7 +2552,7 @@ export function PdfPreview() {
             <div className="flex items-center gap-1.5 font-medium text-muted-foreground text-xs uppercase tracking-wide">
               <ImageIcon className="size-3.5" />
               AI caption
-              <span className="ml-1 text-muted-foreground/70 normal-case tracking-normal">
+              <span className="ml-1 text-muted-foreground normal-case tracking-normal">
                 page {capturedRegion.pageNumber}
               </span>
               <button

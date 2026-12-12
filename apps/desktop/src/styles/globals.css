@@ -56,6 +56,15 @@
   --radius-2xl: calc(var(--radius) + 8px);
   --radius-3xl: calc(var(--radius) + 12px);
   --radius-4xl: calc(var(--radius) + 16px);
+  --color-info: var(--info);
+  --color-info-foreground: var(--info-foreground);
+  --color-diff-word-bg: var(--diff-word-bg);
+  --color-diff-add-bg: var(--diff-add-bg);
+  --color-diff-add-text: var(--diff-add-text);
+  --color-diff-del-bg: var(--diff-del-bg);
+  --color-diff-del-text: var(--diff-del-text);
+  --color-destructive-tint-foreground: var(--destructive-tint-foreground);
+  --color-warning-tint-foreground: var(--warning-tint-foreground);
 }
 
 :root {
@@ -74,7 +83,7 @@
   --secondary: oklch(0.97 0 0);
   --secondary-foreground: oklch(0.205 0 0);
   --muted: oklch(0.97 0 0);
-  --muted-foreground: oklch(0.556 0 0);
+  --muted-foreground: oklch(0.50 0 0);
   --accent: oklch(0.97 0 0);
   --accent-foreground: oklch(0.205 0 0);
   /* Semantic status tokens.
@@ -116,6 +125,15 @@
   --pdf-search-match: rgba(250, 204, 21, 0.4);
   --pdf-search-active-outline: #ea580c;
   --pdf-selection: rgba(59, 130, 246, 0.28);
+  --info: oklch(0.5 0.18 255);
+  --info-foreground: oklch(0.98 0.01 255);
+  --diff-word-bg: oklch(0.769 0.188 70.08 / 12%);
+  --diff-add-bg: oklch(0.62 0.17 155 / 14%);
+  --diff-add-text: oklch(0.39 0.12 155);
+  --diff-del-bg: oklch(0.6 0.2 25 / 14%);
+  --diff-del-text: oklch(0.44 0.18 25);
+  --destructive-tint-foreground: oklch(0.48 0.21 27);
+  --warning-tint-foreground: oklch(0.44 0.13 68);
 }
 
 .dark {
@@ -169,6 +187,15 @@
   --pdf-search-match: rgba(250, 204, 21, 0.45);
   --pdf-search-active-outline: #fb923c;
   --pdf-selection: rgba(96, 165, 250, 0.35);
+  --info: oklch(0.71 0.16 250);
+  --info-foreground: oklch(0.22 0.05 250);
+  --diff-word-bg: oklch(0.769 0.188 70.08 / 10%);
+  --diff-add-bg: oklch(0.696 0.17 162.48 / 15%);
+  --diff-add-text: oklch(0.905 0.093 164.15);
+  --diff-del-bg: oklch(0.637 0.237 25.331 / 15%);
+  --diff-del-text: oklch(0.885 0.062 18.334);
+  --destructive-tint-foreground: oklch(0.75 0.17 22);
+  --warning-tint-foreground: oklch(0.85 0.14 82);
 }
 
 @layer base {

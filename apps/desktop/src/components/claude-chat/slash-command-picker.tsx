@@ -162,7 +162,7 @@ function SkillPreview({ content }: { content: string }) {
           return (
             <div
               key={i}
-              className="pl-3 before:mr-1.5 before:text-muted-foreground/50 before:content-['·']"
+              className="pl-3 before:mr-1.5 before:text-muted-foreground before:content-['·']"
             >
               {trimmed.slice(2)}
             </div>
@@ -172,7 +172,7 @@ function SkillPreview({ content }: { content: string }) {
           return (
             <div
               key={i}
-              className="font-mono text-[10px] text-muted-foreground/70"
+              className="font-mono text-[10px] text-muted-foreground"
             >
               {trimmed}
             </div>
@@ -502,7 +502,7 @@ export const SlashCommandPicker: FC<SlashCommandPickerProps> = ({
           <span className="flex min-w-0 flex-1 items-center gap-1 truncate text-muted-foreground text-xs">
             {aiDescription && (
               <SparklesIcon
-                className="size-3 shrink-0 text-muted-foreground/70"
+                className="size-3 shrink-0 text-muted-foreground"
                 aria-label="AI-generated description"
               />
             )}

@@ -977,7 +977,7 @@ const ResultMessage: FC<{
     <div className="fade-in slide-in-from-bottom-1 relative mx-auto w-full animate-in py-3 duration-150">
       <div className="wrap-break-word px-2 text-foreground text-sm leading-relaxed">
         {isError ? (
-          <div className="rounded-lg border border-destructive/30 bg-destructive/10 px-3 py-2 text-destructive text-sm">
+          <div className="rounded-lg border border-destructive/30 bg-destructive/10 px-3 py-2 text-destructive-tint-foreground text-sm">
             {resultText}
           </div>
         ) : (

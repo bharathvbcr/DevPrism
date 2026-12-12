@@ -58,7 +58,7 @@ export function VariantCard({
       case "offer":
         return "bg-success/10 text-success border-success/20";
       case "rejected":
-        return "bg-destructive/10 text-destructive border-destructive/20";
+        return "bg-destructive/10 text-destructive-tint-foreground border-destructive/20";
       case "archived":
         return "bg-muted/10 text-muted-foreground border-border/20";
       default:
@@ -73,7 +73,7 @@ export function VariantCard({
     if (score >= 60) {
       return "bg-warning/10 text-warning border-warning/30";
     }
-    return "bg-destructive/10 text-destructive border-destructive/30";
+    return "bg-destructive/10 text-destructive-tint-foreground border-destructive/30";
   };
 
   const formattedDate = new Date(

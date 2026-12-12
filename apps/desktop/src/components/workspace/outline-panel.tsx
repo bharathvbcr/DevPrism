@@ -80,7 +80,7 @@ const OutlineNodeItem: React.FC<OutlineNodeItemProps> = ({
           <span className="flex-1 truncate" title={node.title}>
             {node.title}
           </span>
-          <span className="shrink-0 text-[10px] text-muted-foreground/60 tabular-nums">
+          <span className="shrink-0 text-[10px] text-muted-foreground tabular-nums">
             L{node.line}
           </span>
         </button>

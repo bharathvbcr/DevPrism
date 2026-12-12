@@ -743,7 +743,7 @@ function SetupItem({
           state === "optional" &&
             "border-border/60 bg-background/80 text-muted-foreground",
           state === "error" &&
-            "border-destructive/25 bg-destructive/10 text-destructive",
+            "border-destructive/25 bg-destructive/10 text-destructive-tint-foreground",
         )}
       >
         {state === "ready" ? (

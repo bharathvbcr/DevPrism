@@ -829,7 +829,7 @@ function EvidenceRefsEditor({
               className="mb-2 h-8"
             />
             {loadFailed ? (
-              <p className="px-1 py-3 text-amber-600 text-xs dark:text-amber-400">
+              <p className="px-1 py-3 text-warning text-xs">
                 Chunk list unavailable — reopen this block to retry.
               </p>
             ) : chunks.length === 0 ? (
@@ -870,7 +870,7 @@ function EvidenceRefsEditor({
         </Popover>
       </div>
       {loadFailed && (
-        <p className="text-[11px] text-amber-600 dark:text-amber-400">
+        <p className="text-[11px] text-warning">
           Couldn't load the knowledge-base chunk list — reopen this block to
           retry.
         </p>

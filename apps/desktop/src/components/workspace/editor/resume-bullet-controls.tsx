@@ -47,9 +47,9 @@ export interface ResumeBulletControlsProps {
 }
 
 function scoreColor(score: number): string {
-  if (score >= 85) return "text-emerald-600 dark:text-emerald-400";
-  if (score >= 65) return "text-sky-600 dark:text-sky-400";
-  if (score >= 45) return "text-amber-600 dark:text-amber-400";
+  if (score >= 85) return "text-success";
+  if (score >= 65) return "text-info";
+  if (score >= 45) return "text-warning";
   return "text-destructive";
 }
 
@@ -166,8 +166,8 @@ export function ResumeBulletControls({
                 className={cn(
                   "rounded-full px-2 py-0.5 text-[10px] leading-snug",
                   clickable
-                    ? "bg-amber-500/10 text-amber-800 hover:bg-amber-500/20 dark:text-amber-300"
-                    : "text-amber-700 dark:text-amber-400",
+                    ? "bg-warning/10 text-warning hover:bg-warning/20"
+                    : "text-warning",
                   clickable &&
                     "cursor-pointer focus-visible:ring-2 focus-visible:ring-ring/50",
                   !clickable && "cursor-default",
@@ -299,7 +299,7 @@ export function ResumeBulletControls({
                 >
                   <span className="text-foreground">{item.index}.</span>{" "}
                   {item.preview}
-                  <span className="text-amber-700 dark:text-amber-400">
+                  <span className="text-warning">
                     {" "}
                     — {item.issues.map(formatBulletIssue).join(", ")}
                   </span>
@@ -328,10 +328,10 @@ export function ResumeBulletControls({
                 className={cn(
                   "rounded-full border px-2 py-0.5 text-[10px] transition-colors",
                   suggestion.kind === "count"
-                    ? "border-violet-500/30 bg-violet-500/10 text-foreground hover:bg-violet-500/15"
+                    ? "border-ai/30 bg-ai/10 text-foreground hover:bg-ai/15"
                     : suggestion.kind === "advice"
                       ? "border-border/70 text-muted-foreground hover:bg-muted hover:text-foreground"
-                      : "border-sky-500/30 bg-sky-500/10 text-foreground hover:bg-sky-500/15",
+                      : "border-info/30 bg-info/10 text-foreground hover:bg-info/15",
                   "focus-visible:ring-2 focus-visible:ring-ring/50 disabled:opacity-30",
                 )}
               >

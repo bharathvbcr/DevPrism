@@ -692,7 +692,7 @@ function SetupItem({
       <div
         className={cn(
           "flex size-9 shrink-0 items-center justify-center",
-          state === "ready" && "text-green-600 dark:text-green-400",
+          state === "ready" && "text-success",
           state === "loading" && "text-muted-foreground",
           state === "blocked" && "text-muted-foreground/75",
           state === "error" && "text-destructive",

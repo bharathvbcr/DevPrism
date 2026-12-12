@@ -41,7 +41,7 @@ export function MasterVariantCard({ onTailorClick }: MasterVariantCardProps) {
             <span className="rounded bg-muted px-1.5 py-0.5 font-mono text-[10px] text-muted-foreground">
               Canonical
             </span>
-            <span className="rounded bg-blue-500/10 px-1.5 py-0.5 text-[10px] text-blue-600 dark:text-blue-400">
+            <span className="rounded bg-info/10 px-1.5 py-0.5 text-[10px] text-info">
               {formatLabel}
             </span>
           </div>

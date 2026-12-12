@@ -31,8 +31,7 @@ export function OllamaModelBadges({
           className={cn(
             badgeClass,
             "px-1 font-medium text-[9px] uppercase tracking-wide",
-            source === "heuristic" &&
-              "border-amber-500/40 text-amber-700 dark:text-amber-300",
+            source === "heuristic" && "border-warning/40 text-warning",
           )}
           role="img"
           aria-label={
@@ -53,7 +52,7 @@ export function OllamaModelBadges({
         <span
           className={cn(
             badgeClass,
-            "gap-0.5 px-1 font-medium text-[9px] text-sky-800 uppercase tracking-wide dark:text-sky-200",
+            "gap-0.5 px-1 font-medium text-[9px] text-info uppercase tracking-wide",
           )}
           role="img"
           aria-label="Chat-only — no tool calling"

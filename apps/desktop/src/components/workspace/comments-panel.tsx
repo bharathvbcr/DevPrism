@@ -60,7 +60,7 @@ export function CommentsHeader() {
         <MessageSquareIcon className="size-3" />
         <span>Comments</span>
         {openCount > 0 && (
-          <span className="rounded bg-amber-500/20 px-1.5 py-0.5 font-mono text-[10px] text-amber-700 dark:text-amber-300">
+          <span className="rounded bg-warning/15 px-1.5 py-0.5 font-mono text-[10px] text-warning">
             {openCount}
           </span>
         )}
@@ -661,8 +661,7 @@ function CommentRow({ comment, isFocused, isActive }: CommentRowProps) {
         "rounded border-l-2 bg-sidebar-accent/30 px-2 py-1.5 text-xs transition-all",
         palette,
         isActive && !isFocused && "bg-sidebar-accent/70",
-        isFocused &&
-          "bg-amber-50/30 ring-2 ring-amber-400/70 dark:bg-amber-900/15",
+        isFocused && "bg-warning/10 ring-2 ring-warning/60",
       )}
     >
       <button
@@ -680,14 +679,14 @@ function CommentRow({ comment, isFocused, isActive }: CommentRowProps) {
           <LightbulbIcon
             className={cn(
               "size-3 shrink-0",
-              isClaude ? "text-indigo-500" : "text-sky-500",
+              isClaude ? "text-ai" : "text-info",
             )}
           />
         ) : (
           <MessageSquareIcon
             className={cn(
               "size-3 shrink-0",
-              isClaude ? "text-violet-500" : "text-amber-500",
+              isClaude ? "text-ai" : "text-warning",
             )}
           />
         )}
@@ -766,10 +765,8 @@ function CommentRow({ comment, isFocused, isActive }: CommentRowProps) {
               )}
 
               {isSuggestion && comment.proposed_replacement && (
-                <div className="rounded border border-sky-500/30 bg-sky-500/5 p-1.5">
-                  <div className="mb-0.5 text-[10px] text-sky-700 dark:text-sky-300">
-                    proposed
-                  </div>
+                <div className="rounded border border-info/30 bg-info/5 p-1.5">
+                  <div className="mb-0.5 text-[10px] text-info">proposed</div>
                   <div className="whitespace-pre-wrap break-words font-mono text-[11px] leading-snug">
                     {comment.proposed_replacement}
                   </div>
@@ -1048,9 +1045,11 @@ function AuthorChip({
   return (
     <span
       className={cn(
-        "inline-flex shrink-0 items-center justify-center rounded-full font-bold text-white",
+        "inline-flex shrink-0 items-center justify-center rounded-full font-bold",
         small ? "size-3 text-[7px]" : "size-3.5 text-[8px]",
-        isAgent ? "bg-violet-600" : "bg-amber-600",
+        isAgent
+          ? "bg-ai text-ai-foreground"
+          : "bg-warning text-warning-foreground",
       )}
       title={displayName}
     >

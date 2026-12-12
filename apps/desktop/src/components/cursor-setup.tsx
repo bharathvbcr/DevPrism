@@ -25,7 +25,7 @@ function StepRow({ step }: { step: StepInfo }) {
   return (
     <div className="flex items-center gap-2.5 py-1">
       {step.status === "complete" && (
-        <CheckIcon className="size-3.5 text-green-600 dark:text-green-400" />
+        <CheckIcon className="size-3.5 text-success" />
       )}
       {step.status === "active" && (
         <LoaderIcon className="size-3.5 animate-spin text-foreground" />
@@ -39,7 +39,7 @@ function StepRow({ step }: { step: StepInfo }) {
       <span
         className={cn(
           "text-sm",
-          step.status === "complete" && "text-green-600 dark:text-green-400",
+          step.status === "complete" && "text-success",
           step.status === "active" && "font-medium text-foreground",
           step.status === "pending" && "text-muted-foreground/60",
           step.status === "error" && "text-destructive",
@@ -197,7 +197,7 @@ export function CursorSetup({ variant = "default" }: CursorSetupProps = {}) {
         )}
       >
         <div className="flex min-w-0 items-center gap-3 px-4 py-3.5">
-          <div className="flex size-8 shrink-0 items-center justify-center rounded-lg border border-green-500/20 bg-green-500/10 text-green-600 dark:text-green-400">
+          <div className="flex size-8 shrink-0 items-center justify-center rounded-lg border border-success/20 bg-success/10 text-success">
             <CheckCircle2Icon className="size-4" />
           </div>
           <div className="min-w-0 flex-1">

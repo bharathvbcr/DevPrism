@@ -29,10 +29,22 @@
   --color-input: var(--input);
   --color-border: var(--border);
   --color-destructive: var(--destructive);
+  --color-destructive-foreground: var(--destructive-foreground);
   --color-warning: var(--warning);
   --color-warning-foreground: var(--warning-foreground);
   --color-success: var(--success);
   --color-success-foreground: var(--success-foreground);
+  --color-info: var(--info);
+  --color-info-foreground: var(--info-foreground);
+  --color-ai: var(--ai);
+  --color-ai-foreground: var(--ai-foreground);
+  --color-diff-add-bg: var(--diff-add-bg);
+  --color-diff-add-text: var(--diff-add-text);
+  --color-diff-del-bg: var(--diff-del-bg);
+  --color-diff-del-text: var(--diff-del-text);
+  --color-diff-word-bg: var(--diff-word-bg);
+  --color-scrim: var(--scrim);
+  --color-scrim-strong: var(--scrim-strong);
   --color-accent-foreground: var(--accent-foreground);
   --color-accent: var(--accent);
   --color-muted-foreground: var(--muted-foreground);
@@ -73,13 +85,73 @@
   --muted-foreground: oklch(0.556 0 0);
   --accent: oklch(0.97 0 0);
   --accent-foreground: oklch(0.205 0 0);
-  --destructive: oklch(0.577 0.245 27.325);
-  /* Semantic status tokens (mirrors --destructive). App is dark-forced, but
-     light values are defined for theme completeness. */
-  --warning: oklch(0.68 0.15 70);
-  --warning-foreground: oklch(0.98 0.02 80);
-  --success: oklch(0.6 0.14 160);
-  --success-foreground: oklch(0.98 0.02 160);
+  --destructive: oklch(0.49 0.21 27.5);
+  --destructive-foreground: oklch(0.985 0.01 27);
+  /* Semantic status, info, and AI tokens calibrated for WCAG AA (>= 4.5:1 text
+     and >= 3.0:1 icon contrast on --background, --card, --muted, and /10-/15
+     tinted fills). */
+  --warning: oklch(0.495 0.145 66);
+  --warning-foreground: oklch(0.985 0.015 75);
+  --success: oklch(0.46 0.14 158);
+  --success-foreground: oklch(0.985 0.015 160);
+  --info: oklch(0.48 0.165 245);
+  --info-foreground: oklch(0.985 0.01 245);
+  --ai: oklch(0.485 0.205 285);
+  --ai-foreground: oklch(0.985 0.01 285);
+  /* Diff tokens (unified diff rows, inline word diffs, version compare) */
+  --diff-add-bg: oklch(0.55 0.15 158 / 12%);
+  --diff-add-text: oklch(0.39 0.125 158);
+  --diff-del-bg: oklch(0.55 0.21 27 / 12%);
+  --diff-del-text: oklch(0.42 0.185 27);
+  --diff-word-bg: oklch(0.68 0.14 75 / 14%);
+  /* Scrims and elevation shadows */
+  --scrim: oklch(0 0 0 / 35%);
+  --scrim-strong: oklch(0 0 0 / 50%);
+  --composer-shadow: 0 4px 20px -10px oklch(0 0 0 / 12%), 0 1px 3px oklch(0 0 0 / 5%);
+  --composer-shadow-focus: 0 8px 28px -10px oklch(0 0 0 / 16%), 0 1px 3px oklch(0 0 0 / 6%);
+  /* Editor selection & merge diff highlights */
+  --editor-selection-bg: oklch(0.62 0.16 250 / 28%);
+  --editor-diff-changed-bg: oklch(0.55 0.16 152 / 10%);
+  --editor-diff-inserted-bg: oklch(0.55 0.16 152 / 16%);
+  --editor-diff-deleted-bg: oklch(0.55 0.21 27 / 14%);
+  --editor-diff-deleted-chunk-bg: oklch(0.55 0.21 27 / 12%);
+  --editor-diff-changed-text-bg: oklch(0.55 0.16 152 / 24%);
+  --editor-diff-accept-bg: var(--success);
+  --editor-diff-reject-bg: var(--destructive);
+  --editor-diff-gutter-add: var(--success);
+  --editor-diff-gutter-del: var(--destructive);
+  /* Editor comment overlays, tooltips, and gutter markers */
+  --comment-open-bg: oklch(0.84 0.15 86 / 32%);
+  --comment-open-border: oklch(0.68 0.17 70 / 85%);
+  --comment-open-dot: oklch(0.68 0.17 70);
+  --comment-open-chip-bg: oklch(0.6 0.16 62);
+  --comment-sug-bg: oklch(0.75 0.14 232 / 26%);
+  --comment-sug-border: oklch(0.58 0.16 238 / 85%);
+  --comment-sug-dot: oklch(0.58 0.16 238);
+  --comment-sug-box-bg: oklch(0.58 0.16 238 / 8%);
+  --comment-sug-box-border: oklch(0.58 0.16 238 / 28%);
+  --comment-sug-text: var(--info);
+  --comment-claude-open-bg: oklch(0.7 0.16 290 / 26%);
+  --comment-claude-open-border: oklch(0.52 0.22 288 / 85%);
+  --comment-claude-open-dot: oklch(0.52 0.22 288);
+  --comment-claude-chip-bg: oklch(0.52 0.22 288);
+  --comment-claude-sug-bg: oklch(0.68 0.16 272 / 26%);
+  --comment-claude-sug-border: oklch(0.5 0.21 274 / 85%);
+  --comment-claude-sug-dot: oklch(0.5 0.21 274);
+  --comment-resolved-bg: oklch(0.82 0.14 150 / 24%);
+  --comment-resolved-border: oklch(0.62 0.17 150 / 60%);
+  --comment-resolved-dot: oklch(0.62 0.17 150);
+  --comment-resolved-badge-bg: oklch(0.82 0.14 150 / 30%);
+  --comment-resolved-text: var(--success);
+  --comment-orphan-bg: oklch(0.74 0.17 350 / 22%);
+  --comment-orphan-border: oklch(0.6 0.21 350 / 70%);
+  --comment-orphan-dot: oklch(0.6 0.21 350);
+  --comment-orphan-badge-bg: oklch(0.74 0.17 350 / 28%);
+  --comment-orphan-text: oklch(0.45 0.19 352);
+  --comment-rejected-badge-bg: var(--muted);
+  --comment-rejected-text: var(--muted-foreground);
+  --comment-tooltip-shadow: 0 8px 24px oklch(0 0 0 / 18%);
+  --comment-gutter-ring: 0 0 0 1px oklch(0 0 0 / 8%);
   --border: oklch(0.922 0 0);
   --input: oklch(0.922 0 0);
   --ring: oklch(0.708 0 0);
@@ -122,13 +194,73 @@
   --muted-foreground: oklch(0.708 0 0);
   --accent: oklch(0.269 0 0);
   --accent-foreground: oklch(0.985 0 0);
-  --destructive: oklch(0.704 0.191 22.216);
-  /* Status tokens tuned for the dark surface (readable as text on bg-card/0.205
-     and legible as /15 tint fills). */
+  --destructive: oklch(0.74 0.18 22.216);
+  --destructive-foreground: oklch(0.18 0.04 22);
+  /* Status, info, and AI tokens calibrated for dark surfaces (>= 4.5:1 text
+     and >= 3.0:1 icon contrast on --background, --card, --muted, and /10-/15
+     tinted fills). */
   --warning: oklch(0.82 0.15 82);
-  --warning-foreground: oklch(0.26 0.05 80);
+  --warning-foreground: oklch(0.22 0.05 80);
   --success: oklch(0.75 0.15 162);
-  --success-foreground: oklch(0.24 0.05 162);
+  --success-foreground: oklch(0.2 0.05 162);
+  --info: oklch(0.74 0.14 240);
+  --info-foreground: oklch(0.2 0.04 240);
+  --ai: oklch(0.74 0.17 288);
+  --ai-foreground: oklch(0.2 0.05 288);
+  /* Diff tokens (unified diff rows, inline word diffs, version compare) */
+  --diff-add-bg: oklch(0.75 0.15 162 / 15%);
+  --diff-add-text: oklch(0.87 0.12 162);
+  --diff-del-bg: oklch(0.73 0.185 22.216 / 15%);
+  --diff-del-text: oklch(0.86 0.13 22);
+  --diff-word-bg: oklch(0.82 0.15 82 / 12%);
+  /* Scrims and elevation shadows */
+  --scrim: oklch(0 0 0 / 45%);
+  --scrim-strong: oklch(0 0 0 / 55%);
+  --composer-shadow: none;
+  --composer-shadow-focus: none;
+  /* Editor selection & merge diff highlights */
+  --editor-selection-bg: oklch(0.65 0.16 250 / 32%);
+  --editor-diff-changed-bg: oklch(0.72 0.17 152 / 10%);
+  --editor-diff-inserted-bg: oklch(0.72 0.17 152 / 16%);
+  --editor-diff-deleted-bg: oklch(0.7 0.19 25 / 16%);
+  --editor-diff-deleted-chunk-bg: oklch(0.7 0.19 25 / 14%);
+  --editor-diff-changed-text-bg: oklch(0.72 0.17 152 / 26%);
+  --editor-diff-accept-bg: var(--success);
+  --editor-diff-reject-bg: var(--destructive);
+  --editor-diff-gutter-add: var(--success);
+  --editor-diff-gutter-del: var(--destructive);
+  /* Editor comment overlays, tooltips, and gutter markers */
+  --comment-open-bg: oklch(0.82 0.15 82 / 22%);
+  --comment-open-border: oklch(0.78 0.16 74 / 85%);
+  --comment-open-dot: oklch(0.78 0.16 74);
+  --comment-open-chip-bg: oklch(0.68 0.16 66);
+  --comment-sug-bg: oklch(0.74 0.14 236 / 22%);
+  --comment-sug-border: oklch(0.72 0.15 238 / 85%);
+  --comment-sug-dot: oklch(0.72 0.15 238);
+  --comment-sug-box-bg: oklch(0.72 0.15 238 / 12%);
+  --comment-sug-box-border: oklch(0.72 0.15 238 / 30%);
+  --comment-sug-text: var(--info);
+  --comment-claude-open-bg: oklch(0.72 0.17 290 / 24%);
+  --comment-claude-open-border: oklch(0.7 0.19 288 / 85%);
+  --comment-claude-open-dot: oklch(0.7 0.19 288);
+  --comment-claude-chip-bg: oklch(0.58 0.21 288);
+  --comment-claude-sug-bg: oklch(0.7 0.16 272 / 24%);
+  --comment-claude-sug-border: oklch(0.68 0.18 274 / 85%);
+  --comment-claude-sug-dot: oklch(0.68 0.18 274);
+  --comment-resolved-bg: oklch(0.75 0.15 162 / 18%);
+  --comment-resolved-border: oklch(0.75 0.15 162 / 65%);
+  --comment-resolved-dot: oklch(0.75 0.15 162);
+  --comment-resolved-badge-bg: oklch(0.75 0.15 162 / 22%);
+  --comment-resolved-text: var(--success);
+  --comment-orphan-bg: oklch(0.72 0.17 350 / 20%);
+  --comment-orphan-border: oklch(0.72 0.19 350 / 75%);
+  --comment-orphan-dot: oklch(0.72 0.19 350);
+  --comment-orphan-badge-bg: oklch(0.72 0.17 350 / 24%);
+  --comment-orphan-text: oklch(0.82 0.14 352);
+  --comment-rejected-badge-bg: var(--muted);
+  --comment-rejected-text: var(--muted-foreground);
+  --comment-tooltip-shadow: 0 8px 24px oklch(0 0 0 / 45%);
+  --comment-gutter-ring: 0 0 0 1px oklch(1 0 0 / 12%);
   --border: oklch(1 0 0 / 10%);
   --input: oklch(1 0 0 / 15%);
   --ring: oklch(0.556 0 0);
@@ -299,11 +431,8 @@
     background-color: var(--muted) !important;
   }
   /* Dialog scrim stays a dimming layer; only its blur is removed above. */
-  .bg-black\/35 {
-    background-color: color-mix(in oklab, black 35%, transparent) !important;
-  }
-  .dark\:bg-black\/45 {
-    background-color: color-mix(in oklab, black 45%, transparent) !important;
+  .bg-scrim {
+    background-color: var(--scrim) !important;
   }
 }
 

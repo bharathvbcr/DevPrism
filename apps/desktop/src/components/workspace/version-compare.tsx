@@ -23,9 +23,9 @@ import {
 } from "@/components/ui/dialog";
 
 const STATUS_COLOR: Record<VariantFileDiff["status"], string> = {
-  added: "#10b981",
-  modified: "#f59e0b",
-  deleted: "#ef4444",
+  added: "var(--success)",
+  modified: "var(--warning)",
+  deleted: "var(--destructive)",
 };
 
 /**
@@ -269,12 +269,14 @@ export function VersionCompare({
                       </span>
                       <span className="shrink-0 text-[10px] text-muted-foreground">
                         {stats.added > 0 && (
-                          <span className="text-emerald-400">
+                          <span className="text-diff-add-text">
                             +{stats.added}
                           </span>
                         )}{" "}
                         {stats.removed > 0 && (
-                          <span className="text-red-400">−{stats.removed}</span>
+                          <span className="text-diff-del-text">
+                            −{stats.removed}
+                          </span>
                         )}
                       </span>
                     </button>
@@ -291,11 +293,11 @@ export function VersionCompare({
                         key={idx}
                         className={cn(
                           "flex px-2",
-                          row.kind === "word" && "bg-amber-500/10",
+                          row.kind === "word" && "bg-diff-word-bg",
                           row.kind === "add" &&
-                            "bg-emerald-500/15 text-emerald-200",
+                            "bg-diff-add-bg text-diff-add-text",
                           row.kind === "del" &&
-                            "bg-red-500/15 text-red-200 line-through",
+                            "bg-diff-del-bg text-diff-del-text line-through",
                         )}
                       >
                         <span className="w-4 shrink-0 select-none text-muted-foreground">

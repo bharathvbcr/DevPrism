@@ -49,29 +49,29 @@ export function VariantCard({
   const getStatusBadgeClass = (status: string) => {
     switch (status.toLowerCase()) {
       case "applied":
-        return "bg-blue-500/10 text-blue-600 dark:text-blue-400 border-blue-500/20";
+        return "bg-info/10 text-info border-info/20";
       case "interview":
       case "interviewing":
-        return "bg-purple-500/10 text-purple-600 dark:text-purple-400 border-purple-500/20";
+        return "bg-ai/10 text-ai border-ai/20";
       case "offer":
-        return "bg-emerald-500/10 text-emerald-600 dark:text-emerald-400 border-emerald-500/20";
+        return "bg-success/10 text-success border-success/20";
       case "rejected":
-        return "bg-red-500/10 text-red-600 dark:text-red-400 border-red-500/20";
+        return "bg-destructive/10 text-destructive border-destructive/20";
       case "archived":
-        return "bg-zinc-500/10 text-zinc-600 dark:text-zinc-400 border-zinc-500/20";
+        return "bg-muted text-muted-foreground border-border";
       default:
-        return "bg-amber-500/10 text-amber-600 dark:text-amber-400 border-amber-500/20";
+        return "bg-warning/10 text-warning border-warning/20";
     }
   };
 
   const getAtsBadgeClass = (score: number) => {
     if (score >= 80) {
-      return "bg-emerald-500/10 text-emerald-600 dark:text-emerald-400 border-emerald-500/30";
+      return "bg-success/10 text-success border-success/30";
     }
     if (score >= 60) {
-      return "bg-amber-500/10 text-amber-600 dark:text-amber-400 border-amber-500/30";
+      return "bg-warning/10 text-warning border-warning/30";
     }
-    return "bg-rose-500/10 text-rose-600 dark:text-rose-400 border-rose-500/30";
+    return "bg-destructive/10 text-destructive border-destructive/30";
   };
 
   const formattedDate = new Date(

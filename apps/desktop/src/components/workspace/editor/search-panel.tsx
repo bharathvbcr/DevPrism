@@ -178,7 +178,7 @@ export function SearchPanel({
         searchQuery.trim().length > 0 &&
         matchCount === 0 && (
           <span
-            className="max-w-[10rem] truncate text-[10px] text-amber-700 dark:text-amber-300"
+            className="max-w-[10rem] truncate text-[10px] text-warning"
             title={`Run tessl-embed (${RECOMMENDED_EMBED_MODEL.id}) or ${FALLBACK_EMBED_MODEL.pull} for semantic suggestions`}
           >
             No embed model

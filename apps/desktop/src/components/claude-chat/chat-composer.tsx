@@ -2314,7 +2314,7 @@ export const ChatComposer: FC<{ isOpen?: boolean }> = ({ isOpen }) => {
                             ? "bg-destructive"
                             : ollamaModelsLoading || ollamaStatusLoading
                               ? "animate-pulse bg-muted-foreground"
-                              : "bg-emerald-500",
+                              : "bg-success",
                         )}
                         title={
                           ollamaModelsError || ollamaStatusError
@@ -2587,7 +2587,7 @@ export const ChatComposer: FC<{ isOpen?: boolean }> = ({ isOpen }) => {
                             </button>
                           ))}
                           {providerModelError && (
-                            <div className="px-3 py-1 text-amber-600 text-xs">
+                            <div className="px-3 py-1 text-warning text-xs">
                               {providerModelError}
                             </div>
                           )}
@@ -2810,7 +2810,7 @@ export const ChatComposer: FC<{ isOpen?: boolean }> = ({ isOpen }) => {
 
       <div
         className={cn(
-          "flex w-full flex-col overflow-hidden rounded-(--composer-radius) border bg-(--composer-bg) p-(--composer-padding) shadow-[0_4px_20px_-10px_rgba(0,0,0,0.12),0_1px_3px_rgba(0,0,0,0.05)] transition-[border-color,box-shadow,ring-color] focus-within:border-border focus-within:shadow-[0_8px_28px_-10px_rgba(0,0,0,0.16),0_1px_3px_rgba(0,0,0,0.06)] focus-within:ring-1 focus-within:ring-border/40 dark:border-muted-foreground/15 dark:shadow-none dark:focus-within:border-muted-foreground/30 dark:focus-within:ring-muted-foreground/20",
+          "flex w-full flex-col overflow-hidden rounded-(--composer-radius) border bg-(--composer-bg) p-(--composer-padding) shadow-[var(--composer-shadow)] transition-[border-color,box-shadow,ring-color] focus-within:border-border focus-within:shadow-[var(--composer-shadow-focus)] focus-within:ring-1 focus-within:ring-border/40 dark:border-muted-foreground/15 dark:shadow-none dark:focus-within:border-muted-foreground/30 dark:focus-within:ring-muted-foreground/20",
           isDragOver
             ? "border-primary/50 border-dashed bg-[color-mix(in_oklab,var(--color-primary)_8%,var(--color-background))] ring-1 ring-primary/20"
             : "border-border/60",
@@ -2985,12 +2985,12 @@ export const ChatComposer: FC<{ isOpen?: boolean }> = ({ isOpen }) => {
             className={cn(
               "mx-1 mb-1 rounded-lg border px-2.5 py-1.5 text-xs leading-relaxed",
               chatOnlyMode
-                ? "border-sky-500/30 bg-sky-500/8 text-sky-900 dark:text-sky-100"
-                : "border-amber-500/30 bg-amber-500/8 text-amber-800 dark:text-amber-200",
+                ? "border-info/30 bg-info/8 text-info"
+                : "border-warning/30 bg-warning/8 text-warning",
             )}
           >
             {chatOnlyMode && (
-              <span className="mr-1.5 rounded bg-sky-500/15 px-1.5 py-px font-medium text-[10px] uppercase tracking-wide">
+              <span className="mr-1.5 rounded bg-info/15 px-1.5 py-px font-medium text-[10px] uppercase tracking-wide">
                 Chat-only
               </span>
             )}
@@ -3239,7 +3239,7 @@ export const ChatComposer: FC<{ isOpen?: boolean }> = ({ isOpen }) => {
                     </span>
                   )}
                   {chatOnlyMode && (
-                    <span className="rounded bg-sky-500/15 px-1 py-px font-medium text-[10px] text-sky-800 uppercase tracking-wide dark:text-sky-200">
+                    <span className="rounded bg-info/15 px-1 py-px font-medium text-[10px] text-info uppercase tracking-wide">
                       Chat-only
                     </span>
                   )}

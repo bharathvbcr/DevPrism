@@ -563,7 +563,7 @@ export function RichLatexEditor() {
 
   const toolbarMask =
     toolbarOverflow.left || toolbarOverflow.right
-      ? `linear-gradient(to right, ${toolbarOverflow.left ? "transparent" : "#000"}, #000 1.5rem, #000 calc(100% - 1.5rem), ${toolbarOverflow.right ? "transparent" : "#000"})`
+      ? `linear-gradient(to right, ${toolbarOverflow.left ? "transparent" : "var(--foreground)"}, var(--foreground) 1.5rem, var(--foreground) calc(100% - 1.5rem), ${toolbarOverflow.right ? "transparent" : "var(--foreground)"})`
       : undefined;
 
   return (
@@ -586,7 +586,7 @@ export function RichLatexEditor() {
             <Loader2Icon className="size-3 animate-spin text-muted-foreground" />
           ) : isDirty ? (
             <span
-              className="size-1.5 shrink-0 rounded-full bg-amber-500"
+              className="size-1.5 shrink-0 rounded-full bg-warning"
               title="Unsaved changes"
             />
           ) : null}

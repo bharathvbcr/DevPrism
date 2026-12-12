@@ -233,7 +233,7 @@ const BashWidget: FC<{
     typeof result?.content === "string" ? result.content : "";
 
   return (
-    <div className="my-1.5 rounded-lg border border-border bg-muted/70 text-sm dark:bg-neutral-900">
+    <div className="my-1.5 rounded-lg border border-border bg-muted/70 text-sm">
       <ToolRowButton
         rounded={expanded && resultContent ? "rounded-t-lg" : "rounded-lg"}
         aria-expanded={expanded}
@@ -494,30 +494,28 @@ const AskUserQuestionWidget: FC<{ input: any; result?: ContentBlock }> = ({
     <div
       className={`my-1.5 rounded-lg border text-sm ${
         needsUserAnswer
-          ? "border-blue-500/40 bg-blue-500/10"
-          : "border-blue-500/20 bg-blue-500/5"
+          ? "border-info/40 bg-info/10"
+          : "border-info/20 bg-info/5"
       }`}
     >
       <div className="flex items-center gap-2 px-3 py-2">
         {needsUserAnswer ? (
-          <MessageCircleQuestionIcon className="size-3.5 text-blue-500" />
+          <MessageCircleQuestionIcon className="size-3.5 text-info" />
         ) : (
           <>
             <StatusIcon result={result} />
-            <MessageCircleQuestionIcon className="size-3.5 text-blue-500" />
+            <MessageCircleQuestionIcon className="size-3.5 text-info" />
           </>
         )}
-        <span className="font-medium text-blue-600 dark:text-blue-400">
-          {headerLabel}
-        </span>
+        <span className="font-medium text-info">{headerLabel}</span>
       </div>
-      <div className="space-y-3 border-blue-500/20 border-t px-3 py-2.5">
+      <div className="space-y-3 border-info/20 border-t px-3 py-2.5">
         {questions.map((q: any, qIdx: number) => {
           const questionId = `askuser-q-${qIdx}`;
           return (
             <div key={qIdx} className="space-y-1.5">
               {q.header && (
-                <span className="inline-block rounded-full bg-blue-500/15 px-2 py-0.5 font-medium text-blue-600 text-xs dark:text-blue-400">
+                <span className="inline-block rounded-full bg-info/15 px-2 py-0.5 font-medium text-info text-xs">
                   {q.header}
                 </span>
               )}
@@ -546,18 +544,18 @@ const AskUserQuestionWidget: FC<{ input: any; result?: ContentBlock }> = ({
                       }
                       className={`flex w-full items-start gap-2 rounded-md px-2 py-1.5 text-left transition-colors ${
                         needsUserAnswer
-                          ? "cursor-pointer hover:bg-blue-500/15"
+                          ? "cursor-pointer hover:bg-info/15"
                           : "cursor-default"
                       }`}
                     >
                       <div className="mt-0.5">
                         {selected ? (
-                          <CheckIcon className="size-3.5 text-blue-500" />
+                          <CheckIcon className="size-3.5 text-info" />
                         ) : (
                           <CircleIcon
                             className={`size-3.5 ${
                               needsUserAnswer
-                                ? "text-blue-500/50"
+                                ? "text-info/50"
                                 : "text-muted-foreground/40"
                             }`}
                           />
@@ -659,19 +657,15 @@ const NativeAskUserWidget: FC<{
   return (
     <div
       className={`my-1.5 rounded-lg border text-sm ${
-        canAnswer
-          ? "border-blue-500/40 bg-blue-500/10"
-          : "border-blue-500/20 bg-blue-500/5"
+        canAnswer ? "border-info/40 bg-info/10" : "border-info/20 bg-info/5"
       }`}
     >
       <div className="flex items-center gap-2 px-3 py-2">
         {!canAnswer && <StatusIcon result={result} />}
-        <MessageCircleQuestionIcon className="size-3.5 text-blue-500" />
-        <span className="font-medium text-blue-600 dark:text-blue-400">
-          {headerLabel}
-        </span>
+        <MessageCircleQuestionIcon className="size-3.5 text-info" />
+        <span className="font-medium text-info">{headerLabel}</span>
       </div>
-      <div className="space-y-2 border-blue-500/20 border-t px-3 py-2.5">
+      <div className="space-y-2 border-info/20 border-t px-3 py-2.5">
         <p
           id={`native-askuser-q-${requestId ?? "x"}`}
           className="font-medium text-foreground text-sm"
@@ -710,18 +704,16 @@ const NativeAskUserWidget: FC<{
                   }}
                   className={`flex w-full items-start gap-2 rounded-md px-2 py-1.5 text-left transition-colors ${
                     canAnswer
-                      ? "cursor-pointer hover:bg-blue-500/15"
+                      ? "cursor-pointer hover:bg-info/15"
                       : "cursor-default"
                   }`}
                 >
                   {selected ? (
-                    <CheckIcon className="mt-0.5 size-3.5 shrink-0 text-blue-500" />
+                    <CheckIcon className="mt-0.5 size-3.5 shrink-0 text-info" />
                   ) : (
                     <CircleIcon
                       className={`mt-0.5 size-3.5 shrink-0 ${
-                        canAnswer
-                          ? "text-blue-500/50"
-                          : "text-muted-foreground/40"
+                        canAnswer ? "text-info/50" : "text-muted-foreground/40"
                       }`}
                     />
                   )}
@@ -762,14 +754,14 @@ const NativeAskUserWidget: FC<{
               value={text}
               onChange={(e) => setText(e.target.value)}
               placeholder="Type your answer…"
-              className="h-8 min-w-0 flex-1 rounded-md border border-blue-500/30 bg-background px-2 text-sm outline-none placeholder:text-muted-foreground/60 focus:border-blue-500/60"
+              className="h-8 min-w-0 flex-1 rounded-md border border-info/30 bg-background px-2 text-sm outline-none placeholder:text-muted-foreground/60 focus:border-info/60"
             />
             <Button
               type="submit"
               size="icon-sm"
               disabled={!text.trim()}
               aria-label="Send answer"
-              className="bg-blue-500 text-white hover:bg-blue-500/90"
+              className="bg-info text-info-foreground hover:bg-info/90"
             >
               <SendIcon className="size-3.5" />
             </Button>
@@ -870,7 +862,7 @@ const TodoWriteWidget: FC<{ input: any; result?: ContentBlock }> = ({
       case "completed":
         return <CheckIcon className="size-3.5 text-success" />;
       case "in_progress":
-        return <ClockIcon className="size-3.5 animate-pulse text-blue-500" />;
+        return <ClockIcon className="size-3.5 animate-pulse text-info" />;
       default:
         return <CircleIcon className="size-3.5 text-muted-foreground/40" />;
     }

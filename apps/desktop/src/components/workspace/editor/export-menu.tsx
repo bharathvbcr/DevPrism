@@ -19,6 +19,7 @@ import {
   TooltipTrigger,
 } from "@/components/ui/tooltip";
 import { useDocumentStore } from "@/stores/document-store";
+import { documentBufferRegistry } from "@/stores/document-buffer-registry";
 import { useSettingsStore } from "@/stores/settings-store";
 import { resolveActiveCompileTarget } from "@/lib/compile-root-preference";
 import { generateAbstract } from "@/lib/ai-extras";
@@ -111,10 +112,7 @@ export function ExportMenu() {
       // Optionally prepend an AI-generated abstract by exporting a temporary
       // copy of the root .tex — the user's source file is never modified.
       if (withAbstract && canAbstract) {
-        const rootEntry = useDocumentStore
-          .getState()
-          .files.find((f) => f.id === target.rootId);
-        const source = rootEntry?.content ?? "";
+        const source = documentBufferRegistry.getContent(target.rootId) ?? "";
         if (source) {
           toast.loading("Generating AI abstract…", { id: toastId });
           let abstract = "";

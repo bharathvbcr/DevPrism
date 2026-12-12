@@ -10,6 +10,7 @@
 
 import { engineForFileType } from "@/lib/tauri/fs-shared";
 import { listTypstRoots, resolveTypstRoot } from "@/lib/typst-project";
+import { getFileContent } from "@/stores/document-buffer-registry";
 import { resolveTexRoot, type ProjectFile } from "@/stores/document-store";
 
 export type CompileEngineKind = "latex" | "typst";
@@ -34,14 +35,15 @@ const COVER_LETTER_NAMES = new Set([
 ]);
 
 /** LaTeX roots: `.tex` files containing `\documentclass`. */
-function listLatexRoots(files: ProjectFile[]): CompileRootOption[] {
+function listLatexRoots(
+  files: readonly (ProjectFile & { content?: string })[],
+): CompileRootOption[] {
   return files
-    .filter(
-      (f) =>
-        f.type === "tex" &&
-        f.content &&
-        /\\documentclass[\s{[]/.test(f.content),
-    )
+    .filter((f) => {
+      if (f.type !== "tex") return false;
+      const content = getFileContent(f);
+      return Boolean(content && /\\documentclass[\s{[]/.test(content));
+    })
     .map((f) => {
       const lower = f.name.toLowerCase();
       let label = f.name;
@@ -60,7 +62,9 @@ function listLatexRoots(files: ProjectFile[]): CompileRootOption[] {
 }
 
 /** All compile roots across both engines, cover letters last. */
-export function listCompileRoots(files: ProjectFile[]): CompileRootOption[] {
+export function listCompileRoots(
+  files: readonly (ProjectFile & { content?: string })[],
+): CompileRootOption[] {
   const roots: CompileRootOption[] = [
     ...listLatexRoots(files),
     ...listTypstRoots(files).map((r) => ({ ...r, engine: "typst" as const })),
@@ -83,7 +87,7 @@ export function listCompileRoots(files: ProjectFile[]): CompileRootOption[] {
  */
 export function resolveCompileTarget(
   activeFileId: string,
-  files: ProjectFile[],
+  files: readonly (ProjectFile & { content?: string })[],
   preferredRootId?: string | null,
 ): CompileTarget | null {
   if (preferredRootId) {

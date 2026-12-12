@@ -7,6 +7,7 @@ import {
 import { latexCompletionSource as packageCompletionSource } from "codemirror-lang-latex";
 import { parseBibFile } from "@/lib/bibtex";
 import { useDocumentStore, type ProjectFile } from "@/stores/document-store";
+import { getFileContent } from "@/stores/document-buffer-registry";
 import { suggestCitations, canUseAiAssist } from "@/lib/ai-assist";
 import { useSettingsStore } from "@/stores/settings-store";
 
@@ -39,11 +40,12 @@ function parseSignature(files: ProjectFile[]): string {
   let h = 0x811c9dc5;
   for (const f of files) {
     if (f.type !== "bib" && f.type !== "tex") continue;
-    if (!f.content) continue;
+    const content = getFileContent(f);
+    if (!content) continue;
     // Fold id+type+content into a single rolling hash; length guards against
     // hash collisions between same-length-but-different edits being missed.
-    h = fnv1a(`${f.id} ${f.type} ${f.content.length}`, h);
-    h = fnv1a(f.content, h);
+    h = fnv1a(`${f.id} ${f.type} ${content.length}`, h);
+    h = fnv1a(content, h);
   }
   return h.toString(36);
 }
@@ -70,8 +72,9 @@ function collectBibEntries(files: ProjectFile[]) {
   const entries: ReturnType<typeof parseBibFile> = [];
   const seen = new Set<string>();
   for (const f of files) {
-    if (f.type === "bib" && f.content) {
-      for (const e of parseBibFile(f.content)) {
+    const content = f.type === "bib" ? getFileContent(f) : undefined;
+    if (content) {
+      for (const e of parseBibFile(content)) {
         if (!seen.has(e.key)) {
           seen.add(e.key);
           entries.push(e);
@@ -82,9 +85,10 @@ function collectBibEntries(files: ProjectFile[]) {
   // Inline \bibitem{key} entries inside .tex files (thebibliography environment).
   const bibitemRe = /\\bibitem(?:\[[^\]]*\])?\s*\{([^}]+)\}/g;
   for (const f of files) {
-    if (f.type !== "tex" || !f.content) continue;
+    const content = f.type === "tex" ? getFileContent(f) : undefined;
+    if (!content) continue;
     let m: RegExpExecArray | null;
-    while ((m = bibitemRe.exec(f.content)) !== null) {
+    while ((m = bibitemRe.exec(content)) !== null) {
       const key = m[1].trim();
       if (key && !seen.has(key)) {
         seen.add(key);
@@ -112,9 +116,10 @@ function collectLabels(files: ProjectFile[]): LabelEntry[] {
   const seen = new Set<string>();
   const labelRe = /\\label\s*\{([^}]+)\}/g;
   for (const f of files) {
-    if (f.type !== "tex" || !f.content) continue;
+    const content = f.type === "tex" ? getFileContent(f) : undefined;
+    if (!content) continue;
     let m: RegExpExecArray | null;
-    while ((m = labelRe.exec(f.content)) !== null) {
+    while ((m = labelRe.exec(content)) !== null) {
       const label = m[1].trim();
       if (label && !seen.has(label)) {
         seen.add(label);

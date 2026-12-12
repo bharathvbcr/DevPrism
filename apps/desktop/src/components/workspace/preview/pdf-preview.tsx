@@ -37,6 +37,7 @@ import {
   getCurrentPdfRootId,
   resolveTexRoot,
 } from "@/stores/document-store";
+import { documentBufferRegistry } from "@/stores/document-buffer-registry";
 import { useClaudeChatStore } from "@/stores/claude-chat-store";
 import {
   inlineEditChatPrompt,
@@ -384,7 +385,6 @@ export function PdfPreview() {
   const setAutoCompile = useSettingsStore((s) => s.setAutoCompile);
   const pdfDarkMode = useSettingsStore((s) => s.pdfDarkMode);
   const setPdfDarkMode = useSettingsStore((s) => s.setPdfDarkMode);
-  const contentGeneration = useDocumentStore((s) => s.contentGeneration);
   const pdfRevision = useDocumentStore((s) => s.pdfRevision);
   const compileError = useDocumentStore((s) => s.compileError);
   const isCompiling = useDocumentStore((s) => s.isCompiling);
@@ -395,7 +395,6 @@ export function PdfPreview() {
   const setCompiledPageCount = useDocumentStore((s) => s.setCompiledPageCount);
   const forwardSyncPulse = useDocumentStore((s) => s.forwardSyncPulse);
   const setForwardSyncPulse = useDocumentStore((s) => s.setForwardSyncPulse);
-  const content = useDocumentStore((s) => s.content);
   const projectRoot = useDocumentStore((s) => s.projectRoot);
   const files = useDocumentStore((s) => s.files);
   const saveAllFiles = useDocumentStore((s) => s.saveAllFiles);
@@ -724,21 +723,25 @@ export function PdfPreview() {
 
   const handleTextClick = useCallback(
     (text: string) => {
-      let index = content.indexOf(text);
+      const activeContent =
+        documentBufferRegistry.getContent(
+          useDocumentStore.getState().activeFileId,
+        ) ?? "";
+      let index = activeContent.indexOf(text);
       if (index === -1) {
         const cleanText = text.replace(/[{}\\$]/g, "");
-        if (cleanText.length > 2) index = content.indexOf(cleanText);
+        if (cleanText.length > 2) index = activeContent.indexOf(cleanText);
       }
       if (index === -1 && text.length > 5) {
         const words = text.split(/\s+/).filter((w) => w.length > 3);
         for (const word of words) {
-          index = content.indexOf(word);
+          index = activeContent.indexOf(word);
           if (index !== -1) break;
         }
       }
       if (index !== -1) requestJumpToPosition(index);
     },
-    [content, requestJumpToPosition],
+    [requestJumpToPosition],
   );
 
   const handleSynctexClick = useCallback(
@@ -761,7 +764,8 @@ export function PdfPreview() {
         setActiveFile(targetFile.id);
       }
 
-      const fileContent = targetFile.content ?? "";
+      const fileContent =
+        documentBufferRegistry.getContent(targetFile.id) ?? "";
       const fileLines = fileContent.split("\n");
       const targetLine = Math.max(1, Math.min(result.line, fileLines.length));
       let offset = 0;
@@ -835,7 +839,7 @@ export function PdfPreview() {
     const needsSwitch = state.activeFileId !== targetFile.id;
     if (needsSwitch) setActiveFile(targetFile.id);
 
-    const fileContent = targetFile.content ?? "";
+    const fileContent = documentBufferRegistry.getContent(targetFile.id) ?? "";
     const fileLines = fileContent.split("\n");
     const targetLine = Math.max(
       1,
@@ -966,7 +970,7 @@ export function PdfPreview() {
           );
           return;
         }
-        const fileContent = target.content ?? "";
+        const fileContent = documentBufferRegistry.getContent(target.id) ?? "";
         const lines = fileContent.split("\n");
         const lineIdx = Math.max(
           0,
@@ -1049,7 +1053,9 @@ export function PdfPreview() {
           const targetFile = files.find(
             (f) => normalize(f.relativePath) === normalizedTarget,
           );
-          const fileContent = targetFile?.content;
+          const fileContent = targetFile
+            ? documentBufferRegistry.getContent(targetFile.id)
+            : undefined;
           if (targetFile && fileContent) {
             const span = findSourceSpan(
               fileContent,
@@ -1410,12 +1416,16 @@ export function PdfPreview() {
     );
   }
   useEffect(() => {
-    autoCompileScheduler.current?.sync({
-      enabled: autoCompile,
-      ready: initialized && !!projectRoot,
-      generation: contentGeneration,
-    });
-  }, [autoCompile, initialized, projectRoot, contentGeneration]);
+    const syncScheduler = () => {
+      autoCompileScheduler.current?.sync({
+        enabled: autoCompile,
+        ready: initialized && !!projectRoot,
+        generation: documentBufferRegistry.getContentGeneration(),
+      });
+    };
+    syncScheduler();
+    return documentBufferRegistry.subscribeAnyContentChange(syncScheduler);
+  }, [autoCompile, initialized, projectRoot]);
   useEffect(() => () => autoCompileScheduler.current?.dispose(), []);
 
   /** Caption the most recently captured region via a local vision model.

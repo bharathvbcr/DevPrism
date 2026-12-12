@@ -1,3 +1,4 @@
+import { getFileContent } from "@/stores/document-buffer-registry";
 import { resolveTexRoot, type ProjectFile } from "@/stores/document-store";
 import {
   parseTypstImports,
@@ -31,7 +32,7 @@ export function clearCompileRootPreference(projectRoot: string): void {
 /** True when the user has explicitly chosen a compile/preview target for this project. */
 export function hasPinnedCompileRoot(
   projectRoot: string | null,
-  files: ProjectFile[],
+  files: readonly (ProjectFile & { content?: string })[],
 ): boolean {
   if (!projectRoot) return false;
   const preferred = getCompileRootPreference(projectRoot);
@@ -46,7 +47,7 @@ export function hasPinnedCompileRoot(
 export function resolvePreviewCompileRoot(
   projectRoot: string | null,
   activeFileId: string,
-  files: ProjectFile[],
+  files: readonly (ProjectFile & { content?: string })[],
 ): string {
   if (hasPinnedCompileRoot(projectRoot, files)) {
     return getCompileRootPreference(projectRoot!)!;
@@ -62,7 +63,7 @@ export function resolvePreviewCompileRoot(
 export function resolveActiveCompileTarget(
   projectRoot: string | null,
   activeFileId: string,
-  files: ProjectFile[],
+  files: readonly (ProjectFile & { content?: string })[],
 ): CompileTarget | null {
   const preferred = projectRoot ? getCompileRootPreference(projectRoot) : null;
   return resolveCompileTarget(activeFileId, files, preferred);
@@ -71,7 +72,10 @@ export function resolveActiveCompileTarget(
 const INPUT_RE =
   /\\(?:input|include|subfile|includeonly|InputIfFileExists|subfileinclude)\*?(?:\[[^\]]*\])?\{([^}]+)\}/g;
 
-function resolveTexInputRef(ref: string, files: ProjectFile[]): string | null {
+function resolveTexInputRef(
+  ref: string,
+  files: readonly (ProjectFile & { content?: string })[],
+): string | null {
   const trimmed = ref.trim();
   const candidates = [
     trimmed,
@@ -91,7 +95,7 @@ function resolveTexInputRef(ref: string, files: ProjectFile[]): string | null {
 /** All .tex files transitively \\input/\\include'd from a compile root. */
 export function collectTransitiveTexInputs(
   rootId: string,
-  files: ProjectFile[],
+  files: readonly (ProjectFile & { content?: string })[],
 ): Set<string> {
   const visited = new Set<string>();
   const queue = [rootId];
@@ -100,8 +104,10 @@ export function collectTransitiveTexInputs(
     if (visited.has(id)) continue;
     visited.add(id);
     const file = files.find((f) => f.id === id);
-    if (!file?.content || file.type !== "tex") continue;
-    for (const match of file.content.matchAll(INPUT_RE)) {
+    if (!file || file.type !== "tex") continue;
+    const content = getFileContent(file);
+    if (!content) continue;
+    for (const match of content.matchAll(INPUT_RE)) {
       const childId = resolveTexInputRef(match[1], files);
       if (childId && !visited.has(childId)) queue.push(childId);
     }
@@ -112,7 +118,7 @@ export function collectTransitiveTexInputs(
 /** All .typ files transitively #import'ed / #include'd from a compile root. */
 export function collectTransitiveTypstImports(
   rootId: string,
-  files: ProjectFile[],
+  files: readonly (ProjectFile & { content?: string })[],
 ): Set<string> {
   const byPath = new Map(
     files.filter((f) => f.type === "typst").map((f) => [f.relativePath, f]),
@@ -124,8 +130,10 @@ export function collectTransitiveTypstImports(
     if (visited.has(id)) continue;
     visited.add(id);
     const file = files.find((f) => f.id === id);
-    if (!file?.content || file.type !== "typst") continue;
-    for (const raw of parseTypstImports(file.content)) {
+    if (!file || file.type !== "typst") continue;
+    const content = getFileContent(file);
+    if (!content) continue;
+    for (const raw of parseTypstImports(content)) {
       const resolved = resolveTypstImport(file.relativePath, raw);
       if (!resolved) continue;
       const child = byPath.get(resolved) ?? byPath.get(`${resolved}.typ`);
@@ -142,7 +150,7 @@ export function collectTransitiveTypstImports(
 export function fileAffectsCompileRoot(
   editedFileId: string,
   targetRootId: string,
-  files: ProjectFile[],
+  files: readonly (ProjectFile & { content?: string })[],
 ): boolean {
   if (!editedFileId) return true;
   if (editedFileId === targetRootId) return true;
@@ -165,8 +173,8 @@ export function fileAffectsCompileRoot(
   }
 
   const root = files.find((f) => f.id === targetRootId);
-  if (!root?.content) return false;
-  const haystack = root.content;
+  const haystack = root ? getFileContent(root) : undefined;
+  if (!haystack) return false;
   const bibStem =
     edited.type === "bib" ? edited.name.replace(/\.bib$/i, "") : null;
   const names = [
@@ -179,8 +187,9 @@ export function fileAffectsCompileRoot(
 
   for (const texId of collectTransitiveTexInputs(targetRootId, files)) {
     const tex = files.find((f) => f.id === texId);
-    if (!tex?.content) continue;
-    if (names.some((name) => tex.content!.includes(name))) return true;
+    const texContent = tex ? getFileContent(tex) : undefined;
+    if (!texContent) continue;
+    if (names.some((name) => texContent.includes(name))) return true;
   }
   return false;
 }

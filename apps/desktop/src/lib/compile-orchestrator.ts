@@ -7,6 +7,7 @@ import type { CompileEngineKind } from "@/lib/compile-targets";
 import { createLogger } from "@/lib/debug/logger";
 import { formatCompileError, isSupersededCompile } from "@/lib/latex-compiler";
 import { compileTargetToPdf } from "@/lib/project-compile";
+import { documentBufferRegistry } from "@/stores/document-buffer-registry";
 import {
   type DocumentState,
   flushPendingEditorEdits,
@@ -63,7 +64,7 @@ function isUpToDate(state: DocumentState, rootId: string): boolean {
   return (
     Boolean(getPdfBytes(rootId)) &&
     lastGeneration !== undefined &&
-    state.contentGeneration === lastGeneration
+    documentBufferRegistry.getContentGeneration() === lastGeneration
   );
 }
 
@@ -72,14 +73,11 @@ function isUpToDate(state: DocumentState, rootId: string): boolean {
  * reach it, so rebuilding that root would not show the edit anyway.
  */
 function editCannotReachRoot(state: DocumentState, rootId: string): boolean {
+  const lastEditedFileId = documentBufferRegistry.getLastEditedFileId();
   return (
     hasPinnedCompileRoot(state.projectRoot ?? "", state.files) &&
-    Boolean(state.lastEditedFileId) &&
-    !fileAffectsCompileRoot(
-      state.lastEditedFileId as string,
-      rootId,
-      state.files,
-    )
+    Boolean(lastEditedFileId) &&
+    !fileAffectsCompileRoot(lastEditedFileId as string, rootId, state.files)
   );
 }
 
@@ -154,7 +152,7 @@ export async function runCompile(
   state.setPendingRecompile(false);
 
   // The generation the bytes we are about to build correspond to.
-  const startGeneration = state.contentGeneration;
+  const startGeneration = documentBufferRegistry.getContentGeneration();
   const startedAt = Date.now();
   let compiledGeneration: number | null = null;
 
@@ -165,10 +163,9 @@ export async function runCompile(
     // dirty. If anything is still dirty, or the document moved while we were
     // writing, the build reads a mix of disk states and cannot be attributed
     // to any one generation — record nothing rather than record it wrongly.
-    const afterSave = useDocumentStore.getState();
     const attributable =
-      !afterSave.files.some((f) => f.isDirty) &&
-      afterSave.contentGeneration === startGeneration;
+      !documentBufferRegistry.hasAnyDirty() &&
+      documentBufferRegistry.getContentGeneration() === startGeneration;
 
     if (!attributable) {
       log.warn("compile cannot be attributed to a generation", {
@@ -241,7 +238,7 @@ export async function runCompile(
     const after = useDocumentStore.getState();
     const movedOn =
       compiledGeneration !== null &&
-      after.contentGeneration !== compiledGeneration;
+      documentBufferRegistry.getContentGeneration() !== compiledGeneration;
     if (after.pendingRecompile || movedOn) {
       setTimeout(() => {
         void runCompile({ reason, banner, afterSuccess });

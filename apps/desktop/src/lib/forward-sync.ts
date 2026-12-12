@@ -1,3 +1,4 @@
+import { documentBufferRegistry } from "@/stores/document-buffer-registry";
 import {
   useDocumentStore,
   resolveTexRoot,
@@ -50,8 +51,11 @@ export async function triggerForwardSync(options?: {
   const line =
     options?.line ??
     (() => {
-      const content = activeFile.content ?? "";
-      const pos = Math.min(state.cursorPosition, content.length);
+      const content = documentBufferRegistry.getContent(activeFile.id) ?? "";
+      const pos = Math.min(
+        documentBufferRegistry.getCursorPosition(),
+        content.length,
+      );
       const upto = content.slice(0, pos);
       return (upto.match(/\n/g) || []).length + 1;
     })();

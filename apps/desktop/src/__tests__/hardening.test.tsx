@@ -4,6 +4,7 @@ import { DocumentOutline } from "@/components/workspace/editor/document-outline"
 import { ExportMenu } from "@/components/workspace/editor/export-menu";
 import { SettingsDialog } from "@/components/settings-dialog";
 import { usePersonalizationStore } from "@/stores/personalization-store";
+import { documentBufferRegistry } from "@/stores/document-buffer-registry";
 import { useDocumentStore } from "@/stores/document-store";
 import { useSettingsStore } from "@/stores/settings-store";
 import { TooltipProvider } from "@/components/ui/tooltip";
@@ -24,6 +25,11 @@ vi.mock("@tauri-apps/plugin-dialog", () => ({
 
 describe("Hardening & Ref Composition Suite", () => {
   beforeEach(() => {
+    documentBufferRegistry.clear();
+    documentBufferRegistry.loadBuffer(
+      "file1",
+      "\\section{Introduction}\nSome intro text\n\\section{Methods}\nSome methods",
+    );
     useDocumentStore.setState({
       projectRoot: "/test/project",
       initialized: true,
@@ -35,9 +41,6 @@ describe("Hardening & Ref Composition Suite", () => {
           relativePath: "main.tex",
           absolutePath: "/test/project/main.tex",
           type: "tex",
-          isDirty: false,
-          content:
-            "\\section{Introduction}\nSome intro text\n\\section{Methods}\nSome methods",
         },
       ],
     });

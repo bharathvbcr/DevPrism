@@ -2,6 +2,7 @@ import { describe, it, expect, vi, beforeEach } from "vitest";
 import { invoke } from "@tauri-apps/api/core";
 import { deriveOwner, useVariantsStore } from "@/stores/variants-store";
 import { useResumeVariantsStore } from "@/stores/resume-variants-store";
+import { documentBufferRegistry } from "@/stores/document-buffer-registry";
 import { useDocumentStore } from "@/stores/document-store";
 import { useEditorTabsStore } from "@/stores/editor-tabs-store";
 import { useSpacesStore } from "@/stores/spaces-store";
@@ -128,6 +129,7 @@ describe("useVariantsStore.switchTo", () => {
     useDocumentStore.setState({
       saveAllFiles: vi.fn(async () => {}),
       openProject: vi.fn(async (target: string) => {
+        documentBufferRegistry.loadBuffer(`${target}/main.typ`, "= Main");
         useDocumentStore.setState({
           projectRoot: target,
           files: [
@@ -136,9 +138,7 @@ describe("useVariantsStore.switchTo", () => {
               name: "main.typ",
               relativePath: "main.typ",
               absolutePath: `${target}/main.typ`,
-              content: "= Main",
               type: "typst",
-              isDirty: false,
             },
           ],
           activeFileId: `${target}/main.typ`,

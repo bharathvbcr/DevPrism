@@ -35,6 +35,7 @@ import {
   STREAM_STALLED_ERROR,
   useClaudeChatStore,
 } from "@/stores/claude-chat-store";
+import { documentBufferRegistry } from "@/stores/document-buffer-registry";
 import { useSettingsStore } from "@/stores/settings-store";
 
 function resetClaudeChatStore() {
@@ -114,6 +115,20 @@ function setMockDocumentState(overrides: Partial<any> = {}) {
     reloadFile: vi.fn(() => Promise.resolve()),
     ...overrides,
   };
+
+  documentBufferRegistry.clear();
+  if (Array.isArray(state.files)) {
+    for (const file of state.files) {
+      if (file?.id && typeof file.content === "string") {
+        documentBufferRegistry.loadBuffer(file.id, file.content, {
+          isDirty: Boolean(file.isDirty),
+          bumpGeneration: false,
+        });
+      } else if (file?.id && file.isDirty) {
+        documentBufferRegistry.markDirty(file.id, true);
+      }
+    }
+  }
 
   Object.keys(mockDocumentState).forEach(
     (key) => delete mockDocumentState[key],

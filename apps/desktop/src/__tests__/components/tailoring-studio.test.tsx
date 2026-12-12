@@ -11,6 +11,7 @@ import { PhaseProgressRail } from "@/components/workspace/tailoring-studio/phase
 import { ApprovalModal } from "@/components/workspace/tailoring-studio/approval-modal";
 import { TailoringDiffReview } from "@/components/workspace/tailoring-studio/tailoring-diff-review";
 import { TailoringStudioModal } from "@/components/workspace/tailoring-studio/tailoring-studio-modal";
+import { documentBufferRegistry } from "@/stores/document-buffer-registry";
 import { useDocumentStore } from "@/stores/document-store";
 import { useVariantsStore } from "@/stores/variants-store";
 import type {
@@ -113,6 +114,11 @@ describe("Tailoring Studio Components", () => {
       return null;
     });
 
+    documentBufferRegistry.clear();
+    documentBufferRegistry.loadBuffer(
+      "main.typ",
+      "= Master Resume\n- Built software systems for payments",
+    );
     useDocumentStore.setState({
       projectRoot: "/projects/resume",
       files: [
@@ -121,9 +127,7 @@ describe("Tailoring Studio Components", () => {
           name: "main.typ",
           relativePath: "main.typ",
           absolutePath: "/projects/resume/main.typ",
-          content: "= Master Resume\n- Built software systems for payments",
           type: "typst",
-          isDirty: false,
         },
       ],
       activeFileId: "main.typ",
@@ -455,7 +459,7 @@ describe("Tailoring Studio Components", () => {
           }),
         );
         const docState = useDocumentStore.getState();
-        expect(docState.files[0].content).toBe(
+        expect(documentBufferRegistry.getContent(docState.files[0].id)).toBe(
           "= Tailored Resume\n- Architected distributed payment rails with sub-5ms p99 latency",
         );
       });
@@ -563,6 +567,11 @@ describe("Tailoring Studio Components", () => {
       const tailoredContent =
         "= Tailored Variant Resume\n- Architected high-throughput payment processing engine with sub-5ms p99 latency";
 
+      documentBufferRegistry.clear();
+      documentBufferRegistry.loadBuffer(
+        "main.typ",
+        "= Master Resume Document\n- Standard un-tailored bullet",
+      );
       useDocumentStore.setState({
         projectRoot: "/projects/resume",
         files: [
@@ -571,9 +580,7 @@ describe("Tailoring Studio Components", () => {
             name: "main.typ",
             relativePath: "main.typ",
             absolutePath: "/projects/resume/main.typ",
-            content: "= Master Resume Document\n- Standard un-tailored bullet",
             type: "typst",
-            isDirty: false,
           },
         ],
         activeFileId: "main.typ",
@@ -655,7 +662,9 @@ describe("Tailoring Studio Components", () => {
         docState.files.find((f) => f.id === docState.activeFileId) ||
         docState.files[0];
       expect(activeFile).toBeDefined();
-      expect(activeFile.content).toBe(tailoredContent);
+      expect(documentBufferRegistry.getContent(activeFile.id)).toBe(
+        tailoredContent,
+      );
       expect(writeTextFile).toHaveBeenCalledWith(
         expect.stringContaining("main.typ"),
         tailoredContent,

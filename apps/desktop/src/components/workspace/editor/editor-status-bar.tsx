@@ -3,6 +3,10 @@ import { SparklesIcon, Loader2Icon, AlertTriangleIcon } from "lucide-react";
 import { toast } from "sonner";
 import { showWorkspaceError } from "@/stores/workspace-banner-store";
 import { useDocumentStore } from "@/stores/document-store";
+import {
+  useCursorPosition,
+  useFileContent,
+} from "@/stores/document-buffer-registry";
 import { resolvePreviewCompileRoot } from "@/lib/compile-root-preference";
 import { useSettingsStore } from "@/stores/settings-store";
 import { useSpaceFeatures } from "@/hooks/use-space-features";
@@ -47,26 +51,36 @@ function formatNumber(n: number): string {
   return n.toLocaleString();
 }
 
-export function EditorStatusBar({ content }: { content: string }) {
+export function EditorStatusBar({
+  content: contentProp,
+}: {
+  content?: string;
+}) {
   const [tightening, setTightening] = useState(false);
   const aiAssistEnabled = useSettingsStore((s) => s.aiAssistEnabled);
+  const activeFileId = useDocumentStore((s) => s.activeFileId);
   const activeFile = useDocumentStore((s) =>
     s.files.find((f) => f.id === s.activeFileId),
   );
-  const cursorPosition = useDocumentStore((s) => s.cursorPosition);
+  const registryContent = useFileContent(
+    contentProp === undefined ? activeFileId : null,
+  );
+  const content = contentProp ?? registryContent ?? "";
+  const cursorPosition = useCursorPosition();
   const selectionRange = useDocumentStore((s) => s.selectionRange);
   const activeFileName = useDocumentStore((s) => {
     const f = s.files.find((file) => file.id === s.activeFileId);
     return f?.name;
   });
-  const jobDescription = useDocumentStore((s) => {
+  const jdFileId = useDocumentStore((s) => {
     const f = s.files.find(
       (file) =>
         file.name.toLowerCase() === "job_description.md" ||
         file.relativePath?.toLowerCase().endsWith("/job_description.md"),
     );
-    return f?.content ?? null;
+    return f?.id ?? null;
   });
+  const jobDescription = useFileContent(jdFileId) ?? null;
   const pdfRevision = useDocumentStore((s) => s.pdfRevision);
   const compiledPageCount = useDocumentStore((s) => {
     const rootId = resolvePreviewCompileRoot(

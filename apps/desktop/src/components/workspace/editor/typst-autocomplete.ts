@@ -5,6 +5,7 @@ import {
   type CompletionContext,
   type CompletionResult,
 } from "@codemirror/autocomplete";
+import { getFileContent } from "@/stores/document-buffer-registry";
 import { useDocumentStore, type ProjectFile } from "@/stores/document-store";
 import { parseBibFile } from "@/lib/bibtex";
 
@@ -479,18 +480,21 @@ export const TYPST_SYMBOLS: Completion[] = [
  * - `<label>` from all project .typ files
  * - BibTeX citation keys from all project .bib files
  */
-function collectDynamicLabels(files: ProjectFile[]): Completion[] {
+function collectDynamicLabels(
+  files: readonly (ProjectFile & { content?: string })[],
+): Completion[] {
   const completions: Completion[] = [];
   const seenLabels = new Set<string>();
 
   for (const f of files) {
-    if (!f.content) continue;
+    const content = getFileContent(f);
+    if (!content) continue;
 
     // 1. Typst labels: <my-label>
     if (f.type === "typst" || f.name.endsWith(".typ")) {
       const labelRegex = /<([a-zA-Z0-9_\-:]+)>/g;
       let m: RegExpExecArray | null;
-      while ((m = labelRegex.exec(f.content)) !== null) {
+      while ((m = labelRegex.exec(content)) !== null) {
         const lbl = m[1];
         if (!seenLabels.has(lbl)) {
           seenLabels.add(lbl);
@@ -508,7 +512,7 @@ function collectDynamicLabels(files: ProjectFile[]): Completion[] {
     // 2. BibTeX citations from .bib files
     if (f.type === "bib" || f.name.endsWith(".bib")) {
       try {
-        const entries = parseBibFile(f.content);
+        const entries = parseBibFile(content);
         for (const entry of entries) {
           if (!seenLabels.has(entry.key)) {
             seenLabels.add(entry.key);

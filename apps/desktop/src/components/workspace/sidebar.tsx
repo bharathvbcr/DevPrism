@@ -62,6 +62,10 @@ import {
   type DragEndEvent,
 } from "@dnd-kit/core";
 import { useDocumentStore, type ProjectFile } from "@/stores/document-store";
+import {
+  documentBufferRegistry,
+  useFileDirty,
+} from "@/stores/document-buffer-registry";
 import { useCareerStore } from "@/stores/career-store";
 import { useVariantsStore } from "@/stores/variants-store";
 import { useHistoryStore } from "@/stores/history-store";
@@ -219,6 +223,20 @@ function parseTableOfContents(content: string): TocItem[] {
     }
   });
   return toc;
+}
+
+function FileDirtyIndicator({ fileId }: { fileId: string }) {
+  const isDirty = useFileDirty(fileId);
+  if (!isDirty) return null;
+  return (
+    <>
+      <span
+        className="size-2 shrink-0 rounded-full bg-primary"
+        title="Modified"
+      />
+      <span className="sr-only">Modified</span>
+    </>
+  );
 }
 
 // ─── File Tree Builder ───
@@ -582,13 +600,6 @@ export function Sidebar({
   const createNewFile = useDocumentStore((s) => s.createNewFile);
   const createFolder = useDocumentStore((s) => s.createFolder);
   const importFiles = useDocumentStore((s) => s.importFiles);
-  const activeFileContent = useDocumentStore((s) => {
-    const active = s.files.find((f) => f.id === s.activeFileId);
-    return active?.content ?? "";
-  });
-  const requestJumpToPosition = useDocumentStore(
-    (s) => s.requestJumpToPosition,
-  );
   const requestRevealInTree = useDocumentStore((s) => s.requestRevealInTree);
   const _insertAtCursor = useDocumentStore((s) => s.insertAtCursor);
   const moveFile = useDocumentStore((s) => s.moveFile);
@@ -1414,50 +1425,6 @@ export function Sidebar({
     });
   }, []);
 
-  // Outline
-  const toc = useMemo(
-    () => parseTableOfContents(activeFileContent),
-    [activeFileContent],
-  );
-
-  // ─── Outline scroll-spy ───
-  // Char offset of each line start, so we can map the cursor to its section.
-  const lineStartOffsets = useMemo(() => {
-    const offsets: number[] = [];
-    let offset = 0;
-    for (const line of activeFileContent.split("\n")) {
-      offsets.push(offset);
-      offset += line.length + 1;
-    }
-    return offsets;
-  }, [activeFileContent]);
-  const cursorPosition = useDocumentStore((s) => s.cursorPosition);
-  const activeTocIndex = useMemo(() => {
-    let active = -1;
-    for (let i = 0; i < toc.length; i++) {
-      const start = lineStartOffsets[toc[i].line - 1] ?? 0;
-      if (start <= cursorPosition) active = i;
-      else break;
-    }
-    return active;
-  }, [toc, lineStartOffsets, cursorPosition]);
-
-  const _handleTocClick = useCallback(
-    (line: number) => {
-      const position = lineStartOffsets[line - 1] ?? 0;
-      requestJumpToPosition(position);
-      void triggerForwardSync({ line });
-    },
-    [lineStartOffsets, requestJumpToPosition],
-  );
-
-  // Keep the active outline entry scrolled into view while editing.
-  const activeTocRef = useRef<HTMLButtonElement>(null);
-  useEffect(() => {
-    if (activeSection !== "outline" || activeTocIndex < 0) return;
-    activeTocRef.current?.scrollIntoView({ block: "nearest" });
-  }, [activeTocIndex, activeSection]);
-
   // Check if a name already exists in the given folder
   // Case-insensitive on macOS/Windows (default case-insensitive filesystems)
   const isCaseInsensitiveFs =
@@ -1922,7 +1889,7 @@ export function Sidebar({
                 activeSection !== "outline" && "hidden",
               )}
             >
-              <OutlinePanel />
+              {activeSection === "outline" && <OutlinePanel />}
             </div>
 
             {/* Resume Organizer */}
@@ -2666,15 +2633,7 @@ function FileTreeNode({
         />
       )}
       <FileCommentBadge filePath={file.relativePath} />
-      {file.isDirty && (
-        <>
-          <span
-            className="size-2 shrink-0 rounded-full bg-primary"
-            title="Modified"
-          />
-          <span className="sr-only">Modified</span>
-        </>
-      )}
+      <FileDirtyIndicator fileId={file.id} />
     </>
   );
 
@@ -3196,7 +3155,8 @@ function DevPrismSkillsDialog({
       // Prefer the in-memory content (reflects unsaved edits); fall back to disk
       // for large files whose content wasn't auto-loaded.
       const content =
-        file.content ?? (await readTexFileContent(file.absolutePath));
+        documentBufferRegistry.getContent(file.id) ??
+        (await readTexFileContent(file.absolutePath));
       await invoke("create_skill_from_markdown", {
         projectPath,
         name: mdName.trim(),

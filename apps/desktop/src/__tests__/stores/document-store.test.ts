@@ -7,6 +7,7 @@ import {
   rename,
   writeTextFile,
 } from "@tauri-apps/plugin-fs";
+import { documentBufferRegistry } from "@/stores/document-buffer-registry";
 import {
   useDocumentStore,
   registerEditorContentFlush,
@@ -49,29 +50,44 @@ vi.mock("@/stores/claude-chat-store", () => ({
   stopStreamingTab: (tabId: string) => stopStreamingTabMock(tabId),
 }));
 
-function makeFile(overrides: Partial<ProjectFile> = {}): ProjectFile {
-  return {
+function makeFile(
+  overrides: Partial<ProjectFile> & {
+    content?: string | null;
+    isDirty?: boolean;
+  } = {},
+): ProjectFile {
+  const { content: _c, isDirty = false, ...rest } = overrides;
+  const content = "content" in overrides ? overrides.content : "Hello World";
+  const file: ProjectFile = {
     id: "main.tex",
     name: "main.tex",
     relativePath: "main.tex",
     absolutePath: "/project/main.tex",
     type: "tex",
-    content: "Hello World",
-    isDirty: false,
-    ...overrides,
+    ...rest,
   };
+  if (content === undefined) {
+    documentBufferRegistry.deleteBuffer(file.id);
+  } else {
+    documentBufferRegistry.loadBuffer(file.id, content as string);
+    if (isDirty) {
+      documentBufferRegistry.markDirty(file.id, true);
+    }
+  }
+  return file;
 }
 
 describe("useDocumentStore", () => {
   beforeEach(() => {
     vi.clearAllMocks();
     clearPdfBytesCache();
+    documentBufferRegistry.clear();
+    documentBufferRegistry.setCursorPosition(5); // after "Hello"
     useDocumentStore.setState({
       projectRoot: "/project",
       files: [makeFile()],
       folders: [],
       activeFileId: "main.tex",
-      cursorPosition: 5, // after "Hello"
       selectionRange: null,
       jumpToPosition: null,
       isThreadOpen: false,
@@ -82,7 +98,6 @@ describe("useDocumentStore", () => {
       isSaving: false,
       initialized: true,
       isWatcherActive: false,
-      contentGeneration: 0,
     });
     useProjectStore.setState({
       recentProjects: [],
@@ -95,20 +110,16 @@ describe("useDocumentStore", () => {
       // Validates that getActiveFile() correctly resolves the active file
       // by confirming insertAtCursor modifies the right file's content
       useDocumentStore.getState().insertAtCursor("!");
-      const file = useDocumentStore
-        .getState()
-        .files.find((f) => f.id === "main.tex")!;
-      expect(file.content).toBe("Hello! World");
+      expect(documentBufferRegistry.getContent("main.tex")).toBe(
+        "Hello! World",
+      );
     });
 
     it("returns null for nonexistent activeFileId (no-op on insert)", () => {
       useDocumentStore.setState({ activeFileId: "nonexistent" });
       useDocumentStore.getState().insertAtCursor("text");
       // Files should not be modified
-      const file = useDocumentStore
-        .getState()
-        .files.find((f) => f.id === "main.tex")!;
-      expect(file.content).toBe("Hello World");
+      expect(documentBufferRegistry.getContent("main.tex")).toBe("Hello World");
     });
   });
 
@@ -216,7 +227,7 @@ describe("useDocumentStore", () => {
         "/project/main.tex",
         "/project/refs.bib",
       ]);
-      expect(state.files.find((f) => f.id === "main.tex")?.content).toBe(
+      expect(documentBufferRegistry.getContent("main.tex")).toBe(
         "content of /project/main.tex",
       );
       const image = state.files.find((f) => f.type === "image");
@@ -330,33 +341,31 @@ describe("useDocumentStore", () => {
   describe("insertAtCursor", () => {
     it("inserts text at cursor position", () => {
       useDocumentStore.getState().insertAtCursor(", Beautiful");
-      const state = useDocumentStore.getState();
-      const file = state.files.find((f) => f.id === "main.tex")!;
-      expect(file.content).toBe("Hello, Beautiful World");
-      expect(file.isDirty).toBe(true);
+      expect(documentBufferRegistry.getContent("main.tex")).toBe(
+        "Hello, Beautiful World",
+      );
+      expect(documentBufferRegistry.isDirty("main.tex")).toBe(true);
     });
 
     it("updates cursor position after insert", () => {
       useDocumentStore.getState().insertAtCursor("!");
-      expect(useDocumentStore.getState().cursorPosition).toBe(6);
+      expect(documentBufferRegistry.getCursorPosition()).toBe(6);
     });
 
     it("inserts at beginning when cursor is at 0", () => {
-      useDocumentStore.setState({ cursorPosition: 0 });
+      documentBufferRegistry.setCursorPosition(0);
       useDocumentStore.getState().insertAtCursor(">> ");
-      const file = useDocumentStore
-        .getState()
-        .files.find((f) => f.id === "main.tex")!;
-      expect(file.content).toBe(">> Hello World");
+      expect(documentBufferRegistry.getContent("main.tex")).toBe(
+        ">> Hello World",
+      );
     });
 
     it("inserts at end when cursor is at content length", () => {
-      useDocumentStore.setState({ cursorPosition: 11 }); // "Hello World".length
+      documentBufferRegistry.setCursorPosition(11); // "Hello World".length
       useDocumentStore.getState().insertAtCursor("!");
-      const file = useDocumentStore
-        .getState()
-        .files.find((f) => f.id === "main.tex")!;
-      expect(file.content).toBe("Hello World!");
+      expect(documentBufferRegistry.getContent("main.tex")).toBe(
+        "Hello World!",
+      );
     });
 
     it("does nothing for image files", () => {
@@ -364,18 +373,16 @@ describe("useDocumentStore", () => {
         files: [makeFile({ type: "image", content: undefined })],
       });
       useDocumentStore.getState().insertAtCursor("text");
-      const file = useDocumentStore.getState().files[0];
-      expect(file.content).toBeUndefined();
+      expect(documentBufferRegistry.getContent("main.tex")).toBeUndefined();
     });
 
     it("handles empty content", () => {
+      documentBufferRegistry.setCursorPosition(0);
       useDocumentStore.setState({
         files: [makeFile({ content: "" })],
-        cursorPosition: 0,
       });
       useDocumentStore.getState().insertAtCursor("New text");
-      const file = useDocumentStore.getState().files[0];
-      expect(file.content).toBe("New text");
+      expect(documentBufferRegistry.getContent("main.tex")).toBe("New text");
     });
   });
 
@@ -383,32 +390,27 @@ describe("useDocumentStore", () => {
     it("replaces a range of text", () => {
       // Replace "World" (indices 6-11) with "Universe"
       useDocumentStore.getState().replaceSelection(6, 11, "Universe");
-      const file = useDocumentStore
-        .getState()
-        .files.find((f) => f.id === "main.tex")!;
-      expect(file.content).toBe("Hello Universe");
-      expect(file.isDirty).toBe(true);
+      expect(documentBufferRegistry.getContent("main.tex")).toBe(
+        "Hello Universe",
+      );
+      expect(documentBufferRegistry.isDirty("main.tex")).toBe(true);
     });
 
     it("updates cursor position to end of replacement", () => {
       useDocumentStore.getState().replaceSelection(6, 11, "Universe");
-      expect(useDocumentStore.getState().cursorPosition).toBe(14); // 6 + "Universe".length
+      expect(documentBufferRegistry.getCursorPosition()).toBe(14); // 6 + "Universe".length
     });
 
     it("can delete text (empty replacement)", () => {
       useDocumentStore.getState().replaceSelection(5, 11, "");
-      const file = useDocumentStore
-        .getState()
-        .files.find((f) => f.id === "main.tex")!;
-      expect(file.content).toBe("Hello");
+      expect(documentBufferRegistry.getContent("main.tex")).toBe("Hello");
     });
 
     it("can insert at a point (start === end)", () => {
       useDocumentStore.getState().replaceSelection(5, 5, " Beautiful");
-      const file = useDocumentStore
-        .getState()
-        .files.find((f) => f.id === "main.tex")!;
-      expect(file.content).toBe("Hello Beautiful World");
+      expect(documentBufferRegistry.getContent("main.tex")).toBe(
+        "Hello Beautiful World",
+      );
     });
 
     it("does nothing for pdf files", () => {
@@ -416,7 +418,7 @@ describe("useDocumentStore", () => {
         files: [makeFile({ type: "pdf", content: "pdf-data" })],
       });
       useDocumentStore.getState().replaceSelection(0, 3, "new");
-      expect(useDocumentStore.getState().files[0].content).toBe("pdf-data");
+      expect(documentBufferRegistry.getContent("main.tex")).toBe("pdf-data");
     });
   });
 
@@ -426,20 +428,16 @@ describe("useDocumentStore", () => {
         .getState()
         .findAndReplace("World", "Universe");
       expect(result).toBe(true);
-      const file = useDocumentStore
-        .getState()
-        .files.find((f) => f.id === "main.tex")!;
-      expect(file.content).toBe("Hello Universe");
-      expect(file.isDirty).toBe(true);
+      expect(documentBufferRegistry.getContent("main.tex")).toBe(
+        "Hello Universe",
+      );
+      expect(documentBufferRegistry.isDirty("main.tex")).toBe(true);
     });
 
     it("returns false when find string is not found", () => {
       const result = useDocumentStore.getState().findAndReplace("xyz", "abc");
       expect(result).toBe(false);
-      const file = useDocumentStore
-        .getState()
-        .files.find((f) => f.id === "main.tex")!;
-      expect(file.isDirty).toBe(false); // not modified
+      expect(documentBufferRegistry.isDirty("main.tex")).toBe(false); // not modified
     });
 
     it("replaces only first occurrence (String.replace behavior)", () => {
@@ -447,8 +445,7 @@ describe("useDocumentStore", () => {
         files: [makeFile({ content: "aaa bbb aaa" })],
       });
       useDocumentStore.getState().findAndReplace("aaa", "ccc");
-      const file = useDocumentStore.getState().files[0];
-      expect(file.content).toBe("ccc bbb aaa");
+      expect(documentBufferRegistry.getContent("main.tex")).toBe("ccc bbb aaa");
     });
 
     it("handles special regex characters in find string", () => {
@@ -459,7 +456,7 @@ describe("useDocumentStore", () => {
         .getState()
         .findAndReplace("$10.00", "€12.00");
       expect(result).toBe(true);
-      expect(useDocumentStore.getState().files[0].content).toBe(
+      expect(documentBufferRegistry.getContent("main.tex")).toBe(
         "price is €12.00",
       );
     });
@@ -476,11 +473,8 @@ describe("useDocumentStore", () => {
   describe("updateFileContent", () => {
     it("updates content and marks dirty", () => {
       useDocumentStore.getState().updateFileContent("main.tex", "New content");
-      const file = useDocumentStore
-        .getState()
-        .files.find((f) => f.id === "main.tex")!;
-      expect(file.content).toBe("New content");
-      expect(file.isDirty).toBe(true);
+      expect(documentBufferRegistry.getContent("main.tex")).toBe("New content");
+      expect(documentBufferRegistry.isDirty("main.tex")).toBe(true);
     });
 
     it("does not affect other files", () => {
@@ -496,31 +490,21 @@ describe("useDocumentStore", () => {
         ],
       });
       useDocumentStore.getState().updateFileContent("main.tex", "Changed");
-      const other = useDocumentStore
-        .getState()
-        .files.find((f) => f.id === "other.tex")!;
-      expect(other.content).toBe("Other");
-      expect(other.isDirty).toBe(false);
+      expect(documentBufferRegistry.getContent("other.tex")).toBe("Other");
+      expect(documentBufferRegistry.isDirty("other.tex")).toBe(false);
     });
 
     it("flushes pending editor edits before writing", () => {
       // Simulate un-flushed keystrokes held by the editor's debounce.
       const flush = vi.fn(() => {
-        useDocumentStore.setState((s) => ({
-          files: s.files.map((f) =>
-            f.id === "main.tex" ? { ...f, content: "Hello Typed" } : f,
-          ),
-        }));
+        documentBufferRegistry.updateBuffer("main.tex", "Hello Typed");
       });
       registerEditorContentFlush(flush);
       try {
         useDocumentStore.getState().updateFileContent("main.tex", "Replaced");
         expect(flush).toHaveBeenCalledTimes(1);
         // The external write wins, but it observed the flushed base.
-        expect(
-          useDocumentStore.getState().files.find((f) => f.id === "main.tex")
-            ?.content,
-        ).toBe("Replaced");
+        expect(documentBufferRegistry.getContent("main.tex")).toBe("Replaced");
       } finally {
         registerEditorContentFlush(null);
       }
@@ -529,23 +513,18 @@ describe("useDocumentStore", () => {
 
   describe("editor flush seam for store-side mutations", () => {
     it("insertAtCursor flushes pending editor edits first", () => {
-      useDocumentStore.setState({ cursorPosition: 5 }); // after "Hello"
+      documentBufferRegistry.setCursorPosition(5); // after "Hello"
       const flush = vi.fn(() => {
-        useDocumentStore.setState((s) => ({
-          files: s.files.map((f) =>
-            f.id === "main.tex" ? { ...f, content: "Hello Typed World" } : f,
-          ),
-          cursorPosition: 11,
-        }));
+        documentBufferRegistry.updateBuffer("main.tex", "Hello Typed World");
+        documentBufferRegistry.setCursorPosition(11);
       });
       registerEditorContentFlush(flush);
       try {
         useDocumentStore.getState().insertAtCursor(" [x]");
-        const file = useDocumentStore
-          .getState()
-          .files.find((f) => f.id === "main.tex")!;
         // Insertion applied against the flushed content, not the stale base.
-        expect(file.content).toBe("Hello Typed [x] World");
+        expect(documentBufferRegistry.getContent("main.tex")).toBe(
+          "Hello Typed [x] World",
+        );
       } finally {
         registerEditorContentFlush(null);
       }
@@ -554,10 +533,7 @@ describe("useDocumentStore", () => {
     it("findAndReplace works when no editor flush is registered", () => {
       const result = useDocumentStore.getState().findAndReplace("World", "Bye");
       expect(result).toBe(true);
-      expect(
-        useDocumentStore.getState().files.find((f) => f.id === "main.tex")
-          ?.content,
-      ).toBe("Hello Bye");
+      expect(documentBufferRegistry.getContent("main.tex")).toBe("Hello Bye");
     });
   });
 
@@ -579,19 +555,19 @@ describe("useDocumentStore", () => {
 
   describe("setActiveFile", () => {
     it("changes active file and resets selection", () => {
+      documentBufferRegistry.setCursorPosition(100);
       useDocumentStore.setState({
         files: [
           makeFile(),
           makeFile({ id: "ch1.tex", name: "ch1.tex", relativePath: "ch1.tex" }),
         ],
-        cursorPosition: 100,
         selectionRange: { start: 10, end: 20 },
       });
       useDocumentStore.getState().setActiveFile("ch1.tex");
       const state = useDocumentStore.getState();
       expect(state.activeFileId).toBe("ch1.tex");
       // cursorPosition is preserved — the editor restores it from per-file cache
-      expect(state.cursorPosition).toBe(100);
+      expect(documentBufferRegistry.getCursorPosition()).toBe(100);
       expect(state.selectionRange).toBeNull();
     });
 
@@ -683,7 +659,7 @@ describe("useDocumentStore", () => {
         "/project/main.tex",
         "saved content",
       );
-      expect(useDocumentStore.getState().files[0].isDirty).toBe(false);
+      expect(documentBufferRegistry.isDirty("main.tex")).toBe(false);
     });
 
     it("saves a dirty file with empty string content (regression: empty content is not falsy-skipped)", async () => {
@@ -692,7 +668,7 @@ describe("useDocumentStore", () => {
       });
       await useDocumentStore.getState().saveFile("main.tex");
       expect(writeTextFile).toHaveBeenCalledWith("/project/main.tex", "");
-      expect(useDocumentStore.getState().files[0].isDirty).toBe(false);
+      expect(documentBufferRegistry.isDirty("main.tex")).toBe(false);
     });
 
     it("skips saving when content is null", async () => {
@@ -762,7 +738,9 @@ describe("useDocumentStore", () => {
       expect(writeTextFile).toHaveBeenCalledWith("/project/slide.tex", "");
       // Both should be marked clean
       const files = useDocumentStore.getState().files;
-      expect(files.every((f) => !f.isDirty)).toBe(true);
+      expect(files.every((f) => !documentBufferRegistry.isDirty(f.id))).toBe(
+        true,
+      );
     });
 
     it("skips files with null content even if dirty", async () => {
@@ -783,11 +761,7 @@ describe("useDocumentStore", () => {
     });
 
     function editDuringPendingSave(id: string, content: string) {
-      useDocumentStore.setState((s) => ({
-        files: s.files.map((f) =>
-          f.id === id ? { ...f, content, isDirty: true } : f,
-        ),
-      }));
+      documentBufferRegistry.updateBuffer(id, content);
     }
 
     it("saveFile keeps the file dirty when its content changes while the write is in flight", async () => {
@@ -807,9 +781,8 @@ describe("useDocumentStore", () => {
       resolveWrite();
       await savePromise;
 
-      const file = useDocumentStore.getState().files[0];
-      expect(file.content).toBe("v2");
-      expect(file.isDirty).toBe(true);
+      expect(documentBufferRegistry.getContent("main.tex")).toBe("v2");
+      expect(documentBufferRegistry.isDirty("main.tex")).toBe(true);
     });
 
     it("saveFile clears dirty state when content did not change during the write", async () => {
@@ -817,7 +790,7 @@ describe("useDocumentStore", () => {
         files: [makeFile({ isDirty: true, content: "v1" })],
       });
       await useDocumentStore.getState().saveFile("main.tex");
-      expect(useDocumentStore.getState().files[0].isDirty).toBe(false);
+      expect(documentBufferRegistry.isDirty("main.tex")).toBe(false);
     });
 
     it("saveAllFiles only clears files whose content did not change during the writes", async () => {
@@ -853,12 +826,9 @@ describe("useDocumentStore", () => {
         "/project/main.tex",
         "editing...",
       );
-      const files = useDocumentStore.getState().files;
-      expect(files.find((f) => f.id === "main.tex")?.isDirty).toBe(true);
-      expect(files.find((f) => f.id === "main.tex")?.content).toBe(
-        "edited more",
-      );
-      expect(files.find((f) => f.id === "slide.tex")?.isDirty).toBe(false);
+      expect(documentBufferRegistry.isDirty("main.tex")).toBe(true);
+      expect(documentBufferRegistry.getContent("main.tex")).toBe("edited more");
+      expect(documentBufferRegistry.isDirty("slide.tex")).toBe(false);
     });
   });
 
@@ -1019,12 +989,12 @@ describe("useDocumentStore", () => {
         isDirty: true,
       });
 
+      documentBufferRegistry.setContentGeneration(10);
       useDocumentStore.setState({
         projectRoot: "/project",
         files: [mainFile, ch1File, dirtyFile],
         folders: ["chapters"],
         activeFileId: "main.tex",
-        contentGeneration: 10,
       });
 
       vi.mocked(readTextFile).mockImplementation(async (path) => {
@@ -1047,23 +1017,27 @@ describe("useDocumentStore", () => {
       expect(readTextFile).toHaveBeenCalledWith("/project/chapters/ch1.tex");
 
       const state = useDocumentStore.getState();
-      expect(state.contentGeneration).toBe(11);
-      // Unchanged files keep exact object identity (zero unnecessary subscriber churn).
+      expect(documentBufferRegistry.getContentGeneration()).toBe(11);
+      // Unchanged structural metadata keeps exact object identity (zero unnecessary subscriber churn).
       expect(state.files[0]).toBe(mainFile);
+      expect(state.files[1]).toBe(ch1File);
       expect(state.files[2]).toBe(dirtyFile);
-      expect(state.files[2].content).toBe("unsaved user edits");
-      // Changed file has new content.
-      expect(state.files[1]).not.toBe(ch1File);
-      expect(state.files[1].content).toBe("externally edited ch1");
+      expect(documentBufferRegistry.getContent("chapters/dirty.tex")).toBe(
+        "unsaved user edits",
+      );
+      // Changed file has new content in documentBufferRegistry.
+      expect(documentBufferRegistry.getContent("chapters/ch1.tex")).toBe(
+        "externally edited ch1",
+      );
     });
 
     it("does not bump contentGeneration or replace files when disk content is identical", async () => {
       const mainFile = makeFile({ content: "same content" });
       const initialFiles = [mainFile];
+      documentBufferRegistry.setContentGeneration(5);
       useDocumentStore.setState({
         projectRoot: "/project",
         files: initialFiles,
-        contentGeneration: 5,
       });
       vi.mocked(readTextFile).mockResolvedValue("same content");
 
@@ -1076,7 +1050,7 @@ describe("useDocumentStore", () => {
       });
 
       const state = useDocumentStore.getState();
-      expect(state.contentGeneration).toBe(5);
+      expect(documentBufferRegistry.getContentGeneration()).toBe(5);
       expect(state.files).toBe(initialFiles);
       expect(state.files[0]).toBe(mainFile);
     });
@@ -1090,12 +1064,12 @@ describe("useDocumentStore", () => {
         absolutePath: "/project/old.tex",
         content: "old",
       });
+      documentBufferRegistry.setContentGeneration(3);
       useDocumentStore.setState({
         projectRoot: "/project",
         files: [mainFile, oldFile],
         folders: [],
         activeFileId: "old.tex",
-        contentGeneration: 3,
       });
 
       // PDF build output created — updates file list without bumping contentGeneration.
@@ -1106,7 +1080,7 @@ describe("useDocumentStore", () => {
         deleted: [],
         rescanFolders: false,
       });
-      expect(useDocumentStore.getState().contentGeneration).toBe(3);
+      expect(documentBufferRegistry.getContentGeneration()).toBe(3);
       expect(
         useDocumentStore.getState().files.some((f) => f.id === "main.pdf"),
       ).toBe(true);
@@ -1122,7 +1096,7 @@ describe("useDocumentStore", () => {
       });
 
       const state = useDocumentStore.getState();
-      expect(state.contentGeneration).toBe(4);
+      expect(documentBufferRegistry.getContentGeneration()).toBe(4);
       expect(state.files.map((f) => f.id)).toEqual([
         "main.tex",
         "main.pdf",
@@ -1133,10 +1107,10 @@ describe("useDocumentStore", () => {
     });
 
     it("ignores stale watcher events for a different projectRoot", async () => {
+      documentBufferRegistry.setContentGeneration(2);
       useDocumentStore.setState({
         projectRoot: "/project-b",
         files: [makeFile({ absolutePath: "/project-b/main.tex" })],
-        contentGeneration: 2,
       });
 
       await useDocumentStore.getState().applyFsChanges({
@@ -1148,7 +1122,7 @@ describe("useDocumentStore", () => {
       });
 
       expect(readTextFile).not.toHaveBeenCalled();
-      expect(useDocumentStore.getState().contentGeneration).toBe(2);
+      expect(documentBufferRegistry.getContentGeneration()).toBe(2);
     });
   });
 
@@ -1287,19 +1261,22 @@ describe("useDocumentStore", () => {
         const scheduler = createAutoCompileScheduler(() => {
           compileCalls++;
         }, 120);
-        const unsubscribe = useDocumentStore.subscribe((s) => {
-          scheduler.sync({
-            enabled: true,
-            ready: s.initialized && Boolean(s.projectRoot),
-            generation: s.contentGeneration,
-            engine: "typst",
-          });
-        });
+        const unsubscribe = documentBufferRegistry.subscribeAnyContentChange(
+          () => {
+            const s = useDocumentStore.getState();
+            scheduler.sync({
+              enabled: true,
+              ready: s.initialized && Boolean(s.projectRoot),
+              generation: documentBufferRegistry.getContentGeneration(),
+              engine: "typst",
+            });
+          },
+        );
         // Establish initial baseline (same as PdfPreview mount).
         scheduler.sync({
           enabled: true,
           ready: true,
-          generation: useDocumentStore.getState().contentGeneration,
+          generation: documentBufferRegistry.getContentGeneration(),
           engine: "typst",
         });
 
@@ -1351,12 +1328,12 @@ describe("useDocumentStore", () => {
         content: undefined,
         fileSize: 2048,
       });
+      documentBufferRegistry.setContentGeneration(7);
       useDocumentStore.setState({
         projectRoot: "/project",
         files: [mainFile, imgFile],
         folders: ["chapters"],
         activeFileId: "main.tex",
-        contentGeneration: 7,
       });
 
       vi.mocked(invoke).mockImplementation(async (cmd: string) => {
@@ -1396,7 +1373,7 @@ describe("useDocumentStore", () => {
       expect(after.files[0]).toBe(mainFile);
       expect(after.files[1]).toBe(imgFile);
       expect(after.folders).toBe(foldersBefore);
-      expect(after.contentGeneration).toBe(7);
+      expect(documentBufferRegistry.getContentGeneration()).toBe(7);
       expect(subscriber).not.toHaveBeenCalled();
     });
 
@@ -1408,6 +1385,7 @@ describe("useDocumentStore", () => {
         type: "tex" as const,
         fileSize: 10,
       }));
+      documentBufferRegistry.setContentGeneration(1);
       useDocumentStore.setState({
         projectRoot: "/project",
         files: scannedFiles.map((f) =>
@@ -1422,7 +1400,6 @@ describe("useDocumentStore", () => {
         ),
         folders: [],
         activeFileId: "ch-0.tex",
-        contentGeneration: 1,
       });
 
       vi.mocked(invoke).mockImplementation(async (cmd: string) => {
@@ -1470,7 +1447,7 @@ describe("useDocumentStore", () => {
       expect(readTextFile).toHaveBeenCalledTimes(totalFiles);
       expect(maxInFlight).toBe(8);
       // Contents matched store, so no commit occurred
-      expect(useDocumentStore.getState().contentGeneration).toBe(1);
+      expect(documentBufferRegistry.getContentGeneration()).toBe(1);
     });
 
     it("commits once and increments contentGeneration by 1 on a single text edit, file addition, file deletion, or folder change", async () => {
@@ -1490,12 +1467,12 @@ describe("useDocumentStore", () => {
         content: "beta",
         fileSize: 4,
       });
+      documentBufferRegistry.setContentGeneration(10);
       useDocumentStore.setState({
         projectRoot: "/project",
         files: [fileA, fileB],
         folders: ["sec"],
         activeFileId: "a.tex",
-        contentGeneration: 10,
       });
 
       let scanFiles = [
@@ -1532,11 +1509,12 @@ describe("useDocumentStore", () => {
       const unsub = useDocumentStore.subscribe(subscriber);
 
       // 1. Single text edit (same byte length to ensure content diffing, not just size)
+      // Content-only edits update documentBufferRegistry without notifying structural useDocumentStore listeners.
       diskContents.set("/project/a.tex", "ALPHA");
       await useDocumentStore.getState().refreshFiles();
-      expect(subscriber).toHaveBeenCalledTimes(1);
-      expect(useDocumentStore.getState().contentGeneration).toBe(11);
-      expect(useDocumentStore.getState().files[0]?.content).toBe("ALPHA");
+      expect(subscriber).toHaveBeenCalledTimes(0);
+      expect(documentBufferRegistry.getContentGeneration()).toBe(11);
+      expect(documentBufferRegistry.getContent("a.tex")).toBe("ALPHA");
       // Unchanged sibling keeps exact object reference
       expect(useDocumentStore.getState().files[1]).toBe(fileB);
 
@@ -1549,20 +1527,20 @@ describe("useDocumentStore", () => {
       });
       diskContents.set("/project/c.tex", "gamma");
       await useDocumentStore.getState().refreshFiles();
-      expect(subscriber).toHaveBeenCalledTimes(2);
-      expect(useDocumentStore.getState().contentGeneration).toBe(12);
+      expect(subscriber).toHaveBeenCalledTimes(1);
+      expect(documentBufferRegistry.getContentGeneration()).toBe(12);
       expect(useDocumentStore.getState().files.map((f) => f.id)).toEqual([
         "a.tex",
         "b.tex",
         "c.tex",
       ]);
-      expect(useDocumentStore.getState().files[2]?.content).toBe("gamma");
+      expect(documentBufferRegistry.getContent("c.tex")).toBe("gamma");
 
       // 3. File deletion
       scanFiles = scanFiles.filter((f) => f.relativePath !== "c.tex");
       await useDocumentStore.getState().refreshFiles();
-      expect(subscriber).toHaveBeenCalledTimes(3);
-      expect(useDocumentStore.getState().contentGeneration).toBe(13);
+      expect(subscriber).toHaveBeenCalledTimes(2);
+      expect(documentBufferRegistry.getContentGeneration()).toBe(13);
       expect(useDocumentStore.getState().files.map((f) => f.id)).toEqual([
         "a.tex",
         "b.tex",
@@ -1572,8 +1550,8 @@ describe("useDocumentStore", () => {
       scanFolders = ["sec", "appendix"];
       const filesBeforeFolderChange = useDocumentStore.getState().files;
       await useDocumentStore.getState().refreshFiles();
-      expect(subscriber).toHaveBeenCalledTimes(4);
-      expect(useDocumentStore.getState().contentGeneration).toBe(14);
+      expect(subscriber).toHaveBeenCalledTimes(3);
+      expect(documentBufferRegistry.getContentGeneration()).toBe(14);
       expect(useDocumentStore.getState().folders).toEqual(["sec", "appendix"]);
       expect(useDocumentStore.getState().files).toBe(filesBeforeFolderChange);
 
@@ -1619,12 +1597,12 @@ describe("useDocumentStore", () => {
         fileSize: 16,
       });
 
+      documentBufferRegistry.setContentGeneration(3);
       useDocumentStore.setState({
         projectRoot: "/project",
         files: [dirtyExisting, largeOther, unreadableExisting, deletedDirty],
         folders: [],
         activeFileId: "dirty.tex",
-        contentGeneration: 3,
       });
 
       vi.mocked(invoke).mockImplementation(async (cmd: string) => {
@@ -1681,7 +1659,7 @@ describe("useDocumentStore", () => {
       expect(state.files[2]).toBe(unreadableExisting);
       expect(state.files[3]).toBe(deletedDirty);
       // Everything reused its existing reference -> no commit
-      expect(state.contentGeneration).toBe(3);
+      expect(documentBufferRegistry.getContentGeneration()).toBe(3);
     });
 
     it("ignores stale refreshFiles commit when projectRoot or openSeq changes mid-flight", async () => {
@@ -1690,6 +1668,7 @@ describe("useDocumentStore", () => {
         releaseRead = resolve;
       });
 
+      documentBufferRegistry.setContentGeneration(4);
       useDocumentStore.setState({
         projectRoot: "/proj-a",
         files: [
@@ -1704,7 +1683,6 @@ describe("useDocumentStore", () => {
         ],
         folders: [],
         activeFileId: "a.tex",
-        contentGeneration: 4,
       });
 
       vi.mocked(invoke).mockImplementation(async (cmd: string, args?: any) => {
@@ -1753,7 +1731,7 @@ describe("useDocumentStore", () => {
 
       // Switch project while refreshFiles is awaiting IPC
       await useDocumentStore.getState().openProject("/proj-b");
-      const genAfterOpen = useDocumentStore.getState().contentGeneration;
+      const genAfterOpen = documentBufferRegistry.getContentGeneration();
       const filesAfterOpen = useDocumentStore.getState().files;
 
       releaseRead();
@@ -1763,7 +1741,7 @@ describe("useDocumentStore", () => {
       expect(finalState.projectRoot).toBe("/proj-b");
       expect(finalState.files).toBe(filesAfterOpen);
       expect(finalState.files.map((f) => f.relativePath)).toEqual(["b.tex"]);
-      expect(finalState.contentGeneration).toBe(genAfterOpen);
+      expect(documentBufferRegistry.getContentGeneration()).toBe(genAfterOpen);
     });
   });
 });

@@ -1,4 +1,5 @@
 import { beforeEach, describe, expect, it, vi, afterEach } from "vitest";
+import { documentBufferRegistry } from "@/stores/document-buffer-registry";
 import {
   render,
   screen,
@@ -163,6 +164,11 @@ describe("Milestone 4 Feature 4 Adversarial Stress Suite", () => {
 
     useEditorTabsStore.getState().resetTabs();
 
+    documentBufferRegistry.clear();
+    documentBufferRegistry.loadBuffer(
+      "main.typ",
+      "= Master Resume Document\n- Experienced Platform Engineer",
+    );
     useDocumentStore.setState({
       projectRoot: "/projects/resume",
       files: [
@@ -171,14 +177,16 @@ describe("Milestone 4 Feature 4 Adversarial Stress Suite", () => {
           name: "main.typ",
           relativePath: "main.typ",
           absolutePath: "/projects/resume/main.typ",
-          content: "= Master Resume Document\n- Experienced Platform Engineer",
           type: "typst",
-          isDirty: false,
         },
       ],
       activeFileId: "main.typ",
       saveAllFiles: vi.fn(async () => {}),
       openProject: vi.fn(async (target: string) => {
+        documentBufferRegistry.loadBuffer(
+          `${target}/main.typ`,
+          `= Tailored Resume for ${target}\n- Specific bullet`,
+        );
         useDocumentStore.setState({
           projectRoot: target,
           files: [
@@ -187,9 +195,7 @@ describe("Milestone 4 Feature 4 Adversarial Stress Suite", () => {
               name: "main.typ",
               relativePath: "main.typ",
               absolutePath: `${target}/main.typ`,
-              content: `= Tailored Resume for ${target}\n- Specific bullet`,
               type: "typst",
-              isDirty: false,
             },
           ],
           activeFileId: `${target}/main.typ`,

@@ -1,5 +1,6 @@
 import { describe, it, expect, beforeEach, vi } from "vitest";
 import { useProposedChangesStore } from "@/stores/proposed-changes-store";
+import { documentBufferRegistry } from "@/stores/document-buffer-registry";
 import { useDocumentStore } from "@/stores/document-store";
 import { writeTexFileContent } from "@/lib/tauri/fs";
 import { invoke } from "@tauri-apps/api/core";
@@ -25,8 +26,16 @@ function setDocFiles(
   files: DocFile[],
   reloadFile = vi.fn(() => Promise.resolve()),
 ) {
+  documentBufferRegistry.clear();
+  const mapped = files.map((f) => {
+    const id = f.relativePath;
+    if (f.content !== null) {
+      documentBufferRegistry.loadBuffer(id, f.content, { isDirty: false });
+    }
+    return { id, relativePath: f.relativePath };
+  });
   vi.mocked(useDocumentStore.getState).mockReturnValue({
-    files,
+    files: mapped,
     reloadFile,
   } as never);
   return reloadFile;

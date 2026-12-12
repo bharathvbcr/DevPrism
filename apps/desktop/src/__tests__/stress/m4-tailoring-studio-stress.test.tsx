@@ -1,4 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
+import { documentBufferRegistry } from "@/stores/document-buffer-registry";
 import {
   render,
   screen,
@@ -100,6 +101,11 @@ describe("Milestone 4 Feature 16 Adversarial Stress Suite", () => {
       return null;
     });
 
+    documentBufferRegistry.clear();
+    documentBufferRegistry.loadBuffer(
+      "main.typ",
+      "= Master Resume\n- Initial experience bullet",
+    );
     useDocumentStore.setState({
       projectRoot: "/projects/stress-resume",
       files: [
@@ -108,9 +114,7 @@ describe("Milestone 4 Feature 16 Adversarial Stress Suite", () => {
           name: "main.typ",
           relativePath: "main.typ",
           absolutePath: "/projects/stress-resume/main.typ",
-          content: "= Master Resume\n- Initial experience bullet",
           type: "typst",
-          isDirty: false,
         },
       ],
       activeFileId: "main.typ",

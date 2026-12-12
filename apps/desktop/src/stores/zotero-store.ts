@@ -10,6 +10,7 @@ import {
   cancelOAuth,
   type ZoteroCollection,
 } from "@/lib/zotero-api";
+import { documentBufferRegistry } from "@/stores/document-buffer-registry";
 import { useDocumentStore } from "@/stores/document-store";
 import { createFileOnDisk } from "@/lib/tauri/fs";
 import { createLogger } from "@/lib/debug/logger";
@@ -340,7 +341,8 @@ export const useZoteroStore = create<ZoteroState>()(
             });
           } else {
             // For "My Library", apply incremental diff
-            const currentContent = bibFile.content ?? "";
+            const currentContent =
+              documentBufferRegistry.getContent(bibFile.id) ?? "";
             const entries = parseBibEntries(currentContent);
             const newKeyMap = { ...syncInfo.keyMap };
 

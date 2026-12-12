@@ -1,4 +1,5 @@
 import { create } from "zustand";
+import { documentBufferRegistry } from "./document-buffer-registry";
 import { useDocumentStore } from "./document-store";
 import { writeTexFileContent } from "@/lib/tauri/fs";
 import { createLogger } from "@/lib/debug/logger";
@@ -73,9 +74,12 @@ export const useProposedChangesStore = create<ProposedChangesState>()(
       const file = useDocumentStore
         .getState()
         .files.find((f) => f.relativePath === change.filePath);
-      if (file?.content != null) {
+      const fileContent = file
+        ? documentBufferRegistry.getContent(file.id)
+        : undefined;
+      if (fileContent != null) {
         try {
-          await writeTexFileContent(change.absolutePath, file.content);
+          await writeTexFileContent(change.absolutePath, fileContent);
         } catch (err) {
           // Keep the change pending so the UI and disk don't silently diverge.
           log.error("Failed to write kept change; leaving it pending", {
@@ -103,7 +107,10 @@ export const useProposedChangesStore = create<ProposedChangesState>()(
       const file = useDocumentStore
         .getState()
         .files.find((f) => f.relativePath === change.filePath);
-      if (file?.content != null && file.content !== change.newContent) {
+      const fileContent = file
+        ? documentBufferRegistry.getContent(file.id)
+        : undefined;
+      if (fileContent != null && fileContent !== change.newContent) {
         log.warn(
           "Undoing a change whose file was edited since; that edit will be discarded",
           {
@@ -140,9 +147,12 @@ export const useProposedChangesStore = create<ProposedChangesState>()(
       const failed = new Set<string>();
       for (const change of changes) {
         const file = files.find((f) => f.relativePath === change.filePath);
-        if (file?.content != null) {
+        const fileContent = file
+          ? documentBufferRegistry.getContent(file.id)
+          : undefined;
+        if (fileContent != null) {
           try {
-            await writeTexFileContent(change.absolutePath, file.content);
+            await writeTexFileContent(change.absolutePath, fileContent);
           } catch (err) {
             failed.add(change.id);
             log.error(

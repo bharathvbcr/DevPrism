@@ -2,6 +2,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import { render, screen, fireEvent, waitFor } from "@testing-library/react";
 import { ResumeOrganizerPanel } from "@/components/workspace/resume-organizer/resume-organizer-panel";
 import { useVariantsStore } from "@/stores/variants-store";
+import { documentBufferRegistry } from "@/stores/document-buffer-registry";
 import { useDocumentStore } from "@/stores/document-store";
 import type { VariantInfo } from "@/lib/tauri/variants";
 
@@ -67,6 +68,11 @@ describe("ResumeOrganizerPanel Component", () => {
   beforeEach(() => {
     vi.clearAllMocks();
 
+    documentBufferRegistry.clear();
+    documentBufferRegistry.loadBuffer(
+      "main.typ",
+      "= Master Resume Document\n- Experienced Platform Engineer",
+    );
     useDocumentStore.setState({
       projectRoot: "/projects/resume",
       files: [
@@ -75,9 +81,7 @@ describe("ResumeOrganizerPanel Component", () => {
           name: "main.typ",
           relativePath: "main.typ",
           absolutePath: "/projects/resume/main.typ",
-          content: "= Master Resume Document\n- Experienced Platform Engineer",
           type: "typst",
-          isDirty: false,
         },
       ],
       activeFileId: "main.typ",

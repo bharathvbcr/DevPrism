@@ -9,6 +9,7 @@ import {
   type ClaudeStreamMessage,
   type TabState,
 } from "@/stores/claude-chat-store";
+import { documentBufferRegistry } from "@/stores/document-buffer-registry";
 import { useDocumentStore } from "@/stores/document-store";
 import { useHistoryStore } from "@/stores/history-store";
 import { useProposedChangesStore } from "@/stores/proposed-changes-store";
@@ -185,7 +186,7 @@ export function useClaudeEvents() {
       );
       if (!file) return;
 
-      const oldContent = file.content ?? "";
+      const oldContent = documentBufferRegistry.getContent(file.id) ?? "";
       try {
         const newContent = await readTexFileContent(file.absolutePath);
         if (oldContent !== newContent) {

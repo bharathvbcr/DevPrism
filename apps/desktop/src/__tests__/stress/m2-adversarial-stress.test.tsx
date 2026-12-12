@@ -5,6 +5,7 @@ import {
   EditorTabsStore,
   buildMultiTabCompileOverlay,
 } from "@/stores/editor-tabs-store";
+import { documentBufferRegistry } from "@/stores/document-buffer-registry";
 import { useDocumentStore } from "@/stores/document-store";
 import { EditorTabStrip } from "@/components/workspace/editor-tab-strip";
 import {
@@ -283,6 +284,9 @@ describe("Milestone 2 Adversarial Stress Testing", () => {
       }).not.toThrow();
 
       // 2. Clean files project: clean files must NOT be placed into overlay, clean files in store must NOT be dropped
+      documentBufferRegistry.clear();
+      documentBufferRegistry.loadBuffer("clean1", "= Clean Title");
+      documentBufferRegistry.loadBuffer("clean2", "= Appendix Content");
       useDocumentStore.setState({
         files: [
           {
@@ -290,18 +294,14 @@ describe("Milestone 2 Adversarial Stress Testing", () => {
             name: "main.typ",
             relativePath: "main.typ",
             absolutePath: "/project/main.typ",
-            content: "= Clean Title",
             type: "typst",
-            isDirty: false,
           },
           {
             id: "clean2",
             name: "appendix.typ",
             relativePath: "appendix.typ",
             absolutePath: "/project/appendix.typ",
-            content: "= Appendix Content",
             type: "typst",
-            isDirty: false,
           },
         ],
       });
@@ -325,6 +325,14 @@ describe("Milestone 2 Adversarial Stress Testing", () => {
         .getState()
         .openTab({ id: "dirty2", path: "chapter2.typ" }, { activate: false });
 
+      documentBufferRegistry.clear();
+      documentBufferRegistry.loadBuffer("clean1", "= Clean Main");
+      documentBufferRegistry.loadBuffer("clean2", "= Clean Appendix");
+      documentBufferRegistry.updateBuffer(
+        "dirty1",
+        "= Edited Chapter 1 Buffer",
+      );
+      documentBufferRegistry.loadBuffer("dirty2", "= Edited Chapter 2 Buffer");
       useDocumentStore.setState({
         files: [
           {
@@ -332,36 +340,28 @@ describe("Milestone 2 Adversarial Stress Testing", () => {
             name: "main.typ",
             relativePath: "main.typ",
             absolutePath: "/project/main.typ",
-            content: "= Clean Main",
             type: "typst",
-            isDirty: false,
           },
           {
             id: "clean2",
             name: "appendix.typ",
             relativePath: "appendix.typ",
             absolutePath: "/project/appendix.typ",
-            content: "= Clean Appendix",
             type: "typst",
-            isDirty: false,
           },
           {
             id: "dirty1",
             name: "chapter1.typ",
             relativePath: "chapter1.typ",
             absolutePath: "/project/chapter1.typ",
-            content: "= Edited Chapter 1 Buffer",
             type: "typst",
-            isDirty: true,
           },
           {
             id: "dirty2",
             name: "chapter2.typ",
             relativePath: "chapter2.typ",
             absolutePath: "/project/chapter2.typ",
-            content: "= Edited Chapter 2 Buffer",
             type: "typst",
-            isDirty: false,
           },
         ],
       });
@@ -447,6 +447,9 @@ describe("Milestone 2 Adversarial Stress Testing", () => {
 
     it("verifies mutual recursion guard prevents stack overflow between document-store and editor-tabs-store", () => {
       // Seed documentStore with files
+      documentBufferRegistry.clear();
+      documentBufferRegistry.loadBuffer("f1", "= Content");
+      documentBufferRegistry.loadBuffer("f2", "= Intro");
       useDocumentStore.setState({
         files: [
           {
@@ -454,18 +457,14 @@ describe("Milestone 2 Adversarial Stress Testing", () => {
             name: "main.typ",
             relativePath: "main.typ",
             absolutePath: "/project/main.typ",
-            content: "= Content",
             type: "typst",
-            isDirty: false,
           },
           {
             id: "f2",
             name: "intro.typ",
             relativePath: "intro.typ",
             absolutePath: "/project/intro.typ",
-            content: "= Intro",
             type: "typst",
-            isDirty: false,
           },
         ],
         activeFileId: "f1",

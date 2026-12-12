@@ -8,6 +8,7 @@
  */
 
 import { invoke } from "@tauri-apps/api/core";
+import { getFileContent } from "@/stores/document-buffer-registry";
 import type { ProjectFile } from "@/stores/document-store";
 
 /** Well-known entry-point names, preferred when several roots exist. */
@@ -67,11 +68,15 @@ export function resolveTypstImport(
 }
 
 /** Project-relative paths of every `.typ` file imported by another `.typ`. */
-export function typstImportedPaths(files: ProjectFile[]): Set<string> {
+export function typstImportedPaths(
+  files: readonly (ProjectFile & { content?: string })[],
+): Set<string> {
   const imported = new Set<string>();
   for (const file of files) {
-    if (file.type !== "typst" || !file.content) continue;
-    for (const raw of parseTypstImports(file.content)) {
+    if (file.type !== "typst") continue;
+    const content = getFileContent(file);
+    if (!content) continue;
+    for (const raw of parseTypstImports(content)) {
       const resolved = resolveTypstImport(file.relativePath, raw);
       if (!resolved) continue;
       imported.add(resolved);
@@ -95,7 +100,9 @@ export interface TypstRootOption {
  * see), all of them are returned rather than none, so the UI never offers an
  * empty list for a project that clearly has Typst sources.
  */
-export function listTypstRoots(files: ProjectFile[]): TypstRootOption[] {
+export function listTypstRoots(
+  files: readonly (ProjectFile & { content?: string })[],
+): TypstRootOption[] {
   const typFiles = files.filter((f) => f.type === "typst");
   if (typFiles.length === 0) return [];
 
@@ -125,7 +132,10 @@ export function listTypstRoots(files: ProjectFile[]): TypstRootOption[] {
  * If the active file is itself a root, that is the answer. Otherwise the
  * first root that reaches it transitively; failing that, the file itself.
  */
-export function resolveTypstRoot(fileId: string, files: ProjectFile[]): string {
+export function resolveTypstRoot(
+  fileId: string,
+  files: readonly (ProjectFile & { content?: string })[],
+): string {
   const file = files.find((f) => f.id === fileId);
   if (!file || file.type !== "typst") return fileId;
 
@@ -145,8 +155,9 @@ export function resolveTypstRoot(fileId: string, files: ProjectFile[]): string {
       seen.add(current);
       if (current === file.relativePath) return root.rootId;
       const node = byPath.get(current);
-      if (!node?.content) continue;
-      for (const raw of parseTypstImports(node.content)) {
+      const nodeContent = node ? getFileContent(node) : undefined;
+      if (!nodeContent) continue;
+      for (const raw of parseTypstImports(nodeContent)) {
         const resolved = resolveTypstImport(current, raw);
         if (resolved && !seen.has(resolved)) stack.push(resolved);
       }

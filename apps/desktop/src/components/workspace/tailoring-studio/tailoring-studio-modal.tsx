@@ -19,6 +19,7 @@ import {
   SelectTrigger,
   SelectValue,
 } from "@/components/ui/select";
+import { useFileContent } from "@/stores/document-buffer-registry";
 import { useDocumentStore } from "@/stores/document-store";
 import { useVariantsStore } from "@/stores/variants-store";
 import { listPersonas, type Persona } from "@/lib/career";
@@ -284,12 +285,12 @@ export function TailoringStudioModal({
     return `${projectRoot}/${rel}`;
   }, [projectRoot, masterFile]);
 
-  const masterContent = useMemo(() => {
-    return (
-      masterFile?.content ||
-      "= Master Resume Document\n- Experienced Software Engineer"
-    );
-  }, [masterFile]);
+  const liveMasterContent = useFileContent(
+    open && masterFile ? masterFile.id : null,
+  );
+  const masterContent =
+    liveMasterContent ||
+    "= Master Resume Document\n- Experienced Software Engineer";
 
   // Start tailoring run
   const handleStart = async () => {

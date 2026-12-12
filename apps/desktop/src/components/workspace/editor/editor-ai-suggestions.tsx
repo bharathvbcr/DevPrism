@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from "react";
 import { SparklesIcon, Loader2Icon } from "lucide-react";
 import { useClaudeChatStore } from "@/stores/claude-chat-store";
 import { useDocumentStore } from "@/stores/document-store";
+import { useFileContent } from "@/stores/document-buffer-registry";
 import { useSpaceFeatures } from "@/hooks/use-space-features";
 import {
   canUseAiAssist,
@@ -13,9 +14,18 @@ import { recordPersonalizationEvent } from "@/lib/personalization";
 import { cn } from "@/lib/utils";
 
 /** AI-generated contextual action chips shown above the editor status bar. */
-export function EditorAiSuggestions({ content }: { content: string }) {
+export function EditorAiSuggestions({
+  content: contentProp,
+}: {
+  content?: string;
+}) {
   const aiContextSuggestions = useSettingsStore((s) => s.aiContextSuggestions);
   const { kind: spaceKind } = useSpaceFeatures();
+  const activeFileId = useDocumentStore((s) => s.activeFileId);
+  const registryContent = useFileContent(
+    contentProp === undefined && aiContextSuggestions ? activeFileId : null,
+  );
+  const content = contentProp ?? registryContent ?? "";
   const activeFileName = useDocumentStore((s) => {
     const f = s.files.find((file) => file.id === s.activeFileId);
     return f?.name;

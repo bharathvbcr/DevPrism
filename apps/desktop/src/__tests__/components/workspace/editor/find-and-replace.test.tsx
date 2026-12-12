@@ -13,6 +13,7 @@ import { PdfViewer } from "@/components/workspace/preview/pdf-viewer";
 import { LatexEditor } from "@/components/workspace/editor/latex-editor";
 import { SearchPanel } from "@/components/workspace/editor/search-panel";
 import { TooltipProvider } from "@/components/ui/tooltip";
+import { documentBufferRegistry } from "@/stores/document-buffer-registry";
 import { useDocumentStore } from "@/stores/document-store";
 import { useSettingsStore } from "@/stores/settings-store";
 import { expandSearchTerms } from "@/lib/ai-assist";
@@ -80,6 +81,8 @@ function setupTexDocument(content = "alpha Beta alpha\nalphabet alpha\n") {
     aiSnippetFill: false,
   });
 
+  documentBufferRegistry.clear();
+  documentBufferRegistry.loadBuffer("main_tex", content);
   useDocumentStore.setState({
     projectRoot: "/mock/project",
     activeFileId: "main_tex",
@@ -90,8 +93,6 @@ function setupTexDocument(content = "alpha Beta alpha\nalphabet alpha\n") {
         relativePath: "main.tex",
         absolutePath: "/mock/project/main.tex",
         type: "tex",
-        isDirty: false,
-        content,
       },
     ],
   });

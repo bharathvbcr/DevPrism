@@ -54,6 +54,7 @@ import {
   type OpenAiCompatibleCredentialInfo,
 } from "@/stores/claude-setup-store";
 import { useDocumentStore, type ProjectFile } from "@/stores/document-store";
+import { documentBufferRegistry } from "@/stores/document-buffer-registry";
 import { useSettingsStore } from "@/stores/settings-store";
 import {
   AGENT_BACKENDS,
@@ -1006,9 +1007,12 @@ const ChatComposerInner: FC<{ isOpen?: boolean }> = ({ isOpen }) => {
   const currentContextLabel = useMemo(() => {
     if (!selectionRange) return null;
     const file = files.find((f) => f.id === activeFileId);
-    if (!file?.content) return null;
-    const start = offsetToLineCol(file.content, selectionRange.start);
-    const end = offsetToLineCol(file.content, selectionRange.end);
+    const content = file
+      ? documentBufferRegistry.getContent(file.id)
+      : undefined;
+    if (!file || !content) return null;
+    const start = offsetToLineCol(content, selectionRange.start);
+    const end = offsetToLineCol(content, selectionRange.end);
     return `@${file.relativePath}:${start.line}:${start.col}-${end.line}:${end.col}`;
   }, [selectionRange, activeFileId, files]);
 
@@ -1016,11 +1020,11 @@ const ChatComposerInner: FC<{ isOpen?: boolean }> = ({ isOpen }) => {
   useEffect(() => {
     if (!selectionRange || !currentContextLabel) return;
     const file = files.find((f) => f.id === activeFileId);
-    if (!file?.content) return;
-    const nextText = file.content.slice(
-      selectionRange.start,
-      selectionRange.end,
-    );
+    const content = file
+      ? documentBufferRegistry.getContent(file.id)
+      : undefined;
+    if (!file || !content) return;
+    const nextText = content.slice(selectionRange.start, selectionRange.end);
     // Replace any existing selection-based context (keep file contexts)
     setPinnedContexts((prev) => {
       const existing = prev.find((c) => c.label === currentContextLabel);
@@ -1077,7 +1081,7 @@ const ChatComposerInner: FC<{ isOpen?: boolean }> = ({ isOpen }) => {
         label: `@${file.relativePath}`,
         filePath: file.relativePath,
         selectedText: isTextFile
-          ? (file.content ?? "")
+          ? (documentBufferRegistry.getContent(file.id) ?? "")
           : `[Referenced file: ${file.relativePath} (${file.type} file)]`,
       };
     },

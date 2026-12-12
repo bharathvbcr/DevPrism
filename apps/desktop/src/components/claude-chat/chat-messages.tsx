@@ -36,6 +36,7 @@ import { NativeOllamaEmptyState } from "./native-ollama-empty-state";
 import { ChatStarterChips } from "./chat-starter-chips";
 import { buildChatStarterPromptsFromStore } from "@/lib/chat-starter-prompts";
 import { useDocumentStore } from "@/stores/document-store";
+import { documentBufferRegistry } from "@/stores/document-buffer-registry";
 import { MarkdownRenderer } from "./markdown-renderer";
 import {
   ThinkingWidget,
@@ -452,14 +453,18 @@ export const ChatMessages: FC = memo(function ChatMessages() {
     if (!needsStarters) return;
     setStarterPrompts(buildChatStarterPromptsFromStore());
     let timer: ReturnType<typeof setTimeout> | null = null;
-    const unsubscribe = useDocumentStore.subscribe(() => {
+    const scheduleRefresh = () => {
       if (timer) clearTimeout(timer);
       timer = setTimeout(() => {
         setStarterPrompts(buildChatStarterPromptsFromStore());
       }, STARTER_REFRESH_DEBOUNCE_MS);
-    });
+    };
+    const unsubscribeDoc = useDocumentStore.subscribe(scheduleRefresh);
+    const unsubscribeBuf =
+      documentBufferRegistry.subscribeAnyContentChange(scheduleRefresh);
     return () => {
-      unsubscribe();
+      unsubscribeDoc();
+      unsubscribeBuf();
       if (timer) clearTimeout(timer);
     };
   }, [needsStarters]);

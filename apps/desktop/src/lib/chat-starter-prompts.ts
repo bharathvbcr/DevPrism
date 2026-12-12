@@ -1,5 +1,9 @@
 import { parseBibFile } from "@/lib/bibtex";
 import { parseCompileErrors } from "@/lib/latex-compiler";
+import {
+  documentBufferRegistry,
+  getFileContent,
+} from "@/stores/document-buffer-registry";
 import { useDocumentStore, type ProjectFile } from "@/stores/document-store";
 
 const FALLBACK_PROMPTS = [
@@ -58,19 +62,23 @@ export function lastOutlineSectionTitle(content: string): string | null {
   return last;
 }
 
-function collectBibKeys(files: ProjectFile[]): Set<string> {
+function collectBibKeys(
+  files: readonly (ProjectFile & { content?: string })[],
+): Set<string> {
   const keys = new Set<string>();
   const bibitemRe = /\\bibitem(?:\[[^\]]*\])?\s*\{([^}]+)\}/g;
   for (const f of files) {
-    if (f.type === "bib" && f.content) {
-      for (const e of parseBibFile(f.content)) {
+    const content = getFileContent(f);
+    if (!content) continue;
+    if (f.type === "bib") {
+      for (const e of parseBibFile(content)) {
         keys.add(e.key);
       }
     }
-    if (f.type === "tex" && f.content) {
+    if (f.type === "tex") {
       bibitemRe.lastIndex = 0;
       let m: RegExpExecArray | null;
-      while ((m = bibitemRe.exec(f.content)) !== null) {
+      while ((m = bibitemRe.exec(content)) !== null) {
         keys.add(m[1].trim());
       }
     }
@@ -78,13 +86,17 @@ function collectBibKeys(files: ProjectFile[]): Set<string> {
   return keys;
 }
 
-function collectCiteKeys(files: ProjectFile[]): Set<string> {
+function collectCiteKeys(
+  files: readonly (ProjectFile & { content?: string })[],
+): Set<string> {
   const keys = new Set<string>();
   for (const f of files) {
-    if (f.type !== "tex" || !f.content) continue;
+    if (f.type !== "tex") continue;
+    const content = getFileContent(f);
+    if (!content) continue;
     CITE_RE.lastIndex = 0;
     let m: RegExpExecArray | null;
-    while ((m = CITE_RE.exec(f.content)) !== null) {
+    while ((m = CITE_RE.exec(content)) !== null) {
       for (const part of m[1].split(",")) {
         const key = part.trim();
         if (key) keys.add(key);
@@ -94,7 +106,9 @@ function collectCiteKeys(files: ProjectFile[]): Set<string> {
   return keys;
 }
 
-export function countUnresolvedCitations(files: ProjectFile[]): number {
+export function countUnresolvedCitations(
+  files: readonly (ProjectFile & { content?: string })[],
+): number {
   const bibKeys = collectBibKeys(files);
   if (bibKeys.size === 0) return 0;
   let unresolved = 0;
@@ -108,7 +122,7 @@ export interface ChatStarterPromptContext {
   activeFileName: string | null;
   activeFileContent: string | null;
   compileError: string | null;
-  files: ProjectFile[];
+  files: readonly (ProjectFile & { content?: string })[];
 }
 
 /** Gather project-aware context from the document store. */
@@ -117,7 +131,7 @@ export function gatherChatStarterContext(): ChatStarterPromptContext {
   const active = doc.files.find((f) => f.id === doc.activeFileId);
   return {
     activeFileName: active?.name ?? null,
-    activeFileContent: active?.content ?? null,
+    activeFileContent: active ? (getFileContent(active) ?? null) : null,
     compileError: doc.compileError,
     files: doc.files,
   };
@@ -192,16 +206,19 @@ let snapshotCache: {
   files: ProjectFile[];
   activeFileId: unknown;
   compileError: string | null;
+  contentGeneration: number;
   prompts: string[];
 } | null = null;
 
 export function buildChatStarterPromptsFromStore(): string[] {
   const doc = useDocumentStore.getState();
+  const contentGeneration = documentBufferRegistry.getContentGeneration();
   if (
     snapshotCache &&
     snapshotCache.files === doc.files &&
     snapshotCache.activeFileId === doc.activeFileId &&
-    snapshotCache.compileError === doc.compileError
+    snapshotCache.compileError === doc.compileError &&
+    snapshotCache.contentGeneration === contentGeneration
   ) {
     return snapshotCache.prompts;
   }
@@ -210,6 +227,7 @@ export function buildChatStarterPromptsFromStore(): string[] {
     files: doc.files,
     activeFileId: doc.activeFileId,
     compileError: doc.compileError,
+    contentGeneration,
     prompts,
   };
   return prompts;

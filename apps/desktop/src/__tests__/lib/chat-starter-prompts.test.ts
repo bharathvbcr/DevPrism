@@ -4,29 +4,28 @@ import {
   countUnresolvedCitations,
   lastOutlineSectionTitle,
 } from "@/lib/chat-starter-prompts";
+import { documentBufferRegistry } from "@/stores/document-buffer-registry";
 import type { ProjectFile } from "@/stores/document-store";
 
 function texFile(name: string, content: string): ProjectFile {
+  documentBufferRegistry.loadBuffer(name, content);
   return {
     id: name,
     name,
     relativePath: name,
     absolutePath: `/proj/${name}`,
     type: "tex",
-    content,
-    isDirty: false,
   };
 }
 
 function bibFile(name: string, content: string): ProjectFile {
+  documentBufferRegistry.loadBuffer(name, content);
   return {
     id: name,
     name,
     relativePath: name,
     absolutePath: `/proj/${name}`,
     type: "bib",
-    content,
-    isDirty: false,
   };
 }
 
@@ -69,7 +68,7 @@ describe("buildChatStarterPrompts", () => {
     ];
     const prompts = buildChatStarterPrompts({
       activeFileName: "main.tex",
-      activeFileContent: files[0].content ?? "",
+      activeFileContent: documentBufferRegistry.getContent(files[0].id) ?? "",
       compileError: null,
       files,
     });

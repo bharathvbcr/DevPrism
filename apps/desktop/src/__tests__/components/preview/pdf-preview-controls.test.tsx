@@ -6,6 +6,7 @@ import {
   PaginationFidelityBadge,
   PREVIEW_PILL_HIDE_MS,
 } from "@/components/workspace/preview/pdf-preview";
+import { documentBufferRegistry } from "@/stores/document-buffer-registry";
 import { useDocumentStore, clearPdfBytesCache } from "@/stores/document-store";
 import { useSettingsStore } from "@/stores/settings-store";
 import type { CaptureResult } from "@/components/workspace/preview/pdf-viewer";
@@ -151,6 +152,11 @@ function seedSinglePdf(fileName = "main.tex") {
     agentBackend: "claude-code",
   });
 
+  documentBufferRegistry.clear();
+  documentBufferRegistry.loadBuffer(
+    "root_tex",
+    "\\documentclass{article}\\begin{document}Hi\\end{document}",
+  );
   useDocumentStore.setState({
     projectRoot: "/mock/project",
     activeFileId: "root_tex",
@@ -161,8 +167,6 @@ function seedSinglePdf(fileName = "main.tex") {
         relativePath: fileName,
         absolutePath: `/mock/project/${fileName}`,
         type: "tex",
-        isDirty: false,
-        content: "\\documentclass{article}\\begin{document}Hi\\end{document}",
       },
     ],
     compileError: null,

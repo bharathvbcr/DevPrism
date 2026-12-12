@@ -1,4 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { documentBufferRegistry } from "@/stores/document-buffer-registry";
 import { invoke } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
 import { renderHook, waitFor } from "@testing-library/react";
@@ -87,6 +88,7 @@ describe("useClaudeEvents handleComplete refresh resilience", () => {
       return Promise.resolve(null);
     });
 
+    documentBufferRegistry.clear();
     useDocumentStore.setState({
       projectRoot: "/proj",
       files: [],
@@ -96,8 +98,6 @@ describe("useClaudeEvents handleComplete refresh resilience", () => {
       isCompiling: false,
       pendingRecompile: false,
       initialized: true,
-      contentGeneration: 0,
-      lastEditedFileId: null,
       compileErrorCache: new Map(),
       lastCompiledGenerations: new Map(),
       compiledPageCounts: new Map(),
@@ -162,6 +162,10 @@ describe("useClaudeEvents handleComplete refresh resilience", () => {
   });
 
   it("still auto-recompiles when refreshFiles fails with no guidance queued", async () => {
+    documentBufferRegistry.loadBuffer(
+      "main.tex",
+      "\\documentclass{article}\\begin{document}Hi\\end{document}",
+    );
     useDocumentStore.setState({
       files: [
         {
@@ -170,8 +174,6 @@ describe("useClaudeEvents handleComplete refresh resilience", () => {
           relativePath: "main.tex",
           absolutePath: "/proj/main.tex",
           type: "tex",
-          content: "\\documentclass{article}\\begin{document}Hi\\end{document}",
-          isDirty: false,
         },
       ],
       activeFileId: "main.tex",

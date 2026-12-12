@@ -57,6 +57,10 @@ import {
   registerEditorContentFlush,
   type ProjectFile,
 } from "@/stores/document-store";
+import {
+  documentBufferRegistry,
+  useHasFileContent,
+} from "@/stores/document-buffer-registry";
 import { createDebouncedContentPush } from "@/lib/editor/debounced-content-push";
 import { useScopedShortcut } from "../workspace-focus-context";
 import {
@@ -182,9 +186,8 @@ const log = createLogger("merge-view");
 const EDITOR_PUSH_INTERVAL_MS = 150;
 
 function getActiveFileContent(): string {
-  const state = useDocumentStore.getState();
-  const activeFile = state.files.find((f) => f.id === state.activeFileId);
-  return activeFile?.content ?? "";
+  const { activeFileId } = useDocumentStore.getState();
+  return documentBufferRegistry.getContent(activeFileId) ?? "";
 }
 
 /**
@@ -218,7 +221,6 @@ export function LatexEditor() {
   const activeFileId = useDocumentStore((s) => s.activeFileId);
   const projectRoot = useDocumentStore((s) => s.projectRoot);
   const setContent = useDocumentStore((s) => s.setContent);
-  const setCursorPosition = useDocumentStore((s) => s.setCursorPosition);
   const setSelectionRange = useDocumentStore((s) => s.setSelectionRange);
   const jumpToPosition = useDocumentStore((s) => s.jumpToPosition);
   const clearJumpRequest = useDocumentStore((s) => s.clearJumpRequest);
@@ -229,14 +231,14 @@ export function LatexEditor() {
   const _saveAllFiles = useDocumentStore((s) => s.saveAllFiles);
 
   const activeFile = files.find((f) => f.id === activeFileId);
-  const jobDescription = useDocumentStore((s) => {
-    const f = s.files.find(
+  const jdFileId = useMemo(() => {
+    const f = files.find(
       (file) =>
         file.name.toLowerCase() === "job_description.md" ||
         file.relativePath?.toLowerCase().endsWith("/job_description.md"),
     );
-    return f?.content?.trim() ?? "";
-  });
+    return f?.id ?? null;
+  }, [files]);
   const compiledPageCount = useDocumentStore((s) => {
     const rootId = resolvePreviewCompileRoot(
       s.projectRoot,
@@ -246,9 +248,11 @@ export function LatexEditor() {
     return s.compiledPageCounts.get(rootId) ?? null;
   });
   const isTextFile = activeFile ? isTextContent(activeFile.type) : false;
-  const activeFileContent = activeFile?.content;
+  const hasActiveFileContent = useHasFileContent(
+    isTextFile ? activeFileId : null,
+  );
   const isLargeFileNotLoaded =
-    isTextFile && activeFileContent === undefined && !!activeFile;
+    isTextFile && !hasActiveFileContent && !!activeFile;
   const loadFileContent = useDocumentStore((s) => s.loadFileContent);
 
   // History review state
@@ -348,7 +352,8 @@ export function LatexEditor() {
         const file = useDocumentStore
           .getState()
           .files.find((f) => f.id === fileId);
-        if (!file || file.content === content) return;
+        if (!file || documentBufferRegistry.getContent(fileId) === content)
+          return;
         useDocumentStore.getState().updateFileContent(fileId, content);
       },
     );
@@ -653,6 +658,10 @@ export function LatexEditor() {
       }
     }
     recountMatches(view, query);
+    if (!isSearchOpen || !activeFileId) return;
+    return documentBufferRegistry.subscribeFileContent(activeFileId, () => {
+      recountMatches(viewRef.current, query);
+    });
   }, [
     buildSearchQuery,
     recountMatches,
@@ -660,7 +669,7 @@ export function LatexEditor() {
     caseSensitive,
     wholeWord,
     useRegex,
-    activeFileContent,
+    isSearchOpen,
     activeFileId,
   ]);
 
@@ -773,7 +782,7 @@ export function LatexEditor() {
       }
       if (update.selectionSet) {
         const { from, to, head } = update.state.selection.main;
-        setCursorPosition(head);
+        documentBufferRegistry.setCursorPosition(head);
 
         // Compute toolbar position below the selection end
         // Skip toolbar for "select all" (Cmd+A) to avoid overlay issues
@@ -1018,7 +1027,9 @@ export function LatexEditor() {
                           (f) => f.id === docState.activeFileId,
                         );
                         const fileName = file?.relativePath ?? "main.tex";
-                        const content = file?.content;
+                        const content = file
+                          ? documentBufferRegistry.getContent(file.id)
+                          : undefined;
                         if (
                           useSettingsStore.getState().aiLintFix &&
                           canUseAiAssist() &&
@@ -1240,13 +1251,7 @@ export function LatexEditor() {
       view.destroy();
       viewRef.current = null;
     };
-  }, [
-    activeFileId,
-    isTextFile,
-    setContent,
-    setCursorPosition,
-    setSelectionRange,
-  ]);
+  }, [activeFileId, isTextFile, setContent, setSelectionRange]);
 
   // Refresh Typst linter immediately when compiler diagnostics update
   useEffect(() => {
@@ -1338,19 +1343,27 @@ export function LatexEditor() {
   }, [aiAssistEnabled, aiGrammarHints, activeFile?.type, activeFileId]);
 
   useEffect(() => {
-    const view = viewRef.current;
-    if (!view || !isTextFile || isMergeActiveRef.current) return;
-    const content = activeFileContent ?? "";
-    const currentContent = view.state.doc.toString();
-    if (currentContent !== content) {
-      // External content change (store-side edit, revert, file load):
-      // it supersedes any keystrokes not yet flushed to the store.
-      contentPushRef.current?.cancel();
-      view.dispatch({
-        changes: { from: 0, to: currentContent.length, insert: content },
-      });
-    }
-  }, [activeFileContent, isTextFile]);
+    if (!isTextFile || !activeFileId) return;
+    const syncExternalContent = () => {
+      const view = viewRef.current;
+      if (!view || isMergeActiveRef.current) return;
+      const content = documentBufferRegistry.getContent(activeFileId) ?? "";
+      const currentContent = view.state.doc.toString();
+      if (currentContent !== content) {
+        // External content change (store-side edit, revert, file load):
+        // it supersedes any keystrokes not yet flushed to the store.
+        contentPushRef.current?.cancel();
+        view.dispatch({
+          changes: { from: 0, to: currentContent.length, insert: content },
+        });
+      }
+    };
+    syncExternalContent();
+    return documentBufferRegistry.subscribeFileContent(
+      activeFileId,
+      syncExternalContent,
+    );
+  }, [activeFileId, isTextFile]);
 
   // === Drag-and-drop image insertion ===
   // OS file drops are delivered through Tauri's webview event (the browser's
@@ -1584,27 +1597,31 @@ export function LatexEditor() {
   }, [commentsForActiveFile]);
 
   // === Comments: dispatch active-comment-id based on cursor position so the
-  //     sidebar can highlight the matching row. ===
-  const cursorPosition = useDocumentStore((s) => s.cursorPosition);
+  //     sidebar can highlight the matching row without re-rendering LatexEditor. ===
   useEffect(() => {
-    if (!activeFileRelPath) {
-      window.dispatchEvent(
-        new CustomEvent("comments:active-set", { detail: { id: null } }),
+    const dispatchActiveComment = () => {
+      if (!activeFileRelPath) {
+        window.dispatchEvent(
+          new CustomEvent("comments:active-set", { detail: { id: null } }),
+        );
+        return;
+      }
+      const cursorPosition = documentBufferRegistry.getCursorPosition();
+      const hit = commentsForActiveFile.find(
+        (c) =>
+          c.status !== "rejected" &&
+          c.anchor.char_start <= cursorPosition &&
+          cursorPosition <= c.anchor.char_end,
       );
-      return;
-    }
-    const hit = commentsForActiveFile.find(
-      (c) =>
-        c.status !== "rejected" &&
-        c.anchor.char_start <= cursorPosition &&
-        cursorPosition <= c.anchor.char_end,
-    );
-    window.dispatchEvent(
-      new CustomEvent("comments:active-set", {
-        detail: { id: hit?.id ?? null },
-      }),
-    );
-  }, [cursorPosition, commentsForActiveFile, activeFileRelPath]);
+      window.dispatchEvent(
+        new CustomEvent("comments:active-set", {
+          detail: { id: hit?.id ?? null },
+        }),
+      );
+    };
+    dispatchActiveComment();
+    return documentBufferRegistry.subscribeCursor(dispatchActiveComment);
+  }, [commentsForActiveFile, activeFileRelPath]);
 
   // === Comments: keyboard shortcuts (Cmd+Shift+M / Cmd+Shift+S) and inline AI
   //     (Cmd+Shift+R/E/P for rephrase / expand / proofread). ===
@@ -1754,12 +1771,15 @@ export function LatexEditor() {
 
   const buildSelectionContext =
     useCallback((): PromptContextOverride | null => {
-      if (!selectionRange || !selectionLabel || !activeFile?.content) {
+      const content = activeFile
+        ? documentBufferRegistry.getContent(activeFile.id)
+        : undefined;
+      if (!selectionRange || !selectionLabel || !activeFile || !content) {
         return null;
       }
       const start = Math.min(selectionRange.start, selectionRange.end);
       const end = Math.max(selectionRange.start, selectionRange.end);
-      const selectedText = activeFile.content.slice(start, end);
+      const selectedText = content.slice(start, end);
       if (!selectedText) return null;
       return {
         label: selectionLabel,
@@ -1770,17 +1790,20 @@ export function LatexEditor() {
 
   const buildInlineEditSelection =
     useCallback((): InlineEditSelection | null => {
-      if (!selectionRange || !selectionLabel || !activeFile?.content) {
+      const content = activeFile
+        ? documentBufferRegistry.getContent(activeFile.id)
+        : undefined;
+      if (!selectionRange || !selectionLabel || !activeFile || !content) {
         return null;
       }
       const from = Math.min(selectionRange.start, selectionRange.end);
       const to = Math.max(selectionRange.start, selectionRange.end);
-      const selectedText = activeFile.content.slice(from, to);
+      const selectedText = content.slice(from, to);
       if (!selectedText.trim()) return null;
       return {
         filePath: activeFile.relativePath,
         absolutePath: activeFile.absolutePath,
-        content: activeFile.content,
+        content,
         from,
         to,
         selectedText,
@@ -1789,10 +1812,13 @@ export function LatexEditor() {
     }, [selectionRange, selectionLabel, activeFile]);
 
   const selectionBulletStats = useMemo(() => {
-    if (!selectionRange || !activeFile?.content) return null;
+    const content = activeFile
+      ? documentBufferRegistry.getContent(activeFile.id)
+      : undefined;
+    if (!selectionRange || !content) return null;
     const from = Math.min(selectionRange.start, selectionRange.end);
     const to = Math.max(selectionRange.start, selectionRange.end);
-    return analyzeSelectionBullets(activeFile.content, from, to);
+    return analyzeSelectionBullets(content, from, to);
   }, [selectionRange, activeFile]);
 
   const effectiveBulletCount = useMemo(() => {
@@ -1817,20 +1843,26 @@ export function LatexEditor() {
 
   useEffect(() => {
     if (showResumeBulletAdjust) {
+      const activeContent = activeFile
+        ? documentBufferRegistry.getContent(activeFile.id)
+        : undefined;
+      const jdText = jdFileId
+        ? (documentBufferRegistry.getContent(jdFileId)?.trim() ?? "")
+        : "";
       const recommended = selectionBulletStats?.block
         ? recommendedBulletTarget(
             {
               bulletText:
-                activeFile?.content?.slice(
+                activeContent?.slice(
                   selectionBulletStats.block.start,
                   selectionBulletStats.block.end,
                 ) ?? "",
               itemCount: effectiveBulletCount,
               compiledPageCount,
-              hasJobDescription: jobDescription.length > 0,
+              hasJobDescription: jdText.length > 0,
             },
             analyzeBulletQuality(
-              activeFile?.content?.slice(
+              activeContent?.slice(
                 selectionBulletStats.block.start,
                 selectionBulletStats.block.end,
               ) ?? "",
@@ -1844,9 +1876,9 @@ export function LatexEditor() {
     effectiveBulletCount,
     selectionRange,
     selectionBulletStats,
-    activeFile?.content,
+    activeFile,
     compiledPageCount,
-    jobDescription,
+    jdFileId,
   ]);
 
   const dismissSelectionToolbar = useCallback(() => {
@@ -1947,20 +1979,19 @@ export function LatexEditor() {
     env?: BulletListEnv;
   } | null => {
     const base = buildInlineEditSelection();
-    if (!base || !activeFile?.content) return null;
+    const content = activeFile
+      ? documentBufferRegistry.getContent(activeFile.id)
+      : undefined;
+    if (!base || !content) return null;
 
-    const stats = analyzeSelectionBullets(
-      activeFile.content,
-      base.from,
-      base.to,
-    );
+    const stats = analyzeSelectionBullets(content, base.from, base.to);
     const block = stats.block;
     if (
       block &&
       stats.selectedCount > 0 &&
       stats.selectedCount < block.itemCount
     ) {
-      const blockText = activeFile.content.slice(block.start, block.end);
+      const blockText = content.slice(block.start, block.end);
       return {
         selection: {
           ...base,
@@ -1982,12 +2013,15 @@ export function LatexEditor() {
 
   const expandSelectionToBulletBlock = useCallback(() => {
     const view = viewRef.current;
-    if (!view || !activeFile?.content || spaceKind !== "resume") return;
+    const content = activeFile
+      ? documentBufferRegistry.getContent(activeFile.id)
+      : undefined;
+    if (!view || !content || spaceKind !== "resume") return;
 
     const sel = view.state.selection.main;
     const anchor =
       sel.from === sel.to ? sel.head : Math.floor((sel.from + sel.to) / 2);
-    const block = findEnclosingBulletList(activeFile.content, anchor);
+    const block = findEnclosingBulletList(content, anchor);
     if (!block) return;
 
     view.dispatch({
@@ -2019,9 +2053,12 @@ export function LatexEditor() {
       const edit = buildBulletEditSelection();
       if (!edit || targetCount === edit.currentCount) return;
 
+      const content = activeFile
+        ? documentBufferRegistry.getContent(activeFile.id)
+        : undefined;
       const role =
-        activeFile?.content && edit.selection
-          ? findRoleContextBefore(activeFile.content, edit.selection.from)
+        content && edit.selection
+          ? findRoleContextBefore(content, edit.selection.from)
           : null;
 
       const instruction = buildBulletCountInstruction(
@@ -2036,7 +2073,7 @@ export function LatexEditor() {
         bulletCountSuccessMessage(edit.currentCount, targetCount),
       );
     },
-    [buildBulletEditSelection, runSelectionInlineEdit, activeFile?.content],
+    [buildBulletEditSelection, runSelectionInlineEdit, activeFile],
   );
 
   const handleToolbarSendPrompt = useCallback(
@@ -2063,15 +2100,21 @@ export function LatexEditor() {
       return null;
     }
     const block = selectionBulletStats.block;
-    const bulletText = activeFile?.content?.slice(block.start, block.end) ?? "";
-    const role = activeFile?.content
-      ? findRoleContextBefore(activeFile.content, block.start)
+    const activeContent = activeFile
+      ? documentBufferRegistry.getContent(activeFile.id)
+      : undefined;
+    const jdText = jdFileId
+      ? (documentBufferRegistry.getContent(jdFileId)?.trim() ?? "")
+      : "";
+    const bulletText = activeContent?.slice(block.start, block.end) ?? "";
+    const role = activeContent
+      ? findRoleContextBefore(activeContent, block.start)
       : null;
     const context = {
       bulletText,
       itemCount: effectiveBulletCount,
       compiledPageCount,
-      hasJobDescription: jobDescription.length > 0,
+      hasJobDescription: jdText.length > 0,
       roleLabel: role?.label,
     };
     const quality = analyzeBulletQuality(bulletText);
@@ -2094,10 +2137,10 @@ export function LatexEditor() {
   }, [
     showResumeBulletAdjust,
     selectionBulletStats,
-    activeFile?.content,
+    activeFile,
     effectiveBulletCount,
     compiledPageCount,
-    jobDescription,
+    jdFileId,
   ]);
 
   const handleBulletAiSuggestion = useCallback(
@@ -2337,7 +2380,9 @@ export function LatexEditor() {
   const handleFixLintWithAi = useCallback(
     async (message: string, line: number) => {
       const file = activeFile;
-      const content = file?.content;
+      const content = file
+        ? documentBufferRegistry.getContent(file.id)
+        : undefined;
       if (!file || content == null || !file.absolutePath) return;
       try {
         await applyLintLineFix({
@@ -2368,7 +2413,9 @@ export function LatexEditor() {
 
   const handleFixAllLintWithAi = useCallback(async () => {
     const file = activeFile;
-    const content = file?.content;
+    const content = file
+      ? documentBufferRegistry.getContent(file.id)
+      : undefined;
     if (
       !file ||
       content == null ||
@@ -2496,15 +2543,18 @@ export function LatexEditor() {
                 void handleFixLintWithAi(message, line);
               }}
               onFixSpanWithAi={(d) => {
-                if (!activeFile?.content) return;
+                const content = activeFile
+                  ? documentBufferRegistry.getContent(activeFile.id)
+                  : undefined;
+                if (!activeFile || !content) return;
                 const from = Math.min(d.from, d.to);
                 const to = Math.max(d.from, d.to);
-                const selectedText = activeFile.content.slice(from, to);
+                const selectedText = content.slice(from, to);
                 if (!selectedText.trim()) return;
                 const selection: InlineEditSelection = {
                   filePath: activeFile.relativePath,
                   absolutePath: activeFile.absolutePath,
-                  content: activeFile.content,
+                  content,
                   from,
                   to,
                   selectedText,
@@ -2846,8 +2896,8 @@ export function LatexEditor() {
         !reviewingSnapshot &&
         activeFile && (
           <>
-            <EditorAiSuggestions content={activeFileContent ?? ""} />
-            <EditorStatusBar content={activeFileContent ?? ""} />
+            <EditorAiSuggestions />
+            <EditorStatusBar />
           </>
         )}
       {/* History label dialog */}

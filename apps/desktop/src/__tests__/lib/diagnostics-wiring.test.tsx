@@ -1,4 +1,5 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
+import { documentBufferRegistry } from "@/stores/document-buffer-registry";
 import { render, screen, fireEvent, act } from "@testing-library/react";
 
 const forceLintingMock = vi.fn();
@@ -81,6 +82,17 @@ import { WorkspaceLayout } from "@/components/workspace/workspace-layout";
 import { LatexEditor } from "@/components/workspace/editor/latex-editor";
 import { TooltipProvider } from "@/components/ui/tooltip";
 
+const SAMPLE_TEX_CONTENTS: Record<string, string> = {
+  main_tex: [
+    "\\documentclass{article}",
+    "\\begin{document}",
+    "Hello",
+    "\\badcommand",
+    "\\end{document}",
+  ].join("\n"),
+  chapter_tex: ["Line 1", "Line 2", "Line 3", "Line 4 error here"].join("\n"),
+};
+
 const SAMPLE_TEX_FILES = [
   {
     id: "main_tex",
@@ -88,14 +100,6 @@ const SAMPLE_TEX_FILES = [
     relativePath: "main.tex",
     absolutePath: "/proj/main.tex",
     type: "tex" as const,
-    isDirty: false,
-    content: [
-      "\\documentclass{article}",
-      "\\begin{document}",
-      "Hello",
-      "\\badcommand",
-      "\\end{document}",
-    ].join("\n"),
   },
   {
     id: "chapter_tex",
@@ -103,8 +107,6 @@ const SAMPLE_TEX_FILES = [
     relativePath: "chapters/intro.tex",
     absolutePath: "/proj/chapters/intro.tex",
     type: "tex" as const,
-    isDirty: false,
-    content: ["Line 1", "Line 2", "Line 3", "Line 4 error here"].join("\n"),
   },
 ];
 
@@ -113,6 +115,10 @@ describe("Diagnostics wiring (Typst registry & LaTeX parser)", () => {
     vi.clearAllMocks();
     clearTypstDiagnostics();
     clearPdfBytesCache();
+    documentBufferRegistry.clear();
+    for (const [id, content] of Object.entries(SAMPLE_TEX_CONTENTS)) {
+      documentBufferRegistry.loadBuffer(id, content);
+    }
     useEditorTabsStore.getState().resetTabs();
     useSettingsStore.setState({
       compilerBackend: "tectonic",
@@ -211,6 +217,10 @@ describe("Diagnostics wiring (Typst registry & LaTeX parser)", () => {
   });
 
   it("PdfPreview stale-PDF overlay renders clickable Typst diagnostic rows", () => {
+    documentBufferRegistry.loadBuffer(
+      "main_typ",
+      "= Title\nLine 2\n#broken()\n",
+    );
     useDocumentStore.setState({
       activeFileId: "main_typ",
       files: [
@@ -220,8 +230,6 @@ describe("Diagnostics wiring (Typst registry & LaTeX parser)", () => {
           relativePath: "main.typ",
           absolutePath: "/proj/main.typ",
           type: "typst",
-          isDirty: false,
-          content: "= Title\nLine 2\n#broken()\n",
         },
       ],
       compileError: "main.typ:3 — unknown variable: broken",
@@ -322,6 +330,7 @@ describe("Diagnostics wiring (Typst registry & LaTeX parser)", () => {
   });
 
   it("LatexEditor triggers forceLinting when typstDiagnosticsRegistry updates for .typ files", () => {
+    documentBufferRegistry.loadBuffer("main_typ", "= Heading\n#foo()");
     useDocumentStore.setState({
       activeFileId: "main_typ",
       files: [
@@ -331,8 +340,6 @@ describe("Diagnostics wiring (Typst registry & LaTeX parser)", () => {
           relativePath: "main.typ",
           absolutePath: "/proj/main.typ",
           type: "typst",
-          isDirty: false,
-          content: "= Heading\n#foo()",
         },
       ],
     });

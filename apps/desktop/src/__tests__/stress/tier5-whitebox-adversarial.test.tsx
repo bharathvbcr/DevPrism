@@ -1,4 +1,5 @@
 import { beforeEach, describe, expect, it, vi, afterEach } from "vitest";
+import { documentBufferRegistry } from "@/stores/document-buffer-registry";
 import {
   render,
   screen,
@@ -268,6 +269,9 @@ describe("Tier 5 White-Box Adversarial Coverage Hardening Suite", () => {
       useEditorTabsStore.getState().openTab({ id: "f1", path: "main.typ" });
       useEditorTabsStore.getState().setDirty("f1", true);
 
+      documentBufferRegistry.clear();
+      documentBufferRegistry.updateBuffer("f1", "= Valid Content");
+      documentBufferRegistry.updateBuffer("f2", null as unknown as string);
       useDocumentStore.setState({
         files: [
           {
@@ -275,19 +279,14 @@ describe("Tier 5 White-Box Adversarial Coverage Hardening Suite", () => {
             name: "main.typ",
             relativePath: "main.typ",
             absolutePath: "/project/main.typ",
-            content: "= Valid Content",
             type: "typst",
-            isDirty: true,
           },
           {
             id: "f2",
             name: "broken.typ",
             relativePath: "broken.typ",
             absolutePath: "/project/broken.typ",
-            // Corrupt non-string content (e.g. unread binary file)
-            content: null as unknown as string,
             type: "typst",
-            isDirty: true,
           },
         ],
       });
@@ -360,6 +359,12 @@ Title after comment}
     });
 
     it("verifies scroll-spy active heading lookup behavior when cursor is at line 0 before headings", () => {
+      documentBufferRegistry.clear();
+      documentBufferRegistry.loadBuffer(
+        "doc1",
+        "\n\n\n\n\n= Chapter 1\nText here\n= Chapter 2",
+      );
+      documentBufferRegistry.setCursorPosition(0);
       useDocumentStore.setState({
         files: [
           {
@@ -367,13 +372,10 @@ Title after comment}
             name: "main.typ",
             relativePath: "main.typ",
             absolutePath: "/project/main.typ",
-            content: "\n\n\n\n\n= Chapter 1\nText here\n= Chapter 2",
             type: "typst",
-            isDirty: false,
           },
         ],
         activeFileId: "doc1",
-        cursorPosition: 0, // Cursor is at offset 0, before "= Chapter 1" at offset 5
       });
 
       const { container } = render(<OutlinePanel />);

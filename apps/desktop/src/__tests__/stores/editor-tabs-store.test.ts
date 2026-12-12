@@ -4,6 +4,7 @@ import {
   EditorTabsStore,
   buildMultiTabCompileOverlay,
 } from "@/stores/editor-tabs-store";
+import { documentBufferRegistry } from "@/stores/document-buffer-registry";
 import { useDocumentStore } from "@/stores/document-store";
 
 describe("editor-tabs-store", () => {
@@ -219,6 +220,9 @@ describe("editor-tabs-store", () => {
 
   describe("buildMultiTabCompileOverlay", () => {
     it("aggregates dirty document store files into an overlay record", () => {
+      documentBufferRegistry.clear();
+      documentBufferRegistry.loadBuffer("f1", "= Clean Content");
+      documentBufferRegistry.updateBuffer("f2", "= Unsaved Edits");
       useDocumentStore.setState({
         files: [
           {
@@ -226,18 +230,14 @@ describe("editor-tabs-store", () => {
             name: "main.typ",
             relativePath: "main.typ",
             absolutePath: "/workspace/main.typ",
-            content: "= Clean Content",
             type: "typst",
-            isDirty: false,
           },
           {
             id: "f2",
             name: "chapter1.typ",
             relativePath: "chapter1.typ",
             absolutePath: "/workspace/chapter1.typ",
-            content: "= Unsaved Edits",
             type: "typst",
-            isDirty: true,
           },
         ],
         activeFileId: "f2",

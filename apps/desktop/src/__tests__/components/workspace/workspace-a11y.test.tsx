@@ -1,4 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
+import { documentBufferRegistry } from "@/stores/document-buffer-registry";
 import {
   fireEvent,
   render,
@@ -117,6 +118,12 @@ describe("Workspace Components Accessibility", () => {
       aiCompileAssist: false,
       agentBackend: "claude-code",
     });
+    documentBufferRegistry.clear();
+    documentBufferRegistry.loadBuffer(
+      "main.typ",
+      "= Introduction\n== Background\n= Methods\n",
+    );
+    documentBufferRegistry.setCursorPosition(0);
     useDocumentStore.setState({
       projectRoot: "/mock/project",
       activeFileId: "main.typ",
@@ -126,15 +133,12 @@ describe("Workspace Components Accessibility", () => {
           name: "main.typ",
           relativePath: "main.typ",
           absolutePath: "/mock/project/main.typ",
-          content: "= Introduction\n== Background\n= Methods\n",
           type: "typst",
-          isDirty: false,
         },
       ],
       compileError: null,
       isCompiling: false,
       pdfRevision: 0,
-      cursorPosition: 0,
     });
     useEditorTabsStore.setState({
       tabs: [],

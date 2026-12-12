@@ -1,6 +1,7 @@
 import { useRef, useState } from "react";
 import { Loader2Icon, SparklesIcon, XIcon } from "lucide-react";
 import { useDocumentStore } from "@/stores/document-store";
+import { useFileContent } from "@/stores/document-buffer-registry";
 import { canUseAiAssist, summarizeSection } from "@/lib/ai-assist";
 import { useSettingsStore } from "@/stores/settings-store";
 import { PdfPreview } from "./pdf-preview";
@@ -102,6 +103,16 @@ export function ArtifactPreview() {
   const files = useDocumentStore((s) => s.files);
 
   const activeFile = files.find((f) => f.id === activeFileId);
+  const isPdfPreviewFile =
+    activeFile != null &&
+    (activeFile.type === "tex" ||
+      activeFile.type === "typst" ||
+      activeFile.name.endsWith(".tex") ||
+      activeFile.name.endsWith(".ltx") ||
+      activeFile.name.endsWith(".typ"));
+  const textContent =
+    useFileContent(activeFile && !isPdfPreviewFile ? activeFile.id : null) ??
+    "";
 
   if (!activeFile) {
     return (
@@ -114,13 +125,7 @@ export function ArtifactPreview() {
   }
 
   // LaTeX and Typst sources both render to a PDF preview.
-  if (
-    activeFile.type === "tex" ||
-    activeFile.type === "typst" ||
-    activeFile.name.endsWith(".tex") ||
-    activeFile.name.endsWith(".ltx") ||
-    activeFile.name.endsWith(".typ")
-  ) {
+  if (isPdfPreviewFile) {
     return <PdfPreview />;
   }
 
@@ -130,10 +135,10 @@ export function ArtifactPreview() {
       <div className="flex h-full flex-col bg-background">
         <div className="flex h-12 shrink-0 items-center justify-between border-b bg-muted/10 px-4">
           <div className="font-medium text-sm">Markdown Preview</div>
-          <ArtifactSummarize content={activeFile.content || ""} />
+          <ArtifactSummarize content={textContent} />
         </div>
         <ScrollArea className="prose prose-sm dark:prose-invert max-w-none flex-1 p-6">
-          <ReactMarkdown>{activeFile.content || ""}</ReactMarkdown>
+          <ReactMarkdown>{textContent}</ReactMarkdown>
         </ScrollArea>
       </div>
     );
@@ -147,11 +152,11 @@ export function ArtifactPreview() {
         <div className="font-medium text-sm">
           Code Preview ({activeFile.name})
         </div>
-        <ArtifactSummarize content={activeFile.content || ""} />
+        <ArtifactSummarize content={textContent} />
       </div>
       <ScrollArea className="flex-1 p-6">
         <pre className="whitespace-pre-wrap break-words rounded-md border bg-muted/30 p-4 font-mono text-sm">
-          <code>{activeFile.content || ""}</code>
+          <code>{textContent}</code>
         </pre>
       </ScrollArea>
     </div>

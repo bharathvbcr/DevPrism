@@ -9,7 +9,11 @@ import {
   setCompileRootPreference,
 } from "@/lib/compile-root-preference";
 
-function texFile(id: string, name: string, content: string): ProjectFile {
+function texFile(
+  id: string,
+  name: string,
+  content: string,
+): ProjectFile & { content: string } {
   return {
     id,
     name,
@@ -17,7 +21,6 @@ function texFile(id: string, name: string, content: string): ProjectFile {
     absolutePath: `/proj/${name}`,
     type: "tex",
     content,
-    isDirty: false,
   };
 }
 

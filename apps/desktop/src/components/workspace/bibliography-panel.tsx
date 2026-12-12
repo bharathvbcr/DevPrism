@@ -12,6 +12,10 @@ import {
 } from "lucide-react";
 import { canUseAiAssist, completeBibEntryFields } from "@/lib/ai-assist";
 import { useDocumentStore } from "@/stores/document-store";
+import {
+  documentBufferRegistry,
+  useContentGeneration,
+} from "@/stores/document-buffer-registry";
 import { createFileOnDisk } from "@/lib/tauri/fs";
 import {
   appendBibEntry,
@@ -107,12 +111,15 @@ export function BibliographyPanel() {
     () => files.filter((f) => f.type === "bib"),
     [files],
   );
+  const contentGeneration = useContentGeneration();
 
   const entries = useMemo(() => {
+    void contentGeneration;
     const all: IndexedEntry[] = [];
     for (const f of bibFiles) {
-      if (!f.content) continue;
-      for (const e of parseBibFile(f.content)) {
+      const content = documentBufferRegistry.getContent(f.id);
+      if (!content) continue;
+      for (const e of parseBibFile(content)) {
         all.push({
           ...e,
           bibFileId: f.id,
@@ -129,18 +136,21 @@ export function BibliographyPanel() {
         .toLowerCase();
       return haystack.includes(q);
     });
-  }, [bibFiles, query]);
+  }, [bibFiles, query, contentGeneration]);
 
   const writeBib = (fileId: string, content: string) => {
     updateFileContent(fileId, content);
   };
 
   const existingKeys = useMemo(() => {
+    void contentGeneration;
     const fileId = newEntry.bibFileId || bibFiles[0]?.id;
-    const file = files.find((f) => f.id === fileId);
-    if (!file?.content) return [] as string[];
-    return parseBibFile(file.content).map((e) => e.key);
-  }, [files, bibFiles, newEntry.bibFileId]);
+    const content = fileId
+      ? documentBufferRegistry.getContent(fileId)
+      : undefined;
+    if (!content) return [] as string[];
+    return parseBibFile(content).map((e) => e.key);
+  }, [bibFiles, newEntry.bibFileId, contentGeneration]);
 
   const trimmedKey = newEntry.key.trim();
   const keyValid = trimmedKey === "" || /^[A-Za-z0-9_:-]+$/.test(trimmedKey);
@@ -150,9 +160,9 @@ export function BibliographyPanel() {
     entry: IndexedEntry,
     fields: Record<string, string>,
   ) => {
-    const file = files.find((f) => f.id === entry.bibFileId);
-    if (!file?.content) return;
-    const updated = replaceBibEntry(file.content, entry, {
+    const content = documentBufferRegistry.getContent(entry.bibFileId);
+    if (!content) return;
+    const updated = replaceBibEntry(content, entry, {
       key: entry.key,
       type: entry.type,
       fields,
@@ -162,9 +172,9 @@ export function BibliographyPanel() {
   };
 
   const handleDelete = (entry: IndexedEntry) => {
-    const file = files.find((f) => f.id === entry.bibFileId);
-    if (!file?.content) return;
-    writeBib(entry.bibFileId, removeBibEntry(file.content, entry));
+    const content = documentBufferRegistry.getContent(entry.bibFileId);
+    if (!content) return;
+    writeBib(entry.bibFileId, removeBibEntry(content, entry));
     if (expandedKey === `${entry.bibFileId}:${entry.key}`) {
       setExpandedKey(null);
     }
@@ -202,11 +212,14 @@ export function BibliographyPanel() {
     if (newEntry.title.trim()) fields.title = newEntry.title.trim();
     if (newEntry.author.trim()) fields.author = newEntry.author.trim();
     if (newEntry.year.trim()) fields.year = newEntry.year.trim();
-    const body = appendBibEntry(file?.content ?? "", {
-      key: newEntry.key.trim(),
-      type: newEntry.type,
-      fields,
-    });
+    const body = appendBibEntry(
+      documentBufferRegistry.getContent(fileId) ?? "",
+      {
+        key: newEntry.key.trim(),
+        type: newEntry.type,
+        fields,
+      },
+    );
     writeBib(fileId, body);
     setAddOpen(false);
     setNewEntry({
@@ -285,7 +298,7 @@ export function BibliographyPanel() {
     if (!fileId || !pasteText.trim()) return;
     const file = files.find((f) => f.id === fileId);
     const { content, added, skipped } = importBibEntries(
-      file?.content ?? "",
+      documentBufferRegistry.getContent(fileId) ?? "",
       pasteText,
     );
     if (added === 0) {
@@ -786,13 +799,19 @@ function EntryEditor({
 }
 
 export function BibliographyHeader() {
-  const count = useDocumentStore((s) => {
+  const files = useDocumentStore((s) => s.files);
+  const contentGeneration = useContentGeneration();
+  const count = useMemo(() => {
+    void contentGeneration;
     let n = 0;
-    for (const f of s.files) {
-      if (f.type === "bib" && f.content) n += parseBibFile(f.content).length;
+    for (const f of files) {
+      if (f.type === "bib") {
+        const content = documentBufferRegistry.getContent(f.id);
+        if (content) n += parseBibFile(content).length;
+      }
     }
     return n;
-  });
+  }, [files, contentGeneration]);
 
   return (
     <div className="flex h-8 w-full items-center gap-1.5 px-3 text-muted-foreground text-xs uppercase tracking-wider">

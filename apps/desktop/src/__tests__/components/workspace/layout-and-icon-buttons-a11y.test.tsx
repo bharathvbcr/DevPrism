@@ -50,12 +50,18 @@ vi.mock("@/components/workspace/panel-resize-handle", () => ({
 
 import { WorkspaceLayout } from "@/components/workspace/workspace-layout";
 import { TooltipProvider } from "@/components/ui/tooltip";
+import { documentBufferRegistry } from "@/stores/document-buffer-registry";
 import { useDocumentStore } from "@/stores/document-store";
 
 describe("WorkspaceLayout Resize Handles Accessibility", () => {
   beforeEach(() => {
     vi.clearAllMocks();
     localStorage.clear();
+    documentBufferRegistry.clear();
+    documentBufferRegistry.loadBuffer(
+      "main.tex",
+      "\\documentclass{article}\\begin{document}Hi\\end{document}",
+    );
     useDocumentStore.setState({
       initialized: true,
       projectRoot: "/mock/project",
@@ -66,9 +72,7 @@ describe("WorkspaceLayout Resize Handles Accessibility", () => {
           name: "main.tex",
           relativePath: "main.tex",
           absolutePath: "/mock/project/main.tex",
-          content: "\\documentclass{article}\\begin{document}Hi\\end{document}",
           type: "tex",
-          isDirty: false,
         },
       ],
     });

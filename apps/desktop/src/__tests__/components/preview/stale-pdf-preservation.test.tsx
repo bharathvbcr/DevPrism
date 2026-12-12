@@ -1,6 +1,7 @@
 import { describe, it, expect, vi, beforeEach } from "vitest";
 import { render, screen } from "@testing-library/react";
 import { PdfPreview } from "@/components/workspace/preview/pdf-preview";
+import { documentBufferRegistry } from "@/stores/document-buffer-registry";
 import { useDocumentStore, clearPdfBytesCache } from "@/stores/document-store";
 import { useSettingsStore } from "@/stores/settings-store";
 
@@ -61,6 +62,8 @@ describe("Feature 12: Stale PDF Preservation in PdfPreview", () => {
       agentBackend: "claude-code",
     });
 
+    documentBufferRegistry.clear();
+    documentBufferRegistry.loadBuffer("root_typ", "= Main Typst File");
     useDocumentStore.setState({
       projectRoot: "/mock/project",
       activeFileId: "root_typ",
@@ -71,8 +74,6 @@ describe("Feature 12: Stale PDF Preservation in PdfPreview", () => {
           relativePath: "main.typ",
           absolutePath: "/mock/project/main.typ",
           type: "typst",
-          isDirty: false,
-          content: "= Main Typst File",
         },
       ],
       compileError: null,

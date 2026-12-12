@@ -19,6 +19,7 @@ import {
 } from "@/lib/ollama";
 import { useOllamaStatus } from "@/hooks/use-ollama-status";
 import { useDocumentStore } from "@/stores/document-store";
+import { documentBufferRegistry } from "@/stores/document-buffer-registry";
 import { ChatStarterChips } from "./chat-starter-chips";
 import { cn } from "@/lib/utils";
 
@@ -47,7 +48,15 @@ export const NativeOllamaEmptyState: FC = () => {
   const ready = connected && chatModels > 0;
 
   const starterPrompts = useSyncExternalStore(
-    useDocumentStore.subscribe,
+    (onStoreChange) => {
+      const unsubDoc = useDocumentStore.subscribe(onStoreChange);
+      const unsubBuf =
+        documentBufferRegistry.subscribeAnyContentChange(onStoreChange);
+      return () => {
+        unsubDoc();
+        unsubBuf();
+      };
+    },
     buildChatStarterPromptsFromStore,
     buildChatStarterPromptsFromStore,
   );

@@ -8,6 +8,7 @@ import {
 } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import type { VariantInfo } from "@/lib/tauri/variants";
+import { documentBufferRegistry } from "@/stores/document-buffer-registry";
 import {
   createEmptyBlock,
   createEmptyPersona,
@@ -86,6 +87,11 @@ describe("Delete confirmations and guarded TailoringStudioModal lifecycle", () =
       delete listeners[key];
     }
 
+    documentBufferRegistry.clear();
+    documentBufferRegistry.loadBuffer(
+      "main.typ",
+      "= Master Resume\n- Built scalable systems",
+    );
     useDocumentStore.setState({
       projectRoot: "/projects/resume",
       files: [
@@ -94,9 +100,7 @@ describe("Delete confirmations and guarded TailoringStudioModal lifecycle", () =
           name: "main.typ",
           relativePath: "main.typ",
           absolutePath: "/projects/resume/main.typ",
-          content: "= Master Resume\n- Built scalable systems",
           type: "typst",
-          isDirty: false,
         },
       ],
       activeFileId: "main.typ",

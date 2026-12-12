@@ -14,6 +14,7 @@ import {
   SIDEBAR_SECTION_STORAGE_KEY,
 } from "@/components/workspace/sidebar";
 import { OPEN_SIDEBAR_SECTION_EVENT } from "@/components/command-palette";
+import { documentBufferRegistry } from "@/stores/document-buffer-registry";
 import { useDocumentStore } from "@/stores/document-store";
 import { useCommentsStore } from "@/stores/comments-store";
 import { useVariantsStore } from "@/stores/variants-store";
@@ -182,6 +183,8 @@ describe("WorkspaceLayout consolidated Activity Bar navigation", () => {
     });
     vi.spyOn(window, "cancelAnimationFrame").mockImplementation(() => {});
 
+    documentBufferRegistry.clear();
+    documentBufferRegistry.loadBuffer("main.tex", "\\section{Intro}");
     useDocumentStore.setState({
       initialized: true,
       projectRoot: "/tmp/research-paper",
@@ -192,8 +195,6 @@ describe("WorkspaceLayout consolidated Activity Bar navigation", () => {
           relativePath: "main.tex",
           absolutePath: "/tmp/research-paper/main.tex",
           type: "tex",
-          content: "\\section{Intro}",
-          isDirty: false,
         },
       ],
       folders: [],

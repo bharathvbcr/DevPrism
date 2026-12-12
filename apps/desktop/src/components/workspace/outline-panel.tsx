@@ -13,6 +13,10 @@ import { Input } from "@/components/ui/input";
 import { Button } from "@/components/ui/button";
 import { useDocumentStore } from "@/stores/document-store";
 import {
+  useCursorPosition,
+  useFileContent,
+} from "@/stores/document-buffer-registry";
+import {
   parseDocumentOutline,
   buildOutlineTree,
   type OutlineItem,
@@ -113,7 +117,8 @@ export const OutlinePanel: React.FC<{ className?: string }> = ({
 
   const activeFileId = useDocumentStore((s) => s.activeFileId);
   const files = useDocumentStore((s) => s.files);
-  const cursorPosition = useDocumentStore((s) => s.cursorPosition);
+  const activeFileContent = useFileContent(activeFileId);
+  const cursorPosition = useCursorPosition();
 
   const activeFile = useMemo(
     () => files.find((f) => f.id === activeFileId),
@@ -132,9 +137,9 @@ export const OutlinePanel: React.FC<{ className?: string }> = ({
   }, [activeFile]);
 
   const outlineItems = useMemo<OutlineItem[]>(() => {
-    if (!activeFile?.content) return [];
-    return parseDocumentOutline(activeFile.content, documentLanguage);
-  }, [activeFile?.content, documentLanguage]);
+    if (!activeFileContent) return [];
+    return parseDocumentOutline(activeFileContent, documentLanguage);
+  }, [activeFileContent, documentLanguage]);
 
   // Find active heading based on cursorPosition (scroll-spy)
   const activeItemId = useMemo<string | null>(() => {

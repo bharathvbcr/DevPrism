@@ -1,4 +1,5 @@
 import { invoke } from "@tauri-apps/api/core";
+import { documentBufferRegistry } from "@/stores/document-buffer-registry";
 import { useDocumentStore, getPdfBytes } from "@/stores/document-store";
 import { resolveCompileTarget } from "@/lib/compile-targets";
 import { usePersonalizationStore } from "@/stores/personalization-store";
@@ -135,7 +136,9 @@ export function buildCompileStateContext(): string | null {
   // stale PDF succeeded.
   const unattributed = hasPdf && lastGen === undefined;
   const stale =
-    hasPdf && (lastGen === undefined || doc.contentGeneration !== lastGen);
+    hasPdf &&
+    (lastGen === undefined ||
+      documentBufferRegistry.getContentGeneration() !== lastGen);
 
   if (cachedError) {
     const parsed = parseCompileErrors(cachedError, targetPath);
@@ -204,8 +207,11 @@ export async function compileLatex(
   try {
     const docState = useDocumentStore.getState();
     const file = docState.files.find((f) => f.relativePath === mainFile);
-    if (file?.content) {
-      const match = file.content.match(
+    const fileContent = file
+      ? documentBufferRegistry.getContent(file.id)
+      : undefined;
+    if (fileContent) {
+      const match = fileContent.match(
         /\\documentclass(?:\[[^\]]*\])?\{([^}]+)\}/,
       );
       if (match?.[1]) {

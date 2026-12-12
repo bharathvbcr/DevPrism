@@ -14,6 +14,10 @@ import {
   TooltipTrigger,
 } from "@/components/ui/tooltip";
 import { useDocumentStore } from "@/stores/document-store";
+import {
+  documentBufferRegistry,
+  useFileContent,
+} from "@/stores/document-buffer-registry";
 import { useSettingsStore } from "@/stores/settings-store";
 import { canUseAiAssist, summarizeSection } from "@/lib/ai-assist";
 import { cn } from "@/lib/utils";
@@ -123,10 +127,18 @@ export function DocumentOutline({
   const activeFileId = useDocumentStore((s) => s.activeFileId);
   const files = useDocumentStore((s) => s.files);
   const activeFile = files.find((file) => file.id === activeFileId);
+  const isOutlineable =
+    activeFile?.type === "tex" || activeFile?.type === "typst";
+  const activeContent = useFileContent(
+    open && isOutlineable ? activeFileId : null,
+  );
   const activeSource = useMemo(() => {
-    if (activeFile?.type !== "tex" && activeFile?.type !== "typst") return null;
-    return { kind: activeFile.type, content: activeFile.content ?? "" };
-  }, [activeFile?.type, activeFile?.content]);
+    if (!isOutlineable || !activeFile) return null;
+    return {
+      kind: activeFile.type as "tex" | "typst",
+      content: activeContent ?? "",
+    };
+  }, [isOutlineable, activeFile, activeContent]);
 
   const outline = useMemo(() => {
     if (!activeSource) return [];
@@ -160,10 +172,13 @@ export function DocumentOutline({
   };
 
   const handleSummarize = async () => {
-    if (!activeSource?.content || summarizing || !canUseAiAssist()) return;
+    const liveContent = activeFile
+      ? (documentBufferRegistry.getContent(activeFile.id) ?? "")
+      : "";
+    if (!liveContent || summarizing || !canUseAiAssist()) return;
     setSummarizing(true);
     try {
-      const text = await summarizeSection(activeSource.content);
+      const text = await summarizeSection(liveContent);
       setSummary(text);
     } catch (err) {
       showWorkspaceError(

@@ -10,6 +10,10 @@ import {
 } from "lucide-react";
 import { useClaudeChatStore } from "@/stores/claude-chat-store";
 import { useDocumentStore } from "@/stores/document-store";
+import {
+  documentBufferRegistry,
+  useFileContent,
+} from "@/stores/document-buffer-registry";
 import { useCareerStore } from "@/stores/career-store";
 import { useSynthesisStore } from "@/stores/synthesis-store";
 import { useSpaceFeatures } from "@/hooks/use-space-features";
@@ -39,7 +43,9 @@ function readJobDescriptionFromProject(): string | null {
       file.name.toLowerCase() === "job_description.md" ||
       file.relativePath?.toLowerCase().endsWith("/job_description.md"),
   );
-  const text = jdFile?.content?.trim();
+  const text = jdFile
+    ? documentBufferRegistry.getContent(jdFile.id)?.trim()
+    : undefined;
   return text && text.length > 0 ? text : null;
 }
 
@@ -62,16 +68,14 @@ export function SpaceQuickActions({
 
   const aiPredictiveActions = useSettingsStore((s) => s.aiPredictiveActions);
   const { kind: spaceKind } = useSpaceFeatures();
+  const activeFileId = useDocumentStore((s) => s.activeFileId);
   const activeFileName = useDocumentStore((s) => {
     const f = s.files.find((file) => file.id === s.activeFileId);
     return f?.name;
   });
-  const activeFileContent = useDocumentStore((s) => {
-    const f = s.files.find((file) => file.id === s.activeFileId);
-    return f?.content ?? "";
-  });
 
   const [open, setOpen] = useState(false);
+  const activeFileContent = useFileContent(open ? activeFileId : null) ?? "";
   const [suggested, setSuggested] = useState<ContextSuggestion[]>([]);
   const [loading, setLoading] = useState(false);
   const debounceRef = useRef<ReturnType<typeof setTimeout> | null>(null);

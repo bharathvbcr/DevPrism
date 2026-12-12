@@ -1,5 +1,6 @@
 import { create } from "zustand";
 import { useDocumentStore } from "./document-store";
+import { documentBufferRegistry } from "./document-buffer-registry";
 
 export interface EditorTab {
   id: string;
@@ -401,7 +402,7 @@ export const useEditorTabsStore = create<EditorTabsState>((set, get) => ({
   setDirty: (tabId, isDirty) => {
     const state = get();
     const tab = state.tabs.find((t) => t.id === tabId || t.path === tabId);
-    if (!tab) return;
+    if (!tab || tab.isDirty === isDirty) return;
 
     const nextTabs = state.tabs.map((t) =>
       t.id === tab.id ? { ...t, isDirty } : t,
@@ -572,13 +573,14 @@ export function buildMultiTabCompileOverlay(): Record<string, string> {
   const overlay: Record<string, string> = {};
 
   for (const file of docFiles) {
+    const content = documentBufferRegistry.getContent(file.id);
     if (
-      (file.isDirty ||
+      (documentBufferRegistry.isDirty(file.id) ||
         dirtyTabIds.has(file.id) ||
         dirtyTabIds.has(file.relativePath)) &&
-      typeof file.content === "string"
+      typeof content === "string"
     ) {
-      overlay[file.relativePath] = file.content;
+      overlay[file.relativePath] = content;
     }
   }
   return overlay;

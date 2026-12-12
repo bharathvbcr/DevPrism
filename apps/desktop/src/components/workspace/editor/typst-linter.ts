@@ -5,6 +5,7 @@ import {
   getTypstDiagnostics,
   type TypstDiagnostic,
 } from "@/lib/typst-diagnostics";
+import { documentBufferRegistry } from "@/stores/document-buffer-registry";
 import { useDocumentStore } from "@/stores/document-store";
 import { useSettingsStore } from "@/stores/settings-store";
 import { useClaudeChatStore } from "@/stores/claude-chat-store";
@@ -142,13 +143,14 @@ export function typstLinter() {
     });
 
     // Map to CodeMirror Diagnostics
+    const activeContent = documentBufferRegistry.getContent(activeFile.id);
     const cmDiags = fileDiags.map((d) =>
       mapTypstDiagnosticToCM(
         d,
         view.state.doc,
         activeFile.relativePath,
         activeFile.absolutePath,
-        activeFile.content,
+        activeContent,
       ),
     );
 

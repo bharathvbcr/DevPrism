@@ -1,3 +1,4 @@
+import { documentBufferRegistry } from "@/stores/document-buffer-registry";
 import { useDocumentStore, type ProjectFile } from "@/stores/document-store";
 import { useEditorTabsStore } from "@/stores/editor-tabs-store";
 
@@ -51,8 +52,11 @@ export function jumpToFileLine(
     docState.setActiveFile(targetId);
   }
 
-  if (docFile?.content != null) {
-    const lines = docFile.content.split("\n");
+  const fileContent = docFile
+    ? documentBufferRegistry.getContent(docFile.id)
+    : undefined;
+  if (fileContent != null) {
+    const lines = fileContent.split("\n");
     const safeLine =
       line != null && Number.isFinite(line) ? Math.floor(line) : 1;
     const targetLine = Math.max(1, Math.min(safeLine, lines.length));

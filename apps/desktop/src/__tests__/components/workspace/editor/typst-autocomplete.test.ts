@@ -6,6 +6,7 @@ import {
   getTypstCompletions,
   typstCompletionSource,
 } from "@/components/workspace/editor/typst-autocomplete";
+import { documentBufferRegistry } from "@/stores/document-buffer-registry";
 import type { ProjectFile } from "@/stores/document-store";
 import type { CompletionContext } from "@codemirror/autocomplete";
 
@@ -54,10 +55,12 @@ describe("typst-autocomplete", () => {
           relativePath: "main.typ",
           absolutePath: "/workspace/main.typ",
           type: "typst",
-          isDirty: false,
-          content: "= Chapter 1 <ch:one>\nSee details in <sec:details>.",
         },
       ];
+      documentBufferRegistry.loadBuffer(
+        "1",
+        "= Chapter 1 <ch:one>\nSee details in <sec:details>.",
+      );
 
       const hits = getTypstCompletions("@", files);
       expect(hits.some((h) => h.label === "@ch:one")).toBe(true);
@@ -72,16 +75,18 @@ describe("typst-autocomplete", () => {
           relativePath: "references.bib",
           absolutePath: "/workspace/references.bib",
           type: "bib",
-          isDirty: false,
-          content: [
-            "@article{vaswani2017attention,",
-            "  author = {Vaswani, Ashish},",
-            "  title = {Attention Is All You Need},",
-            "  year = {2017}",
-            "}",
-          ].join("\n"),
         },
       ];
+      documentBufferRegistry.loadBuffer(
+        "bib1",
+        [
+          "@article{vaswani2017attention,",
+          "  author = {Vaswani, Ashish},",
+          "  title = {Attention Is All You Need},",
+          "  year = {2017}",
+          "}",
+        ].join("\n"),
+      );
 
       const hits = getTypstCompletions("@vas", files);
       expect(hits.some((h) => h.label === "@vaswani2017attention")).toBe(true);

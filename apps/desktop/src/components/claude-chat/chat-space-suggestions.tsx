@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from "react";
 import { WandSparklesIcon, Loader2Icon } from "lucide-react";
 import { useClaudeChatStore } from "@/stores/claude-chat-store";
 import { useDocumentStore } from "@/stores/document-store";
+import { useFileContent } from "@/stores/document-buffer-registry";
 import { useSpaceFeatures } from "@/hooks/use-space-features";
 import { ensureCoverLetterFile } from "@/lib/cover-letter";
 import {
@@ -25,10 +26,9 @@ export function ChatSpaceSuggestions({
   const seedComposerInput = useClaudeChatStore((s) => s.seedComposerInput);
   const sendPrompt = useClaudeChatStore((s) => s.sendPrompt);
   const aiContextSuggestions = useSettingsStore((s) => s.aiContextSuggestions);
-  const activeContent = useDocumentStore((s) => {
-    const f = s.files.find((file) => file.id === s.activeFileId);
-    return f?.content ?? "";
-  });
+  const activeFileId = useDocumentStore((s) => s.activeFileId);
+  const activeContent =
+    useFileContent(visible && aiContextSuggestions ? activeFileId : null) ?? "";
   const activeFileName = useDocumentStore((s) => {
     const f = s.files.find((file) => file.id === s.activeFileId);
     return f?.name;

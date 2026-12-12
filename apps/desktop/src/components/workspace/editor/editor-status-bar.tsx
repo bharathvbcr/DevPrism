@@ -2,7 +2,7 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { SparklesIcon, Loader2Icon, AlertTriangleIcon } from "lucide-react";
 import { toast } from "sonner";
 import { showWorkspaceError } from "@/stores/workspace-banner-store";
-import { useDocumentStore } from "@/stores/document-store";
+import { getFileContent, useDocumentStore } from "@/stores/document-store";
 import { resolvePreviewCompileRoot } from "@/lib/compile-root-preference";
 import { useSettingsStore } from "@/stores/settings-store";
 import { useSpaceFeatures } from "@/hooks/use-space-features";
@@ -65,7 +65,7 @@ export function EditorStatusBar({ content }: { content: string }) {
         file.name.toLowerCase() === "job_description.md" ||
         file.relativePath?.toLowerCase().endsWith("/job_description.md"),
     );
-    return f?.content ?? null;
+    return f ? (getFileContent(s, f.id) ?? null) : null;
   });
   const pdfRevision = useDocumentStore((s) => s.pdfRevision);
   const compiledPageCount = useDocumentStore((s) => {

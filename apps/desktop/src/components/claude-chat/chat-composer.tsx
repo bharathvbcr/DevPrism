@@ -53,7 +53,11 @@ import {
   useClaudeSetupStore,
   type OpenAiCompatibleCredentialInfo,
 } from "@/stores/claude-setup-store";
-import { useDocumentStore, type ProjectFile } from "@/stores/document-store";
+import {
+  getFileContent,
+  useDocumentStore,
+  type ProjectFile,
+} from "@/stores/document-store";
 import { useSettingsStore } from "@/stores/settings-store";
 import {
   AGENT_BACKENDS,
@@ -1005,22 +1009,23 @@ const ChatComposerInner: FC<{ isOpen?: boolean }> = ({ isOpen }) => {
 
   const currentContextLabel = useMemo(() => {
     if (!selectionRange) return null;
+    const state = useDocumentStore.getState();
     const file = files.find((f) => f.id === activeFileId);
-    if (!file?.content) return null;
-    const start = offsetToLineCol(file.content, selectionRange.start);
-    const end = offsetToLineCol(file.content, selectionRange.end);
+    const content = file ? getFileContent(state, file.id) : undefined;
+    if (!file || !content) return null;
+    const start = offsetToLineCol(content, selectionRange.start);
+    const end = offsetToLineCol(content, selectionRange.end);
     return `@${file.relativePath}:${start.line}:${start.col}-${end.line}:${end.col}`;
   }, [selectionRange, activeFileId, files]);
 
   // Auto-pin when a new selection is made
   useEffect(() => {
     if (!selectionRange || !currentContextLabel) return;
+    const state = useDocumentStore.getState();
     const file = files.find((f) => f.id === activeFileId);
-    if (!file?.content) return;
-    const nextText = file.content.slice(
-      selectionRange.start,
-      selectionRange.end,
-    );
+    const content = file ? getFileContent(state, file.id) : undefined;
+    if (!file || !content) return;
+    const nextText = content.slice(selectionRange.start, selectionRange.end);
     // Replace any existing selection-based context (keep file contexts)
     setPinnedContexts((prev) => {
       const existing = prev.find((c) => c.label === currentContextLabel);
@@ -1077,7 +1082,7 @@ const ChatComposerInner: FC<{ isOpen?: boolean }> = ({ isOpen }) => {
         label: `@${file.relativePath}`,
         filePath: file.relativePath,
         selectedText: isTextFile
-          ? (file.content ?? "")
+          ? (getFileContent(useDocumentStore.getState(), file.id) ?? "")
           : `[Referenced file: ${file.relativePath} (${file.type} file)]`,
       };
     },

@@ -61,7 +61,11 @@ import {
   type DragStartEvent,
   type DragEndEvent,
 } from "@dnd-kit/core";
-import { useDocumentStore, type ProjectFile } from "@/stores/document-store";
+import {
+  isFileDirty,
+  useDocumentStore,
+  type ProjectFile,
+} from "@/stores/document-store";
 import { useCareerStore } from "@/stores/career-store";
 import { useVariantsStore } from "@/stores/variants-store";
 import { useHistoryStore } from "@/stores/history-store";
@@ -137,7 +141,6 @@ import { open as openDialog } from "@tauri-apps/plugin-dialog";
 import { getCurrentWebview } from "@tauri-apps/api/webview";
 import { useUvSetupStore } from "@/stores/uv-setup-store";
 import { UvSetupDialog } from "@/components/uv-setup";
-import { triggerForwardSync } from "@/lib/forward-sync";
 import { createLogger } from "@/lib/debug/logger";
 
 const log = createLogger("sidebar");
@@ -185,40 +188,6 @@ export function readStoredSidebarSection(): SidebarSection {
     // localStorage unavailable — fall back to default
   }
   return "files";
-}
-
-// ─── Table of Contents ───
-
-interface TocItem {
-  level: number;
-  title: string;
-  line: number;
-}
-
-function parseTableOfContents(content: string): TocItem[] {
-  const lines = content.split("\n");
-  const toc: TocItem[] = [];
-  const sectionRegex =
-    /\\(section|subsection|subsubsection|chapter|part)\*?\s*\{([^}]*)\}/;
-  const levelMap: Record<string, number> = {
-    part: 0,
-    chapter: 1,
-    section: 2,
-    subsection: 3,
-    subsubsection: 4,
-  };
-  lines.forEach((line, index) => {
-    const match = line.match(sectionRegex);
-    if (match) {
-      const [, type, title] = match;
-      toc.push({
-        level: levelMap[type] ?? 2,
-        title: title.trim(),
-        line: index + 1,
-      });
-    }
-  });
-  return toc;
 }
 
 // ─── File Tree Builder ───
@@ -315,7 +284,7 @@ function normalizeSelectionItems(items: FileTreeSelectionItem[]) {
   return { files, folders };
 }
 
-function buildFileTree(
+export function buildFileTree(
   files: ProjectFile[],
   folders: string[],
   pinnedPaths: Set<string>,
@@ -416,6 +385,10 @@ function buildFileTree(
 
   return groupOtherFiles(root, "");
 }
+
+export const sidebarTreeBuilder = {
+  buildFileTree,
+};
 
 // ─── File Icon ───
 
@@ -582,13 +555,6 @@ export function Sidebar({
   const createNewFile = useDocumentStore((s) => s.createNewFile);
   const createFolder = useDocumentStore((s) => s.createFolder);
   const importFiles = useDocumentStore((s) => s.importFiles);
-  const activeFileContent = useDocumentStore((s) => {
-    const active = s.files.find((f) => f.id === s.activeFileId);
-    return active?.content ?? "";
-  });
-  const requestJumpToPosition = useDocumentStore(
-    (s) => s.requestJumpToPosition,
-  );
   const requestRevealInTree = useDocumentStore((s) => s.requestRevealInTree);
   const _insertAtCursor = useDocumentStore((s) => s.insertAtCursor);
   const moveFile = useDocumentStore((s) => s.moveFile);
@@ -1271,7 +1237,8 @@ export function Sidebar({
     new Set(),
   );
   const tree = useMemo(
-    () => buildFileTree(files, folders, pinnedPaths, pinOrders),
+    () =>
+      sidebarTreeBuilder.buildFileTree(files, folders, pinnedPaths, pinOrders),
     [files, folders, pinnedPaths, pinOrders],
   );
 
@@ -1300,7 +1267,7 @@ export function Sidebar({
         }
       }
       return {
-        displayTree: buildFileTree(
+        displayTree: sidebarTreeBuilder.buildFileTree(
           matchingFiles,
           [...keepFolders],
           pinnedPaths,
@@ -1413,50 +1380,6 @@ export function Sidebar({
       return next;
     });
   }, []);
-
-  // Outline
-  const toc = useMemo(
-    () => parseTableOfContents(activeFileContent),
-    [activeFileContent],
-  );
-
-  // ─── Outline scroll-spy ───
-  // Char offset of each line start, so we can map the cursor to its section.
-  const lineStartOffsets = useMemo(() => {
-    const offsets: number[] = [];
-    let offset = 0;
-    for (const line of activeFileContent.split("\n")) {
-      offsets.push(offset);
-      offset += line.length + 1;
-    }
-    return offsets;
-  }, [activeFileContent]);
-  const cursorPosition = useDocumentStore((s) => s.cursorPosition);
-  const activeTocIndex = useMemo(() => {
-    let active = -1;
-    for (let i = 0; i < toc.length; i++) {
-      const start = lineStartOffsets[toc[i].line - 1] ?? 0;
-      if (start <= cursorPosition) active = i;
-      else break;
-    }
-    return active;
-  }, [toc, lineStartOffsets, cursorPosition]);
-
-  const _handleTocClick = useCallback(
-    (line: number) => {
-      const position = lineStartOffsets[line - 1] ?? 0;
-      requestJumpToPosition(position);
-      void triggerForwardSync({ line });
-    },
-    [lineStartOffsets, requestJumpToPosition],
-  );
-
-  // Keep the active outline entry scrolled into view while editing.
-  const activeTocRef = useRef<HTMLButtonElement>(null);
-  useEffect(() => {
-    if (activeSection !== "outline" || activeTocIndex < 0) return;
-    activeTocRef.current?.scrollIntoView({ block: "nearest" });
-  }, [activeTocIndex, activeSection]);
 
   // Check if a name already exists in the given folder
   // Case-insensitive on macOS/Windows (default case-insensitive filesystems)
@@ -1922,7 +1845,7 @@ export function Sidebar({
                 activeSection !== "outline" && "hidden",
               )}
             >
-              <OutlinePanel />
+              {activeSection === "outline" && <OutlinePanel />}
             </div>
 
             {/* Resume Organizer */}
@@ -2666,15 +2589,7 @@ function FileTreeNode({
         />
       )}
       <FileCommentBadge filePath={file.relativePath} />
-      {file.isDirty && (
-        <>
-          <span
-            className="size-2 shrink-0 rounded-full bg-primary"
-            title="Modified"
-          />
-          <span className="sr-only">Modified</span>
-        </>
-      )}
+      <FileDirtyIndicator fileId={file.id} />
     </>
   );
 
@@ -2826,6 +2741,20 @@ function FileTreeNode({
 // Small chip next to each file showing the open-comment count. Hidden when
 // there are no open comments. Click intentionally not handled separately —
 // the file row already handles selection.
+
+function FileDirtyIndicator({ fileId }: { fileId: string }) {
+  const isDirty = useDocumentStore((s) => isFileDirty(s, fileId));
+  if (!isDirty) return null;
+  return (
+    <>
+      <span
+        className="size-2 shrink-0 rounded-full bg-primary"
+        title="Modified"
+      />
+      <span className="sr-only">Modified</span>
+    </>
+  );
+}
 
 function FileCommentBadge({ filePath }: { filePath: string }) {
   const count = useCommentsStore(

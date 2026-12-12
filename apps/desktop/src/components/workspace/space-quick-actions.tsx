@@ -9,7 +9,7 @@ import {
   BriefcaseIcon,
 } from "lucide-react";
 import { useClaudeChatStore } from "@/stores/claude-chat-store";
-import { useDocumentStore } from "@/stores/document-store";
+import { getFileContent, useDocumentStore } from "@/stores/document-store";
 import { useCareerStore } from "@/stores/career-store";
 import { useSynthesisStore } from "@/stores/synthesis-store";
 import { useSpaceFeatures } from "@/hooks/use-space-features";
@@ -33,13 +33,13 @@ import {
 } from "@/components/ui/dropdown-menu";
 
 function readJobDescriptionFromProject(): string | null {
-  const files = useDocumentStore.getState().files;
-  const jdFile = files.find(
+  const state = useDocumentStore.getState();
+  const jdFile = state.files.find(
     (file) =>
       file.name.toLowerCase() === "job_description.md" ||
       file.relativePath?.toLowerCase().endsWith("/job_description.md"),
   );
-  const text = jdFile?.content?.trim();
+  const text = jdFile ? getFileContent(state, jdFile.id)?.trim() : undefined;
   return text && text.length > 0 ? text : null;
 }
 
@@ -62,16 +62,16 @@ export function SpaceQuickActions({
 
   const aiPredictiveActions = useSettingsStore((s) => s.aiPredictiveActions);
   const { kind: spaceKind } = useSpaceFeatures();
+  const [open, setOpen] = useState(false);
   const activeFileName = useDocumentStore((s) => {
     const f = s.files.find((file) => file.id === s.activeFileId);
     return f?.name;
   });
   const activeFileContent = useDocumentStore((s) => {
-    const f = s.files.find((file) => file.id === s.activeFileId);
-    return f?.content ?? "";
+    if (!open) return "";
+    return getFileContent(s, s.activeFileId) ?? "";
   });
 
-  const [open, setOpen] = useState(false);
   const [suggested, setSuggested] = useState<ContextSuggestion[]>([]);
   const [loading, setLoading] = useState(false);
   const debounceRef = useRef<ReturnType<typeof setTimeout> | null>(null);

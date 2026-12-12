@@ -50,7 +50,11 @@ import {
   richDocToLatex,
   type RichNode,
 } from "@/lib/rich-editor/latex-rich-doc";
-import { useDocumentStore } from "@/stores/document-store";
+import {
+  getFileContent,
+  isFileDirty,
+  useDocumentStore,
+} from "@/stores/document-store";
 import { useEditorViewModeStore } from "@/stores/editor-view-mode-store";
 import { useSettingsStore } from "@/stores/settings-store";
 import { showWorkspaceError } from "@/stores/workspace-banner-store";
@@ -194,16 +198,13 @@ export function RichLatexEditor() {
     const f = s.files.find((file) => file.id === s.activeFileId);
     return f?.name ?? "";
   });
-  const isDirty = useDocumentStore((s) => {
-    const f = s.files.find((file) => file.id === s.activeFileId);
-    return !!f?.isDirty;
-  });
+  const isDirty = useDocumentStore((s) => isFileDirty(s, s.activeFileId));
   const isSaving = useDocumentStore((s) => s.isSaving);
   const isCompiling = useDocumentStore((s) => s.isCompiling);
   const compileError = useDocumentStore((s) => s.compileError);
   const activeContent = useDocumentStore((s) => {
     const f = s.files.find((file) => file.id === s.activeFileId);
-    return f?.type === "tex" ? (f.content ?? "") : null;
+    return f?.type === "tex" ? (getFileContent(s, s.activeFileId) ?? "") : null;
   });
   const updateFileContent = useDocumentStore((s) => s.updateFileContent);
   const setViewMode = useEditorViewModeStore((s) => s.setMode);

@@ -1052,8 +1052,11 @@ describe("useDocumentStore", () => {
       expect(state.files[0]).toBe(mainFile);
       expect(state.files[2]).toBe(dirtyFile);
       expect(state.files[2].content).toBe("unsaved user edits");
-      // Changed file has new content.
-      expect(state.files[1]).not.toBe(ch1File);
+      // Changed file keeps stable metadata reference while updating fileContents.
+      expect(state.files[1]).toBe(ch1File);
+      expect(state.fileContents["chapters/ch1.tex"]).toBe(
+        "externally edited ch1",
+      );
       expect(state.files[1].content).toBe("externally edited ch1");
     });
 

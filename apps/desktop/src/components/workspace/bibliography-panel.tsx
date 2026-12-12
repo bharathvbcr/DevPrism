@@ -11,7 +11,7 @@ import {
   XIcon,
 } from "lucide-react";
 import { canUseAiAssist, completeBibEntryFields } from "@/lib/ai-assist";
-import { useDocumentStore } from "@/stores/document-store";
+import { getFileContent, useDocumentStore } from "@/stores/document-store";
 import { createFileOnDisk } from "@/lib/tauri/fs";
 import {
   appendBibEntry,
@@ -107,12 +107,25 @@ export function BibliographyPanel() {
     () => files.filter((f) => f.type === "bib"),
     [files],
   );
+  // Subscribe only to .bib file contents so typing in .tex files never
+  // re-renders BibliographyPanel.
+  const bibContentSignature = useDocumentStore((s) => {
+    let sig = "";
+    for (const f of s.files) {
+      if (f.type === "bib") {
+        sig += `${f.id}\0${getFileContent(s, f.id) ?? ""}\0`;
+      }
+    }
+    return sig;
+  });
 
   const entries = useMemo(() => {
+    const state = useDocumentStore.getState();
     const all: IndexedEntry[] = [];
     for (const f of bibFiles) {
-      if (!f.content) continue;
-      for (const e of parseBibFile(f.content)) {
+      const content = getFileContent(state, f.id);
+      if (!content) continue;
+      for (const e of parseBibFile(content)) {
         all.push({
           ...e,
           bibFileId: f.id,
@@ -129,7 +142,8 @@ export function BibliographyPanel() {
         .toLowerCase();
       return haystack.includes(q);
     });
-  }, [bibFiles, query]);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [bibFiles, bibContentSignature, query]);
 
   const writeBib = (fileId: string, content: string) => {
     updateFileContent(fileId, content);
@@ -789,7 +803,10 @@ export function BibliographyHeader() {
   const count = useDocumentStore((s) => {
     let n = 0;
     for (const f of s.files) {
-      if (f.type === "bib" && f.content) n += parseBibFile(f.content).length;
+      if (f.type === "bib") {
+        const c = getFileContent(s, f.id);
+        if (c) n += parseBibFile(c).length;
+      }
     }
     return n;
   });

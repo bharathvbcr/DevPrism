@@ -220,9 +220,126 @@ export function clearPdfBytesCache() {
   _currentPdfRootId = null;
 }
 
+const NORMALIZED_FILE = Symbol("normalizedProjectFile");
+const SEED_CONTENT = Symbol("seedProjectFileContent");
+const SEED_DIRTY = Symbol("seedProjectFileDirty");
+
+type NormalizedProjectFile = ProjectFile & {
+  [NORMALIZED_FILE]?: true;
+  [SEED_CONTENT]?: string | undefined;
+  [SEED_DIRTY]?: boolean;
+};
+
+function attachLiveFileAccessors(file: ProjectFile): NormalizedProjectFile {
+  const obj = file as NormalizedProjectFile;
+  if (obj[NORMALIZED_FILE]) return obj;
+
+  const id = obj.id;
+  const seedContent = obj.content;
+  const seedDirty = Boolean(obj.isDirty);
+
+  Object.defineProperty(obj, NORMALIZED_FILE, {
+    value: true,
+    enumerable: false,
+    configurable: false,
+  });
+  Object.defineProperty(obj, SEED_CONTENT, {
+    value: seedContent,
+    enumerable: false,
+    configurable: false,
+  });
+  Object.defineProperty(obj, SEED_DIRTY, {
+    value: seedDirty,
+    enumerable: false,
+    configurable: false,
+  });
+
+  Object.defineProperty(obj, "content", {
+    enumerable: true,
+    configurable: true,
+    get(): string | undefined {
+      const contents = storeRef?.getState().fileContents;
+      if (contents && Object.prototype.hasOwnProperty.call(contents, id)) {
+        return contents[id];
+      }
+      return undefined;
+    },
+  });
+
+  Object.defineProperty(obj, "isDirty", {
+    enumerable: true,
+    configurable: true,
+    get(): boolean {
+      return storeRef?.getState().dirtyFileIds.has(id) ?? false;
+    },
+  });
+
+  return obj;
+}
+
+/**
+ * Create a reference-stable ProjectFile metadata object whose `content` and
+ * `isDirty` getters read live from the store's normalized `fileContents` and
+ * `dirtyFileIds` slices. Updating file content or dirty flags never replaces
+ * this object or the `files` array.
+ */
+function createProjectFileMetadata(
+  meta: Omit<ProjectFile, "content" | "isDirty">,
+): NormalizedProjectFile {
+  const obj: NormalizedProjectFile = {
+    id: meta.id,
+    name: meta.name,
+    relativePath: meta.relativePath,
+    absolutePath: meta.absolutePath,
+    type: meta.type,
+    ...(meta.dataUrl !== undefined ? { dataUrl: meta.dataUrl } : {}),
+    ...(meta.fileSize !== undefined ? { fileSize: meta.fileSize } : {}),
+  } as NormalizedProjectFile;
+
+  return attachLiveFileAccessors(obj);
+}
+
+/** Read a file's text content from the normalized content slice (with fallback to legacy ProjectFile.content). */
+export function getFileContent(
+  state: Pick<DocumentState, "files" | "fileContents">,
+  id: string,
+): string | undefined {
+  if (Object.prototype.hasOwnProperty.call(state.fileContents, id)) {
+    return state.fileContents[id];
+  }
+  return state.files.find((f) => f.id === id)?.content;
+}
+
+/** Read a file's dirty flag from the normalized dirty set (with fallback to legacy ProjectFile.isDirty). */
+export function isFileDirty(
+  state: Pick<DocumentState, "files" | "dirtyFileIds">,
+  id: string,
+): boolean {
+  if (state.dirtyFileIds.has(id)) return true;
+  return state.files.find((f) => f.id === id)?.isDirty ?? false;
+}
+
+function addDirtyFileId(dirtyFileIds: Set<string>, id: string): Set<string> {
+  if (dirtyFileIds.has(id)) return dirtyFileIds;
+  const next = new Set(dirtyFileIds);
+  next.add(id);
+  return next;
+}
+
+function removeDirtyFileId(dirtyFileIds: Set<string>, id: string): Set<string> {
+  if (!dirtyFileIds.has(id)) return dirtyFileIds;
+  const next = new Set(dirtyFileIds);
+  next.delete(id);
+  return next;
+}
+
 export interface DocumentState {
   projectRoot: string | null;
   files: ProjectFile[];
+  /** Normalized per-file mutable text content keyed by file id. */
+  fileContents: Record<string, string>;
+  /** Normalized set of dirty file ids. */
+  dirtyFileIds: Set<string>;
   folders: string[];
   activeFileId: string;
   cursorPosition: number;
@@ -354,12 +471,32 @@ function getActiveFile(state: { files: ProjectFile[]; activeFileId: string }) {
  * 4. Any other .tex file in the project that contains `\documentclass`
  * 5. Fallback: the active file itself
  */
-export function resolveTexRoot(fileId: string, files: ProjectFile[]): string {
+export function resolveTexRoot(
+  fileId: string,
+  files: ProjectFile[],
+  fileContents?: Record<string, string>,
+): string {
+  const resolvedContents =
+    fileContents ??
+    (storeRef && storeRef.getState().files === files
+      ? storeRef.getState().fileContents
+      : undefined);
+  const readContent = (f: ProjectFile): string | undefined => {
+    if (
+      resolvedContents &&
+      Object.prototype.hasOwnProperty.call(resolvedContents, f.id)
+    ) {
+      return resolvedContents[f.id];
+    }
+    return f.content;
+  };
+
   const file = files.find((f) => f.id === fileId);
-  if (!file || file.type !== "tex" || !file.content) return fileId;
+  const fileContent = file ? readContent(file) : undefined;
+  if (!file || file.type !== "tex" || !fileContent) return fileId;
 
   // 1. Check for % !TEX root magic comment
-  const lines = file.content.split("\n").slice(0, 20);
+  const lines = fileContent.split("\n").slice(0, 20);
   for (const line of lines) {
     const match = line.match(/^%\s*!TEX\s+root\s*=\s*(.+)/i);
     if (match) {
@@ -372,28 +509,29 @@ export function resolveTexRoot(fileId: string, files: ProjectFile[]): string {
   }
 
   // 2. If the current file contains \documentclass, it is a root file
-  if (/\\documentclass[\s{[]/.test(file.content)) {
+  if (/\\documentclass[\s{[]/.test(fileContent)) {
     return fileId;
   }
 
   // 3. Look for main.tex or document.tex with \documentclass
-  const wellKnown = files.find(
-    (f) =>
-      (f.name === "main.tex" || f.name === "document.tex") &&
-      f.type === "tex" &&
-      f.content &&
-      /\\documentclass[\s{[]/.test(f.content),
-  );
+  const wellKnown = files.find((f) => {
+    if (
+      (f.name !== "main.tex" && f.name !== "document.tex") ||
+      f.type !== "tex"
+    ) {
+      return false;
+    }
+    const c = readContent(f);
+    return Boolean(c && /\\documentclass[\s{[]/.test(c));
+  });
   if (wellKnown) return wellKnown.id;
 
   // 4. Any .tex file with \documentclass
-  const anyRoot = files.find(
-    (f) =>
-      f.type === "tex" &&
-      f.id !== fileId &&
-      f.content &&
-      /\\documentclass[\s{[]/.test(f.content),
-  );
+  const anyRoot = files.find((f) => {
+    if (f.type !== "tex" || f.id === fileId) return false;
+    const c = readContent(f);
+    return Boolean(c && /\\documentclass[\s{[]/.test(c));
+  });
   if (anyRoot) return anyRoot.id;
 
   // 5. Fallback: the active file itself
@@ -550,7 +688,7 @@ function scheduleAutoSave() {
     if (!store) return;
     const state = store.getState();
     const dirtyFiles = state.files.filter(
-      (f) => f.isDirty && f.content != null,
+      (f) => isFileDirty(state, f.id) && getFileContent(state, f.id) != null,
     );
     if (dirtyFiles.length > 0) {
       await state.saveAllFiles();
@@ -561,6 +699,8 @@ function scheduleAutoSave() {
 export const useDocumentStore = create<DocumentState>()((set, get) => ({
   projectRoot: null,
   files: [],
+  fileContents: {},
+  dirtyFileIds: new Set<string>(),
   folders: [],
   activeFileId: "",
   cursorPosition: 0,
@@ -598,15 +738,16 @@ export const useDocumentStore = create<DocumentState>()((set, get) => ({
     const { files: fsFiles, folders: fsFolders } =
       await scanProjectFolder(rootPath);
 
-    const projectFiles: ProjectFile[] = fsFiles.map((f) => ({
-      id: f.relativePath,
-      name: f.relativePath.split(/[/\\]/).pop() || f.relativePath,
-      relativePath: f.relativePath,
-      absolutePath: f.absolutePath,
-      type: f.type,
-      isDirty: false,
-      fileSize: f.fileSize,
-    }));
+    const projectFiles: ProjectFile[] = fsFiles.map((f) =>
+      createProjectFileMetadata({
+        id: f.relativePath,
+        name: f.relativePath.split(/[/\\]/).pop() || f.relativePath,
+        relativePath: f.relativePath,
+        absolutePath: f.absolutePath,
+        type: f.type,
+        fileSize: f.fileSize,
+      }),
+    );
 
     // Load text content with a bounded worker pool instead of one IPC per
     // file in sequence — project open was previously O(files) round trips.
@@ -616,11 +757,12 @@ export const useDocumentStore = create<DocumentState>()((set, get) => ({
         pf.type === "other" && (pf.fileSize ?? 0) > LARGE_FILE_THRESHOLD;
       return !isLargeNonEssential;
     });
+    const nextFileContents: Record<string, string> = {};
     await readTextFilesConcurrently(loadableTextFiles, async (pf) => {
       try {
-        pf.content = await readTexFileContent(pf.absolutePath);
+        nextFileContents[pf.id] = await readTexFileContent(pf.absolutePath);
       } catch {
-        pf.content = "";
+        nextFileContents[pf.id] = "";
       }
     });
 
@@ -664,6 +806,8 @@ export const useDocumentStore = create<DocumentState>()((set, get) => ({
     set({
       projectRoot: rootPath,
       files: projectFiles,
+      fileContents: nextFileContents,
+      dirtyFileIds: new Set<string>(),
       folders: fsFolders,
       activeFileId:
         firstPinnedTex?.id || mainTex?.id || projectFiles[0]?.id || "",
@@ -742,8 +886,11 @@ export const useDocumentStore = create<DocumentState>()((set, get) => ({
     }
 
     await state.saveAllFiles();
-    const dirtyFiles = get().files.filter(
-      (f) => f.isDirty && f.content != null,
+    const afterSaveState = get();
+    const dirtyFiles = afterSaveState.files.filter(
+      (f) =>
+        isFileDirty(afterSaveState, f.id) &&
+        getFileContent(afterSaveState, f.id) != null,
     );
     if (dirtyFiles.length > 0) {
       throw new Error("Save failed. Please save changes before renaming.");
@@ -833,6 +980,8 @@ export const useDocumentStore = create<DocumentState>()((set, get) => ({
     set({
       projectRoot: null,
       files: [],
+      fileContents: {},
+      dirtyFileIds: new Set<string>(),
       folders: [],
       activeFileId: "",
       pdfRevision: 0,
@@ -927,8 +1076,14 @@ export const useDocumentStore = create<DocumentState>()((set, get) => ({
 
   addFile: (file) => {
     const id = file.relativePath;
+    const { content, ...meta } = file;
+    const metadataFile = createProjectFileMetadata({ ...meta, id });
     set((state) => ({
-      files: [...state.files, { ...file, id, isDirty: false }],
+      files: [...state.files, metadataFile],
+      fileContents:
+        content !== undefined
+          ? { ...state.fileContents, [id]: content }
+          : state.fileContents,
       activeFileId: id,
     }));
     return id;
@@ -970,19 +1125,26 @@ export const useDocumentStore = create<DocumentState>()((set, get) => ({
         ? previewRootId
         : null;
     }
-    set((s) => ({
-      files: newFiles,
-      activeFileId: newActiveId,
-      compileErrorCache,
-      lastCompiledGenerations,
-      compiledPageCounts,
-      ...(switchingActive ? { pdfRevision: s.pdfRevision + 1 } : {}),
-      ...(switchingActive && previewRootId
-        ? {
-            compileError: compileErrorCache.get(previewRootId) ?? null,
-          }
-        : {}),
-    }));
+    set((s) => {
+      const nextFileContents = { ...s.fileContents };
+      delete nextFileContents[id];
+      const nextDirtyFileIds = removeDirtyFileId(s.dirtyFileIds, id);
+      return {
+        files: newFiles,
+        fileContents: nextFileContents,
+        dirtyFileIds: nextDirtyFileIds,
+        activeFileId: newActiveId,
+        compileErrorCache,
+        lastCompiledGenerations,
+        compiledPageCounts,
+        ...(switchingActive ? { pdfRevision: s.pdfRevision + 1 } : {}),
+        ...(switchingActive && previewRootId
+          ? {
+              compileError: compileErrorCache.get(previewRootId) ?? null,
+            }
+          : {}),
+      };
+    });
     useEditorTabsStore.getState().removeTabOnDelete(id);
   },
 
@@ -1038,20 +1200,30 @@ export const useDocumentStore = create<DocumentState>()((set, get) => ({
       (f) => f !== folderPath && !f.startsWith(prefix),
     ); // include exact match since folders list contains folder paths directly
 
-    set((s) => ({
-      files: remainingFiles,
-      folders: newFolders,
-      activeFileId: newActiveId,
-      compileErrorCache,
-      lastCompiledGenerations,
-      compiledPageCounts,
-      ...(switchingActive ? { pdfRevision: s.pdfRevision + 1 } : {}),
-      ...(switchingActive && newRootId
-        ? {
-            compileError: compileErrorCache.get(newRootId) ?? null,
-          }
-        : {}),
-    }));
+    set((s) => {
+      const nextFileContents = { ...s.fileContents };
+      let nextDirtyFileIds = s.dirtyFileIds;
+      for (const removedId of removedIds) {
+        delete nextFileContents[removedId];
+        nextDirtyFileIds = removeDirtyFileId(nextDirtyFileIds, removedId);
+      }
+      return {
+        files: remainingFiles,
+        fileContents: nextFileContents,
+        dirtyFileIds: nextDirtyFileIds,
+        folders: newFolders,
+        activeFileId: newActiveId,
+        compileErrorCache,
+        lastCompiledGenerations,
+        compiledPageCounts,
+        ...(switchingActive ? { pdfRevision: s.pdfRevision + 1 } : {}),
+        ...(switchingActive && newRootId
+          ? {
+              compileError: compileErrorCache.get(newRootId) ?? null,
+            }
+          : {}),
+      };
+    });
   },
 
   renameFile: async (id, name) => {
@@ -1088,19 +1260,34 @@ export const useDocumentStore = create<DocumentState>()((set, get) => ({
         id,
         newRelativePath,
       );
+      const nextFileContents = { ...s.fileContents };
+      if (Object.prototype.hasOwnProperty.call(nextFileContents, id)) {
+        nextFileContents[newRelativePath] = nextFileContents[id];
+        delete nextFileContents[id];
+      }
+      let nextDirtyFileIds = s.dirtyFileIds;
+      if (s.dirtyFileIds.has(id)) {
+        nextDirtyFileIds = new Set(s.dirtyFileIds);
+        nextDirtyFileIds.delete(id);
+        nextDirtyFileIds.add(newRelativePath);
+      }
       const isActive = s.activeFileId === id;
       return {
         files: s.files.map((f) =>
           f.id === id
-            ? {
-                ...f,
+            ? createProjectFileMetadata({
+                id: newRelativePath,
                 name,
                 relativePath: newRelativePath,
                 absolutePath: newAbsPath,
-                id: newRelativePath,
-              }
+                type: f.type,
+                dataUrl: f.dataUrl,
+                fileSize: f.fileSize,
+              })
             : f,
         ),
+        fileContents: nextFileContents,
+        dirtyFileIds: nextDirtyFileIds,
         activeFileId: isActive ? newRelativePath : s.activeFileId,
         compileErrorCache,
         lastCompiledGenerations,
@@ -1113,9 +1300,8 @@ export const useDocumentStore = create<DocumentState>()((set, get) => ({
   updateFileContent: (id, content) => {
     flushPendingEditorEdits();
     set((state) => ({
-      files: state.files.map((f) =>
-        f.id === id ? { ...f, content, isDirty: true } : f,
-      ),
+      fileContents: { ...state.fileContents, [id]: content },
+      dirtyFileIds: addDirtyFileId(state.dirtyFileIds, id),
       contentGeneration: state.contentGeneration + 1,
       lastEditedFileId: id,
     }));
@@ -1125,7 +1311,19 @@ export const useDocumentStore = create<DocumentState>()((set, get) => ({
 
   updateImageDataUrl: (id, dataUrl) => {
     set((state) => ({
-      files: state.files.map((f) => (f.id === id ? { ...f, dataUrl } : f)),
+      files: state.files.map((f) =>
+        f.id === id
+          ? createProjectFileMetadata({
+              id: f.id,
+              name: f.name,
+              relativePath: f.relativePath,
+              absolutePath: f.absolutePath,
+              type: f.type,
+              dataUrl,
+              fileSize: f.fileSize,
+            })
+          : f,
+      ),
     }));
   },
 
@@ -1213,19 +1411,16 @@ export const useDocumentStore = create<DocumentState>()((set, get) => ({
     if (!activeFile || activeFile.type === "image" || activeFile.type === "pdf")
       return;
 
-    const content = activeFile.content ?? "";
+    const content = getFileContent(state, activeFile.id) ?? "";
     const { cursorPosition } = state;
     const newContent =
       content.slice(0, cursorPosition) + text + content.slice(cursorPosition);
 
-    set({
-      files: state.files.map((f) =>
-        f.id === activeFile.id
-          ? { ...f, content: newContent, isDirty: true }
-          : f,
-      ),
+    set((s) => ({
+      fileContents: { ...s.fileContents, [activeFile.id]: newContent },
+      dirtyFileIds: addDirtyFileId(s.dirtyFileIds, activeFile.id),
       cursorPosition: cursorPosition + text.length,
-    });
+    }));
   },
 
   replaceSelection: (start, end, text) => {
@@ -1235,17 +1430,14 @@ export const useDocumentStore = create<DocumentState>()((set, get) => ({
     if (!activeFile || activeFile.type === "image" || activeFile.type === "pdf")
       return;
 
-    const content = activeFile.content ?? "";
+    const content = getFileContent(state, activeFile.id) ?? "";
     const newContent = content.slice(0, start) + text + content.slice(end);
 
-    set({
-      files: state.files.map((f) =>
-        f.id === activeFile.id
-          ? { ...f, content: newContent, isDirty: true }
-          : f,
-      ),
+    set((s) => ({
+      fileContents: { ...s.fileContents, [activeFile.id]: newContent },
+      dirtyFileIds: addDirtyFileId(s.dirtyFileIds, activeFile.id),
       cursorPosition: start + text.length,
-    });
+    }));
   },
 
   findAndReplace: (find, replace) => {
@@ -1255,17 +1447,14 @@ export const useDocumentStore = create<DocumentState>()((set, get) => ({
     if (!activeFile || activeFile.type === "image" || activeFile.type === "pdf")
       return false;
 
-    const content = activeFile.content ?? "";
+    const content = getFileContent(state, activeFile.id) ?? "";
     if (!content.includes(find)) return false;
 
     const newContent = content.replace(find, replace);
-    set({
-      files: state.files.map((f) =>
-        f.id === activeFile.id
-          ? { ...f, content: newContent, isDirty: true }
-          : f,
-      ),
-    });
+    set((s) => ({
+      fileContents: { ...s.fileContents, [activeFile.id]: newContent },
+      dirtyFileIds: addDirtyFileId(s.dirtyFileIds, activeFile.id),
+    }));
     return true;
   },
 
@@ -1274,14 +1463,15 @@ export const useDocumentStore = create<DocumentState>()((set, get) => ({
   saveFile: async (id) => {
     const state = get();
     const file = state.files.find((f) => f.id === id);
-    if (!file || !file.isDirty || file.content == null) return;
+    const snapshot = file ? getFileContent(state, id) : undefined;
+    if (!file || !isFileDirty(state, id) || snapshot == null) return;
 
-    const snapshot = file.content;
     await writeTexFileContent(file.absolutePath, snapshot);
     set((s) => ({
-      files: s.files.map((f) =>
-        f.id === id && f.content === snapshot ? { ...f, isDirty: false } : f,
-      ),
+      dirtyFileIds:
+        getFileContent(s, id) === snapshot
+          ? removeDirtyFileId(s.dirtyFileIds, id)
+          : s.dirtyFileIds,
     }));
     useEditorTabsStore.getState().setDirty(id, false);
   },
@@ -1289,9 +1479,11 @@ export const useDocumentStore = create<DocumentState>()((set, get) => ({
   saveAllFiles: async () => {
     const state = get();
     const dirtyFiles = state.files.filter(
-      (f) => f.isDirty && f.content != null,
+      (f) => isFileDirty(state, f.id) && getFileContent(state, f.id) != null,
     );
-    const snapshots = new Map(dirtyFiles.map((f) => [f.id, f.content!]));
+    const snapshots = new Map(
+      dirtyFiles.map((f) => [f.id, getFileContent(state, f.id)!]),
+    );
     const results = await Promise.allSettled(
       dirtyFiles.map((f) =>
         writeTexFileContent(f.absolutePath, snapshots.get(f.id)!),
@@ -1304,13 +1496,15 @@ export const useDocumentStore = create<DocumentState>()((set, get) => ({
       if (r.status === "fulfilled") savedIds.add(dirtyFiles[i].id);
     });
     if (savedIds.size > 0) {
-      set((s) => ({
-        files: s.files.map((f) =>
-          savedIds.has(f.id) && snapshots.get(f.id) === f.content
-            ? { ...f, isDirty: false }
-            : f,
-        ),
-      }));
+      set((s) => {
+        let nextDirtyFileIds = s.dirtyFileIds;
+        for (const savedId of savedIds) {
+          if (snapshots.get(savedId) === getFileContent(s, savedId)) {
+            nextDirtyFileIds = removeDirtyFileId(nextDirtyFileIds, savedId);
+          }
+        }
+        return { dirtyFileIds: nextDirtyFileIds };
+      });
       savedIds.forEach((savedId) => {
         useEditorTabsStore.getState().setDirty(savedId, false);
       });
@@ -1348,19 +1542,19 @@ export const useDocumentStore = create<DocumentState>()((set, get) => ({
       content,
     );
 
+    const metadataFile = createProjectFileMetadata({
+      id: relativePath,
+      name,
+      relativePath,
+      absolutePath: fullPath,
+      type,
+    });
     set((s) => ({
-      files: [
-        ...s.files,
-        {
-          id: relativePath,
-          name,
-          relativePath,
-          absolutePath: fullPath,
-          type,
-          content: type !== "image" ? content : undefined,
-          isDirty: false,
-        },
-      ],
+      files: [...s.files, metadataFile],
+      fileContents:
+        type !== "image"
+          ? { ...s.fileContents, [relativePath]: content }
+          : s.fileContents,
       activeFileId: relativePath,
     }));
   },
@@ -1436,18 +1630,33 @@ export const useDocumentStore = create<DocumentState>()((set, get) => ({
         fileId,
         newRelativePath,
       );
+      const nextFileContents = { ...s.fileContents };
+      if (Object.prototype.hasOwnProperty.call(nextFileContents, fileId)) {
+        nextFileContents[newRelativePath] = nextFileContents[fileId];
+        delete nextFileContents[fileId];
+      }
+      let nextDirtyFileIds = s.dirtyFileIds;
+      if (s.dirtyFileIds.has(fileId)) {
+        nextDirtyFileIds = new Set(s.dirtyFileIds);
+        nextDirtyFileIds.delete(fileId);
+        nextDirtyFileIds.add(newRelativePath);
+      }
       return {
         files: s.files.map((f) =>
           f.id === fileId
-            ? {
-                ...f,
+            ? createProjectFileMetadata({
+                id: newRelativePath,
                 name: newName,
                 relativePath: newRelativePath,
                 absolutePath: newAbsPath,
-                id: newRelativePath,
-              }
+                type: f.type,
+                dataUrl: f.dataUrl,
+                fileSize: f.fileSize,
+              })
             : f,
         ),
+        fileContents: nextFileContents,
+        dirtyFileIds: nextDirtyFileIds,
         activeFileId:
           s.activeFileId === fileId ? newRelativePath : s.activeFileId,
         compileErrorCache,
@@ -1502,11 +1711,15 @@ export const useDocumentStore = create<DocumentState>()((set, get) => ({
 
     if (file.type === "tex" || file.type === "typst" || file.type === "bib") {
       const content = await readTexFileContent(file.absolutePath);
-      if (content === file.content && !file.isDirty) return;
+      if (
+        content === getFileContent(state, file.id) &&
+        !isFileDirty(state, file.id)
+      ) {
+        return;
+      }
       set((s) => ({
-        files: s.files.map((f) =>
-          f.id === file.id ? { ...f, content, isDirty: false } : f,
-        ),
+        fileContents: { ...s.fileContents, [file.id]: content },
+        dirtyFileIds: removeDirtyFileId(s.dirtyFileIds, file.id),
         contentGeneration: s.contentGeneration + 1,
       }));
     }
@@ -1615,18 +1828,27 @@ export const useDocumentStore = create<DocumentState>()((set, get) => ({
     };
 
     let filesChanged = false;
+    let contentsChanged = false;
     let contentOrSourceChanged = false;
     const nextFiles: ProjectFile[] = [];
+    const nextFileContents: Record<string, string> = {
+      ...current.fileContents,
+    };
     const seenPaths = new Set<string>();
 
     for (const file of current.files) {
+      const dirty = isFileDirty(current, file.id);
       if (isDeletedPath(file.relativePath)) {
-        if (file.isDirty) {
+        if (dirty) {
           // Keep dirty files that were deleted from disk (user hasn't saved yet)
           nextFiles.push(file);
           seenPaths.add(file.relativePath);
         } else {
           filesChanged = true;
+          if (Object.prototype.hasOwnProperty.call(nextFileContents, file.id)) {
+            delete nextFileContents[file.id];
+            contentsChanged = true;
+          }
           if (file.type !== "pdf") {
             contentOrSourceChanged = true;
           }
@@ -1635,13 +1857,12 @@ export const useDocumentStore = create<DocumentState>()((set, get) => ({
       }
 
       seenPaths.add(file.relativePath);
-      if (!file.isDirty && readResults.has(file.relativePath)) {
+      if (!dirty && readResults.has(file.relativePath)) {
         const nextContent = readResults.get(file.relativePath)!;
-        if (nextContent !== file.content) {
-          nextFiles.push({ ...file, content: nextContent });
-          filesChanged = true;
+        if (nextContent !== getFileContent(current, file.id)) {
+          nextFileContents[file.id] = nextContent;
+          contentsChanged = true;
           contentOrSourceChanged = true;
-          continue;
         }
       }
       // Preserve exact ProjectFile reference for unchanged files.
@@ -1652,18 +1873,20 @@ export const useDocumentStore = create<DocumentState>()((set, get) => ({
     for (const item of queued) {
       if (!item.isNew || seenPaths.has(item.relativePath)) continue;
       const name = item.relativePath.split("/").pop() || item.relativePath;
-      const pf: ProjectFile = {
+      const pf = createProjectFileMetadata({
         id: item.relativePath,
         name,
         relativePath: item.relativePath,
         absolutePath: item.absolutePath,
         type: item.type,
-        isDirty: false,
         fileSize: 0,
-        ...(item.needsRead && readResults.has(item.relativePath)
-          ? { content: readResults.get(item.relativePath) }
-          : {}),
-      };
+      });
+      if (item.needsRead && readResults.has(item.relativePath)) {
+        nextFileContents[item.relativePath] = readResults.get(
+          item.relativePath,
+        )!;
+        contentsChanged = true;
+      }
       nextFiles.push(pf);
       seenPaths.add(item.relativePath);
       filesChanged = true;
@@ -1694,12 +1917,18 @@ export const useDocumentStore = create<DocumentState>()((set, get) => ({
       : (nextFiles[0]?.id ?? "");
     const activeChanged = newActiveId !== current.activeFileId;
 
-    if (!filesChanged && !foldersChanged && !activeChanged) {
+    if (
+      !filesChanged &&
+      !contentsChanged &&
+      !foldersChanged &&
+      !activeChanged
+    ) {
       return;
     }
 
     set((s) => ({
       ...(filesChanged ? { files: nextFiles } : {}),
+      ...(contentsChanged ? { fileContents: nextFileContents } : {}),
       ...(foldersChanged ? { folders: nextFolders } : {}),
       ...(activeChanged ? { activeFileId: newActiveId } : {}),
       ...(contentOrSourceChanged
@@ -1784,61 +2013,93 @@ export const useDocumentStore = create<DocumentState>()((set, get) => ({
     );
     const diskPaths = new Set(fsFiles.map((f) => f.relativePath));
     const merged: ProjectFile[] = [];
+    const nextFileContents: Record<string, string> = {};
+    let contentsChanged = false;
 
     for (const fsFile of fsFiles) {
       const existing = currentExistingMap.get(fsFile.relativePath);
 
       if (existing) {
-        if (existing.isDirty) {
+        const existingContent = getFileContent(current, existing.id);
+        if (isFileDirty(current, existing.id)) {
           merged.push(existing);
+          if (existingContent !== undefined) {
+            nextFileContents[existing.id] = existingContent;
+          }
         } else {
           const hasReadContent = readContents.has(fsFile.relativePath);
           const nextContent = hasReadContent
             ? readContents.get(fsFile.relativePath)
-            : existing.content;
+            : existingContent;
           const contentDiffers =
-            hasReadContent && nextContent !== existing.content;
+            hasReadContent && nextContent !== existingContent;
           const metadataDiffers =
             existing.fileSize !== fsFile.fileSize ||
             existing.absolutePath !== fsFile.absolutePath ||
             existing.type !== fsFile.type;
 
-          if (!contentDiffers && !metadataDiffers) {
-            // Preserve exact ProjectFile object reference when unchanged.
+          if (contentDiffers) {
+            contentsChanged = true;
+          }
+          if (nextContent !== undefined) {
+            nextFileContents[existing.id] = nextContent;
+          }
+
+          if (!metadataDiffers) {
+            // Preserve exact ProjectFile object reference when metadata is unchanged.
             merged.push(existing);
           } else {
-            merged.push({
-              ...existing,
-              absolutePath: fsFile.absolutePath,
-              type: fsFile.type,
-              fileSize: fsFile.fileSize,
-              ...(hasReadContent ? { content: nextContent } : {}),
-            });
+            merged.push(
+              createProjectFileMetadata({
+                id: existing.id,
+                name: existing.name,
+                relativePath: existing.relativePath,
+                absolutePath: fsFile.absolutePath,
+                type: fsFile.type,
+                dataUrl: existing.dataUrl,
+                fileSize: fsFile.fileSize,
+              }),
+            );
           }
         }
       } else {
         // New file on disk
         // Images render via getAssetUrl; dataUrls load on demand (crop flow).
-        const pf: ProjectFile = {
+        const pf = createProjectFileMetadata({
           id: fsFile.relativePath,
           name: fsFile.relativePath.split(/[/\\]/).pop() || fsFile.relativePath,
           relativePath: fsFile.relativePath,
           absolutePath: fsFile.absolutePath,
           type: fsFile.type,
-          isDirty: false,
           fileSize: fsFile.fileSize,
-          ...(readContents.has(fsFile.relativePath)
-            ? { content: readContents.get(fsFile.relativePath) }
-            : {}),
-        };
+        });
+        if (readContents.has(fsFile.relativePath)) {
+          nextFileContents[fsFile.relativePath] = readContents.get(
+            fsFile.relativePath,
+          )!;
+          contentsChanged = true;
+        }
         merged.push(pf);
       }
     }
 
     // Keep dirty files that were deleted from disk (user hasn't saved yet)
     for (const f of current.files) {
-      if (!diskPaths.has(f.relativePath) && f.isDirty) {
+      if (!diskPaths.has(f.relativePath) && isFileDirty(current, f.id)) {
         merged.push(f);
+        const c = getFileContent(current, f.id);
+        if (c !== undefined) {
+          nextFileContents[f.id] = c;
+        }
+      }
+    }
+
+    // Check if any removed clean files dropped entries from fileContents
+    if (!contentsChanged) {
+      const prevKeys = Object.keys(current.fileContents);
+      const nextKeys = Object.keys(nextFileContents);
+      if (prevKeys.length !== nextKeys.length) {
+        contentsChanged = true;
       }
     }
 
@@ -1851,12 +2112,18 @@ export const useDocumentStore = create<DocumentState>()((set, get) => ({
       : (merged[0]?.id ?? "");
     const activeChanged = newActiveId !== current.activeFileId;
 
-    if (!filesChanged && !foldersChanged && !activeChanged) {
+    if (
+      !filesChanged &&
+      !contentsChanged &&
+      !foldersChanged &&
+      !activeChanged
+    ) {
       return;
     }
 
     set((s) => ({
       ...(filesChanged ? { files: merged } : {}),
+      ...(contentsChanged ? { fileContents: nextFileContents } : {}),
       ...(foldersChanged ? { folders: fsFolders } : {}),
       ...(activeChanged ? { activeFileId: newActiveId } : {}),
       contentGeneration: s.contentGeneration + 1,
@@ -1866,15 +2133,15 @@ export const useDocumentStore = create<DocumentState>()((set, get) => ({
   loadFileContent: async (id) => {
     const state = get();
     const file = state.files.find((f) => f.id === id);
-    if (!file || file.content !== undefined) return; // already loaded
+    if (!file || getFileContent(state, id) !== undefined) return; // already loaded
     try {
       const content = await readTexFileContent(file.absolutePath);
       set((s) => ({
-        files: s.files.map((f) => (f.id === id ? { ...f, content } : f)),
+        fileContents: { ...s.fileContents, [id]: content },
       }));
     } catch {
       set((s) => ({
-        files: s.files.map((f) => (f.id === id ? { ...f, content: "" } : f)),
+        fileContents: { ...s.fileContents, [id]: "" },
       }));
     }
   },
@@ -1885,29 +2152,126 @@ export const useDocumentStore = create<DocumentState>()((set, get) => ({
   },
 
   get content() {
-    const activeFile = getActiveFile(get());
-    return activeFile?.content ?? "";
+    const state = get();
+    return getFileContent(state, state.activeFileId) ?? "";
   },
 
   setFileName: (name) => {
     const state = get();
     set({
       files: state.files.map((f) =>
-        f.id === state.activeFileId ? { ...f, name } : f,
+        f.id === state.activeFileId
+          ? createProjectFileMetadata({
+              id: f.id,
+              name,
+              relativePath: f.relativePath,
+              absolutePath: f.absolutePath,
+              type: f.type,
+              dataUrl: f.dataUrl,
+              fileSize: f.fileSize,
+            })
+          : f,
       ),
     });
   },
 
   setContent: (content) => {
     const state = get();
-    set({
-      files: state.files.map((f) =>
-        f.id === state.activeFileId ? { ...f, content, isDirty: true } : f,
-      ),
-      contentGeneration: state.contentGeneration + 1,
-    });
+    const activeId = state.activeFileId;
+    if (!activeId) return;
+    set((s) => ({
+      fileContents: { ...s.fileContents, [activeId]: content },
+      dirtyFileIds: addDirtyFileId(s.dirtyFileIds, activeId),
+      contentGeneration: s.contentGeneration + 1,
+      lastEditedFileId: activeId,
+    }));
     scheduleAutoSave();
   },
 }));
 
 storeRef = useDocumentStore;
+
+// Normalize external `useDocumentStore.setState({ files: [...] })` calls (e.g.
+// from tests that seed plain ProjectFile objects) so `fileContents` and
+// `dirtyFileIds` stay synchronized and `files` entries remain metadata proxies.
+const rawSetState = useDocumentStore.setState;
+useDocumentStore.setState = ((
+  partial: Parameters<typeof rawSetState>[0],
+  replace?: boolean,
+) => {
+  const normalizePartial = (
+    patch: Partial<DocumentState> | DocumentState,
+    prev: DocumentState,
+  ) => {
+    if (!patch || typeof patch !== "object" || !("files" in patch)) {
+      return patch;
+    }
+    const incomingFiles = patch.files;
+    if (!Array.isArray(incomingFiles)) return patch;
+
+    const hasExplicitContents = "fileContents" in patch;
+    const hasExplicitDirty = "dirtyFileIds" in patch;
+    const hasUnnormalized = incomingFiles.some(
+      (f) => !(f as NormalizedProjectFile)[NORMALIZED_FILE],
+    );
+    if (!hasUnnormalized && hasExplicitContents && hasExplicitDirty) {
+      return patch;
+    }
+
+    const nextFileContents: Record<string, string> = hasExplicitContents
+      ? { ...(patch.fileContents ?? {}) }
+      : {};
+    const nextDirtyFileIds = hasExplicitDirty
+      ? new Set(patch.dirtyFileIds)
+      : new Set<string>();
+
+    for (const f of incomingFiles) {
+      const norm = f as NormalizedProjectFile;
+      if (norm[NORMALIZED_FILE]) {
+        if (!hasExplicitContents) {
+          if (Object.prototype.hasOwnProperty.call(prev.fileContents, f.id)) {
+            nextFileContents[f.id] = prev.fileContents[f.id];
+          } else if (norm[SEED_CONTENT] !== undefined) {
+            nextFileContents[f.id] = norm[SEED_CONTENT];
+          }
+        }
+        if (!hasExplicitDirty) {
+          if (prev.dirtyFileIds.has(f.id)) {
+            nextDirtyFileIds.add(f.id);
+          } else if (
+            !prev.files.some((pf) => pf.id === f.id) &&
+            norm[SEED_DIRTY]
+          ) {
+            nextDirtyFileIds.add(f.id);
+          }
+        }
+        continue;
+      }
+      if (!hasExplicitContents && f.content !== undefined) {
+        nextFileContents[f.id] = f.content;
+      }
+      if (!hasExplicitDirty && f.isDirty) {
+        nextDirtyFileIds.add(f.id);
+      }
+      attachLiveFileAccessors(f);
+    }
+
+    return {
+      ...patch,
+      files: incomingFiles,
+      fileContents: nextFileContents,
+      dirtyFileIds: nextDirtyFileIds,
+    };
+  };
+
+  if (typeof partial === "function") {
+    return rawSetState(
+      (state) => normalizePartial(partial(state), state) as DocumentState,
+      replace as never,
+    );
+  }
+  return rawSetState(
+    normalizePartial(partial, useDocumentStore.getState()) as DocumentState,
+    replace as never,
+  );
+}) as typeof rawSetState;

@@ -1,4 +1,4 @@
-import React, { useState, useMemo } from "react";
+import React, { useEffect, useMemo, useRef, useState } from "react";
 import {
   ChevronRightIcon,
   ChevronDownIcon,
@@ -11,7 +11,8 @@ import {
 import { cn } from "@/lib/utils";
 import { Input } from "@/components/ui/input";
 import { Button } from "@/components/ui/button";
-import { useDocumentStore } from "@/stores/document-store";
+import { getFileContent, useDocumentStore } from "@/stores/document-store";
+import { triggerForwardSync } from "@/lib/forward-sync";
 import {
   parseDocumentOutline,
   buildOutlineTree,
@@ -40,6 +41,13 @@ const OutlineNodeItem: React.FC<OutlineNodeItemProps> = ({
   const hasChildren = node.children && node.children.length > 0;
   const isCollapsed = collapsedIds.has(node.id);
   const isActive = activeId === node.id;
+  const activeButtonRef = useRef<HTMLButtonElement>(null);
+
+  useEffect(() => {
+    if (isActive) {
+      activeButtonRef.current?.scrollIntoView?.({ block: "nearest" });
+    }
+  }, [isActive]);
 
   return (
     <div className="flex flex-col">
@@ -73,7 +81,9 @@ const OutlineNodeItem: React.FC<OutlineNodeItemProps> = ({
         )}
 
         <button
+          ref={activeButtonRef}
           type="button"
+          aria-current={isActive ? "location" : undefined}
           onClick={() => onSelect(node)}
           className="flex min-w-0 flex-1 cursor-pointer items-center gap-1.5 rounded-sm text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/50"
         >
@@ -111,14 +121,13 @@ export const OutlinePanel: React.FC<{ className?: string }> = ({
   const [search, setSearch] = useState("");
   const [collapsedIds, setCollapsedIds] = useState<Set<string>>(new Set());
 
-  const activeFileId = useDocumentStore((s) => s.activeFileId);
-  const files = useDocumentStore((s) => s.files);
-  const cursorPosition = useDocumentStore((s) => s.cursorPosition);
-
-  const activeFile = useMemo(
-    () => files.find((f) => f.id === activeFileId),
-    [files, activeFileId],
+  const activeFile = useDocumentStore((s) =>
+    s.files.find((f) => f.id === s.activeFileId),
   );
+  const activeFileContent = useDocumentStore(
+    (s) => getFileContent(s, s.activeFileId) ?? "",
+  );
+  const cursorPosition = useDocumentStore((s) => s.cursorPosition);
 
   const documentLanguage = useMemo<DocumentLanguage>(() => {
     if (!activeFile) return "latex";
@@ -132,9 +141,9 @@ export const OutlinePanel: React.FC<{ className?: string }> = ({
   }, [activeFile]);
 
   const outlineItems = useMemo<OutlineItem[]>(() => {
-    if (!activeFile?.content) return [];
-    return parseDocumentOutline(activeFile.content, documentLanguage);
-  }, [activeFile?.content, documentLanguage]);
+    if (!activeFileContent) return [];
+    return parseDocumentOutline(activeFileContent, documentLanguage);
+  }, [activeFileContent, documentLanguage]);
 
   // Find active heading based on cursorPosition (scroll-spy)
   const activeItemId = useMemo<string | null>(() => {
@@ -194,6 +203,7 @@ export const OutlinePanel: React.FC<{ className?: string }> = ({
 
   const handleSelectNode = (node: OutlineNode) => {
     useDocumentStore.getState().requestJumpToPosition(node.pos);
+    void triggerForwardSync({ line: node.line });
   };
 
   const renderEmptyState = () => {

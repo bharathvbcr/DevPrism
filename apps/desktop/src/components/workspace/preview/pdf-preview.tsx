@@ -32,6 +32,7 @@ import { writeFile, mkdir, exists } from "@tauri-apps/plugin-fs";
 import { join } from "@tauri-apps/api/path";
 import {
   useDocumentStore,
+  getFileContent,
   getPdfBytes,
   getCurrentPdfBytes,
   getCurrentPdfRootId,
@@ -384,7 +385,6 @@ export function PdfPreview() {
   const setAutoCompile = useSettingsStore((s) => s.setAutoCompile);
   const pdfDarkMode = useSettingsStore((s) => s.pdfDarkMode);
   const setPdfDarkMode = useSettingsStore((s) => s.setPdfDarkMode);
-  const contentGeneration = useDocumentStore((s) => s.contentGeneration);
   const pdfRevision = useDocumentStore((s) => s.pdfRevision);
   const compileError = useDocumentStore((s) => s.compileError);
   const isCompiling = useDocumentStore((s) => s.isCompiling);
@@ -395,15 +395,14 @@ export function PdfPreview() {
   const setCompiledPageCount = useDocumentStore((s) => s.setCompiledPageCount);
   const forwardSyncPulse = useDocumentStore((s) => s.forwardSyncPulse);
   const setForwardSyncPulse = useDocumentStore((s) => s.setForwardSyncPulse);
-  const content = useDocumentStore((s) => s.content);
   const projectRoot = useDocumentStore((s) => s.projectRoot);
-  const files = useDocumentStore((s) => s.files);
-  const saveAllFiles = useDocumentStore((s) => s.saveAllFiles);
   const setActiveFile = useDocumentStore((s) => s.setActiveFile);
-  const activeFile = useDocumentStore((s) => {
-    return s.files.find((f) => f.id === s.activeFileId) ?? null;
-  });
-  const activeFileType = activeFile?.type ?? "tex";
+  const activeFileType = useDocumentStore(
+    (s) => s.files.find((f) => f.id === s.activeFileId)?.type ?? "tex",
+  );
+  const activeFileRelativePath = useDocumentStore(
+    (s) => s.files.find((f) => f.id === s.activeFileId)?.relativePath ?? null,
+  );
   // "a source the preview can build" — true for LaTeX and Typst alike.
   const isTexActive = isCompilableSource(activeFileType);
   const requestJumpToPosition = useDocumentStore(
@@ -496,7 +495,16 @@ export function PdfPreview() {
   const pdfData = useMemo(() => getCurrentPdfBytes(), [pdfRevision]); // eslint-disable-line react-hooks/exhaustive-deps
 
   // Keep-alive: track which root files have PdfViewer instances alive (LRU order)
-  const compileRoots = useMemo(() => listCompileRoots(files), [files]);
+  const compileRootsKey = useDocumentStore((s) =>
+    listCompileRoots(s.files)
+      .map((r) => `${r.rootId}|${r.targetPath}|${r.label}|${r.engine}`)
+      .join("\n"),
+  );
+  const compileRoots = useMemo(
+    () => listCompileRoots(useDocumentStore.getState().files),
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [compileRootsKey],
+  );
   const compileErrorCache = useDocumentStore((s) => s.compileErrorCache);
   const activeFileId = useDocumentStore((s) => s.activeFileId);
 
@@ -505,9 +513,14 @@ export function PdfPreview() {
     // forward-sync pulses, and the visible PdfViewer stay aligned.
     return (
       getCurrentPdfRootId() ??
-      resolvePreviewCompileRoot(projectRoot, activeFileId, files)
+      resolvePreviewCompileRoot(
+        projectRoot,
+        activeFileId,
+        useDocumentStore.getState().files,
+      )
     );
-  }, [pdfRevision, projectRoot, activeFileId, files]);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [pdfRevision, projectRoot, activeFileId, compileRootsKey]);
   const currentCompileRoot = useMemo(
     () => compileRoots.find((r) => r.rootId === currentRootFileId) ?? null,
     [compileRoots, currentRootFileId],
@@ -515,7 +528,9 @@ export function PdfPreview() {
   const currentCompileRootHasError = Boolean(
     currentRootFileId && compileErrorCache.get(currentRootFileId),
   );
-  const previewTargetPinned = hasPinnedCompileRoot(projectRoot, files);
+  const previewTargetPinned = useDocumentStore((s) =>
+    hasPinnedCompileRoot(s.projectRoot, s.files),
+  );
   const [aliveOrder, setAliveOrder] = useState<string[]>([]);
   const [showStaleErrorDetails, setShowStaleErrorDetails] = useState(false);
   const prevRootRef = useRef(currentRootFileId);
@@ -724,6 +739,8 @@ export function PdfPreview() {
 
   const handleTextClick = useCallback(
     (text: string) => {
+      const state = useDocumentStore.getState();
+      const content = getFileContent(state, state.activeFileId) ?? "";
       let index = content.indexOf(text);
       if (index === -1) {
         const cleanText = text.replace(/[{}\\$]/g, "");
@@ -738,7 +755,7 @@ export function PdfPreview() {
       }
       if (index !== -1) requestJumpToPosition(index);
     },
-    [content, requestJumpToPosition],
+    [requestJumpToPosition],
   );
 
   const handleSynctexClick = useCallback(
@@ -747,21 +764,21 @@ export function PdfPreview() {
       const result = await synctexEdit(projectRoot, page, x, y);
       if (!result) return;
 
+      const state = useDocumentStore.getState();
       const normalize = (p: string) =>
         p.replace(/\\/g, "/").replace(/^\.\//, "");
       const normalizedTarget = normalize(result.file);
-      const targetFile = files.find(
+      const targetFile = state.files.find(
         (f) => normalize(f.relativePath) === normalizedTarget,
       );
       if (!targetFile) return;
 
-      const state = useDocumentStore.getState();
       const needsSwitch = state.activeFileId !== targetFile.id;
       if (needsSwitch) {
         setActiveFile(targetFile.id);
       }
 
-      const fileContent = targetFile.content ?? "";
+      const fileContent = getFileContent(state, targetFile.id) ?? "";
       const fileLines = fileContent.split("\n");
       const targetLine = Math.max(1, Math.min(result.line, fileLines.length));
       let offset = 0;
@@ -781,7 +798,7 @@ export function PdfPreview() {
         requestJumpToPosition(offset);
       }
     },
-    [projectRoot, files, setActiveFile, requestJumpToPosition],
+    [projectRoot, setActiveFile, requestJumpToPosition],
   );
 
   // Resolved source location from synctex
@@ -824,18 +841,18 @@ export function PdfPreview() {
 
   const navigateToSource = useCallback(() => {
     if (!resolvedSource) return;
+    const state = useDocumentStore.getState();
     const normalize = (p: string) => p.replace(/\\/g, "/").replace(/^\.\//, "");
     const normalizedTarget = normalize(resolvedSource.file);
-    const targetFile = files.find(
+    const targetFile = state.files.find(
       (f) => normalize(f.relativePath) === normalizedTarget,
     );
     if (!targetFile) return;
 
-    const state = useDocumentStore.getState();
     const needsSwitch = state.activeFileId !== targetFile.id;
     if (needsSwitch) setActiveFile(targetFile.id);
 
-    const fileContent = targetFile.content ?? "";
+    const fileContent = getFileContent(state, targetFile.id) ?? "";
     const fileLines = fileContent.split("\n");
     const targetLine = Math.max(
       1,
@@ -857,7 +874,7 @@ export function PdfPreview() {
     } else {
       requestJumpToPosition(offset);
     }
-  }, [resolvedSource, files, setActiveFile, requestJumpToPosition]);
+  }, [resolvedSource, setActiveFile, requestJumpToPosition]);
 
   const buildPdfContext = useCallback(
     (text: string) => {
@@ -953,9 +970,10 @@ export function PdfPreview() {
           );
           return;
         }
+        const docState = useDocumentStore.getState();
         const normalize = (p: string) =>
           p.replace(/\\/g, "/").replace(/^\.\//, "");
-        const target = files.find(
+        const target = docState.files.find(
           (f) => normalize(f.relativePath) === normalize(resolvedSource.file),
         );
         if (!target) {
@@ -966,7 +984,7 @@ export function PdfPreview() {
           );
           return;
         }
-        const fileContent = target.content ?? "";
+        const fileContent = getFileContent(docState, target.id) ?? "";
         const lines = fileContent.split("\n");
         const lineIdx = Math.max(
           0,
@@ -1043,13 +1061,16 @@ export function PdfPreview() {
         };
 
         if (canUseDirectInlineTransform() && resolvedSource) {
+          const docState = useDocumentStore.getState();
           const normalize = (p: string) =>
             p.replace(/\\/g, "/").replace(/^\.\//, "");
           const normalizedTarget = normalize(resolvedSource.file);
-          const targetFile = files.find(
+          const targetFile = docState.files.find(
             (f) => normalize(f.relativePath) === normalizedTarget,
           );
-          const fileContent = targetFile?.content;
+          const fileContent = targetFile
+            ? getFileContent(docState, targetFile.id)
+            : undefined;
           if (targetFile && fileContent) {
             const span = findSourceSpan(
               fileContent,
@@ -1100,7 +1121,6 @@ export function PdfPreview() {
       resolvedSource,
       navigateToSource,
       buildPdfContext,
-      files,
       setActiveFile,
       highlightCurrentSelection,
     ],
@@ -1145,9 +1165,6 @@ export function PdfPreview() {
     setIsCompiling,
     setPdfData,
     setCompileError,
-    saveAllFiles,
-    files,
-    activeFile,
   ]);
 
   // Recompute scale when fit mode is active and container/page size changes.
@@ -1176,9 +1193,9 @@ export function PdfPreview() {
     const highlights = currentRootFileId
       ? getHighlightsForRoot(currentRootFileId)
       : [];
-    const mainFile = files.find(
-      (f) => f.name === "main.tex" || f.name === "document.tex",
-    );
+    const mainFile = useDocumentStore
+      .getState()
+      .files.find((f) => f.name === "main.tex" || f.name === "document.tex");
     const baseName = mainFile
       ? mainFile.name.replace(/\.tex$/, "")
       : "document";
@@ -1403,6 +1420,8 @@ export function PdfPreview() {
   handleCompileRef.current = handleCompile;
 
   // Auto-compile: debounce a recompile after the document is edited.
+  // Driven via useDocumentStore.subscribe so contentGeneration increments
+  // never re-render PdfPreview or PdfViewer.
   const autoCompileScheduler = useRef<AutoCompileScheduler | null>(null);
   if (!autoCompileScheduler.current) {
     autoCompileScheduler.current = createAutoCompileScheduler(() =>
@@ -1410,12 +1429,26 @@ export function PdfPreview() {
     );
   }
   useEffect(() => {
-    autoCompileScheduler.current?.sync({
+    const scheduler = autoCompileScheduler.current;
+    if (!scheduler) return;
+    const ready = initialized && !!projectRoot;
+    let prevGen = useDocumentStore.getState().contentGeneration;
+    scheduler.sync({
       enabled: autoCompile,
-      ready: initialized && !!projectRoot,
-      generation: contentGeneration,
+      ready,
+      generation: prevGen,
     });
-  }, [autoCompile, initialized, projectRoot, contentGeneration]);
+    return useDocumentStore.subscribe((state) => {
+      if (state.contentGeneration !== prevGen) {
+        prevGen = state.contentGeneration;
+        scheduler.sync({
+          enabled: autoCompile,
+          ready,
+          generation: prevGen,
+        });
+      }
+    });
+  }, [autoCompile, initialized, projectRoot]);
   useEffect(() => () => autoCompileScheduler.current?.dispose(), []);
 
   /** Caption the most recently captured region via a local vision model.
@@ -1553,7 +1586,7 @@ export function PdfPreview() {
 
   const renderContent = () => {
     const defaultErrorFile =
-      activeFile?.relativePath ||
+      activeFileRelativePath ||
       (activeFileType === "typst" ? "main.typ" : "main.tex");
     const typstErrorDiags = typstDiags.filter((d) => d.severity === "error");
     const parsedErrors =
@@ -2044,8 +2077,13 @@ export function PdfPreview() {
                       if (!projectRoot) return;
                       if (rootId === FOLLOW_EDITOR_COMPILE_ROOT) {
                         clearCompileRootPreference(projectRoot);
-                        const editorRoot = resolveTexRoot(activeFileId, files);
-                        useDocumentStore.getState().setPreviewRoot(editorRoot);
+                        const docState = useDocumentStore.getState();
+                        const editorRoot = resolveTexRoot(
+                          docState.activeFileId,
+                          docState.files,
+                          docState.fileContents,
+                        );
+                        docState.setPreviewRoot(editorRoot);
                         return;
                       }
                       setCompileRootPreference(projectRoot, rootId);

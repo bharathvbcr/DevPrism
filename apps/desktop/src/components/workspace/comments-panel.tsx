@@ -36,7 +36,7 @@ import { Textarea } from "@/components/ui/textarea";
 import { ScrollArea } from "@/components/ui/scroll-area";
 import { cn } from "@/lib/utils";
 import { displayAgentAuthor, useChatLabels } from "@/lib/chat-labels";
-import { useDocumentStore } from "@/stores/document-store";
+import { getFileContent, useDocumentStore } from "@/stores/document-store";
 import { useCommentsStore } from "@/stores/comments-store";
 import { useSettingsStore } from "@/stores/settings-store";
 import { canUseAiAssist, draftCommentReply } from "@/lib/ai-assist";
@@ -505,7 +505,8 @@ function CommentRow({ comment, isFocused, isActive }: CommentRowProps) {
     setAddressing(true);
     try {
       const content =
-        target.content ?? (await readTexFileContent(target.absolutePath));
+        getFileContent(useDocumentStore.getState(), target.id) ??
+        (await readTexFileContent(target.absolutePath));
       const from = comment.anchor.char_start;
       const to = comment.anchor.char_end;
       const selectedText = content.slice(from, to);

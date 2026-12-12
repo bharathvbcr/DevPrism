@@ -13,7 +13,7 @@ import {
   TooltipContent,
   TooltipTrigger,
 } from "@/components/ui/tooltip";
-import { useDocumentStore } from "@/stores/document-store";
+import { getFileContent, useDocumentStore } from "@/stores/document-store";
 import { useSettingsStore } from "@/stores/settings-store";
 import { canUseAiAssist, summarizeSection } from "@/lib/ai-assist";
 import { cn } from "@/lib/utils";
@@ -120,13 +120,18 @@ export function DocumentOutline({
   const [summary, setSummary] = useState<string | null>(null);
   const [summarizing, setSummarizing] = useState(false);
   const aiSummarize = useSettingsStore((s) => s.aiSummarize);
-  const activeFileId = useDocumentStore((s) => s.activeFileId);
-  const files = useDocumentStore((s) => s.files);
-  const activeFile = files.find((file) => file.id === activeFileId);
+  const activeFileType = useDocumentStore((s) => {
+    const file = s.files.find((f) => f.id === s.activeFileId);
+    return file?.type === "tex" || file?.type === "typst" ? file.type : null;
+  });
+  const activeFileContent = useDocumentStore((s) => {
+    if (!open || !activeFileType) return "";
+    return getFileContent(s, s.activeFileId) ?? "";
+  });
   const activeSource = useMemo(() => {
-    if (activeFile?.type !== "tex" && activeFile?.type !== "typst") return null;
-    return { kind: activeFile.type, content: activeFile.content ?? "" };
-  }, [activeFile?.type, activeFile?.content]);
+    if (!activeFileType) return null;
+    return { kind: activeFileType, content: activeFileContent };
+  }, [activeFileType, activeFileContent]);
 
   const outline = useMemo(() => {
     if (!activeSource) return [];

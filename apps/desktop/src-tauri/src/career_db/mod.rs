@@ -673,40 +673,73 @@ pub(crate) fn store_embeddings_blocking(
     conn: &Connection,
     items: &[EmbeddingItem],
 ) -> Result<(), String> {
+    if items.is_empty() {
+        return Ok(());
+    }
+
+    // Validate all vectors before opening the transaction so invalid input
+    // fails atomically without partial writes.
+    // `Vec<f32>` arrives straight from the frontend, and serde_json parses an
+    // out-of-range literal like `1e40` to `f64`, which becomes `inf` on the
+    // `as f32` cast.
     for item in items {
-        // Reject non-finite components at the boundary rather than letting them
-        // poison every later similarity score. `Vec<f32>` arrives straight from
-        // the frontend, and serde_json parses an out-of-range literal like `1e40`
-        // to `f64`, which becomes `inf` on the `as f32` cast.
         if let Some(bad) = item.vec.iter().position(|v| !v.is_finite()) {
             return Err(format!(
                 "Embedding for {} contains a non-finite value at index {bad}",
                 item.owner_id
             ));
         }
-        let blob = vectors::pack_f32_le(&item.vec);
-        let dim = item.vec.len() as i64;
-        let raw_model = if item.model.trim().is_empty() {
-            "unknown"
-        } else {
-            item.model.as_str()
-        };
-        let model = vectors::canonical_embed_label(raw_model);
-        conn.execute(
-            "INSERT INTO embeddings (owner_id, owner_kind, model, dim, vec) VALUES (?1, ?2, ?3, ?4, ?5)
-             ON CONFLICT(owner_id, model) DO UPDATE SET
-               owner_kind = excluded.owner_kind,
-               dim = excluded.dim,
-               vec = excluded.vec",
-            params![item.owner_id, item.owner_kind, model, dim, blob],
-        )
-        .map_err(|e| format!("Failed to store embedding for {}: {e}", item.owner_id))?;
-        // Keep ANN index in sync; soft-fails if sqlite-vec is unavailable.
-        vectors::upsert_ann_embedding(conn, &item.owner_id, &item.owner_kind, model, &item.vec)?;
-        // Record the model for reuse checks, so a later switch of embed models
-        // re-embeds instead of counting old-model rows as current.
-        vectors::set_active_embed_model(conn, model)?;
     }
+
+    let tx = conn
+        .unchecked_transaction()
+        .map_err(|e| format!("Failed to begin embedding store: {e}"))?;
+
+    let mut last_model: Option<&str> = None;
+    {
+        let mut insert_embedding = tx
+            .prepare(
+                "INSERT INTO embeddings (owner_id, owner_kind, model, dim, vec) VALUES (?1, ?2, ?3, ?4, ?5)
+                 ON CONFLICT(owner_id, model) DO UPDATE SET
+                   owner_kind = excluded.owner_kind,
+                   dim = excluded.dim,
+                   vec = excluded.vec",
+            )
+            .map_err(|e| format!("Failed to prepare embedding insert: {e}"))?;
+        let mut ann = vectors::AnnBatchUpserter::new(&tx);
+
+        for item in items {
+            let blob = vectors::pack_f32_le(&item.vec);
+            let dim = item.vec.len();
+            let raw_model = if item.model.trim().is_empty() {
+                "unknown"
+            } else {
+                item.model.as_str()
+            };
+            let model = vectors::canonical_embed_label(raw_model);
+            insert_embedding
+                .execute(params![
+                    item.owner_id,
+                    item.owner_kind,
+                    model,
+                    dim as i64,
+                    blob.as_slice()
+                ])
+                .map_err(|e| format!("Failed to store embedding for {}: {e}", item.owner_id))?;
+            // Keep ANN index in sync; soft-fails if sqlite-vec is unavailable.
+            ann.upsert_packed(&item.owner_id, &item.owner_kind, model, dim, &blob);
+            last_model = Some(model);
+        }
+    }
+
+    // Record the model once per batch for reuse checks, so a later switch of
+    // embed models re-embeds instead of counting old-model rows as current.
+    if let Some(model) = last_model {
+        vectors::set_active_embed_model(&tx, model)?;
+    }
+
+    tx.commit()
+        .map_err(|e| format!("Failed to commit embedding store: {e}"))?;
     Ok(())
 }
 
@@ -1753,5 +1786,340 @@ mod tests {
             seen.len(),
             WRITERS * APPENDS
         );
+    }
+
+    #[test]
+    fn store_embeddings_empty_batch_is_noop() {
+        let _ = vectors::ensure_sqlite_vec_registered();
+        let state = test_state();
+        state
+            .with_conn(|c| store_embeddings_blocking(c, &[]))
+            .unwrap();
+
+        let count: i64 = state
+            .with_conn(|c| {
+                c.query_row("SELECT COUNT(*) FROM embeddings", [], |r| r.get(0))
+                    .map_err(|e| e.to_string())
+            })
+            .unwrap();
+        assert_eq!(count, 0);
+
+        let active = state.with_conn(vectors::active_embed_model).unwrap();
+        assert_eq!(active, None);
+    }
+
+    #[test]
+    fn store_embeddings_duplicate_upserts_and_active_model() {
+        let _ = vectors::ensure_sqlite_vec_registered();
+        let state = test_state();
+        state
+            .with_conn(|c| upsert_block_blocking(c, &mk_test_block("exp_dup", &[], &[])))
+            .unwrap();
+
+        // Duplicate (owner_id, model) within the same batch: second vector wins.
+        state
+            .with_conn(|c| {
+                store_embeddings_blocking(
+                    c,
+                    &[
+                        EmbeddingItem {
+                            owner_id: "exp_dup".into(),
+                            owner_kind: "block".into(),
+                            model: "nomic-embed-text:latest".into(),
+                            vec: vec![0.0, 1.0],
+                        },
+                        EmbeddingItem {
+                            owner_id: "exp_dup".into(),
+                            owner_kind: "block".into(),
+                            model: "nomic-embed-text".into(),
+                            vec: vec![1.0, 0.0],
+                        },
+                    ],
+                )
+            })
+            .unwrap();
+
+        let count: i64 = state
+            .with_conn(|c| {
+                c.query_row(
+                    "SELECT COUNT(*) FROM embeddings WHERE owner_id = 'exp_dup'",
+                    [],
+                    |r| r.get(0),
+                )
+                .map_err(|e| e.to_string())
+            })
+            .unwrap();
+        assert_eq!(count, 1);
+
+        let active = state.with_conn(vectors::active_embed_model).unwrap();
+        assert_eq!(active.as_deref(), Some("nomic-embed-text"));
+
+        // Verify ANN / vector search reflects the updated vector [1.0, 0.0].
+        let hits = state
+            .with_conn(|c| {
+                vectors::vector_search(
+                    c,
+                    &[1.0, 0.0],
+                    5,
+                    &SearchFilter {
+                        owner_kind: Some("block".into()),
+                        model: Some("nomic-embed-text".into()),
+                        ..Default::default()
+                    },
+                )
+            })
+            .unwrap();
+        assert_eq!(hits.len(), 1);
+        assert_eq!(hits[0].owner_id, "exp_dup");
+        assert!(hits[0].score > 0.99, "expected ~1.0, got {}", hits[0].score);
+
+        // Blank model label normalizes to "unknown".
+        state
+            .with_conn(|c| {
+                store_embeddings_blocking(
+                    c,
+                    &[EmbeddingItem {
+                        owner_id: "exp_dup".into(),
+                        owner_kind: "block".into(),
+                        model: "   ".into(),
+                        vec: vec![],
+                    }],
+                )
+            })
+            .unwrap();
+        let active_after_blank = state.with_conn(vectors::active_embed_model).unwrap();
+        assert_eq!(active_after_blank.as_deref(), Some("unknown"));
+    }
+
+    #[test]
+    fn store_embeddings_mixed_dimensions_and_zero_length() {
+        let _ = vectors::ensure_sqlite_vec_registered();
+        let state = test_state();
+        for id in ["exp_d2a", "exp_d3", "exp_d0", "exp_d2b"] {
+            state
+                .with_conn(|c| upsert_block_blocking(c, &mk_test_block(id, &[], &[])))
+                .unwrap();
+        }
+
+        state
+            .with_conn(|c| {
+                store_embeddings_blocking(
+                    c,
+                    &[
+                        EmbeddingItem {
+                            owner_id: "exp_d2a".into(),
+                            owner_kind: "block".into(),
+                            model: "m-mixed".into(),
+                            vec: vec![1.0, 0.0],
+                        },
+                        EmbeddingItem {
+                            owner_id: "exp_d3".into(),
+                            owner_kind: "block".into(),
+                            model: "m-mixed".into(),
+                            vec: vec![0.0, 1.0, 0.0],
+                        },
+                        EmbeddingItem {
+                            owner_id: "exp_d0".into(),
+                            owner_kind: "block".into(),
+                            model: "m-mixed".into(),
+                            vec: vec![],
+                        },
+                        EmbeddingItem {
+                            owner_id: "exp_d2b".into(),
+                            owner_kind: "block".into(),
+                            model: "m-mixed".into(),
+                            vec: vec![0.0, 1.0],
+                        },
+                    ],
+                )
+            })
+            .unwrap();
+
+        let total: i64 = state
+            .with_conn(|c| {
+                c.query_row("SELECT COUNT(*) FROM embeddings", [], |r| r.get(0))
+                    .map_err(|e| e.to_string())
+            })
+            .unwrap();
+        assert_eq!(total, 4);
+
+        // Final non-zero dimension in the batch is 2; both dim-2 blocks must be searchable.
+        let hits = state
+            .with_conn(|c| {
+                vectors::vector_search(
+                    c,
+                    &[1.0, 0.0],
+                    5,
+                    &SearchFilter {
+                        owner_kind: Some("block".into()),
+                        model: Some("m-mixed".into()),
+                        ..Default::default()
+                    },
+                )
+            })
+            .unwrap();
+        let ids: Vec<&str> = hits.iter().map(|h| h.owner_id.as_str()).collect();
+        assert_eq!(ids, vec!["exp_d2a", "exp_d2b"]);
+
+        // Switching to dim-3 search rebuilds ANN from SoT and finds exp_d3.
+        let hits_d3 = state
+            .with_conn(|c| {
+                vectors::vector_search(
+                    c,
+                    &[0.0, 1.0, 0.0],
+                    5,
+                    &SearchFilter {
+                        owner_kind: Some("block".into()),
+                        model: Some("m-mixed".into()),
+                        ..Default::default()
+                    },
+                )
+            })
+            .unwrap();
+        let ids_d3: Vec<&str> = hits_d3.iter().map(|h| h.owner_id.as_str()).collect();
+        assert_eq!(ids_d3, vec!["exp_d3"]);
+    }
+
+    #[test]
+    fn store_embeddings_non_finite_rejects_whole_batch_atomically() {
+        let _ = vectors::ensure_sqlite_vec_registered();
+        let state = test_state();
+        state
+            .with_conn(|c| {
+                store_embeddings_blocking(
+                    c,
+                    &[EmbeddingItem {
+                        owner_id: "exp_seed".into(),
+                        owner_kind: "block".into(),
+                        model: "seed-model".into(),
+                        vec: vec![1.0, 0.0],
+                    }],
+                )
+            })
+            .unwrap();
+
+        let err = state
+            .with_conn(|c| {
+                store_embeddings_blocking(
+                    c,
+                    &[
+                        EmbeddingItem {
+                            owner_id: "exp_ok_before_bad".into(),
+                            owner_kind: "block".into(),
+                            model: "bad-batch-model".into(),
+                            vec: vec![0.5, 0.5],
+                        },
+                        EmbeddingItem {
+                            owner_id: "exp_nan".into(),
+                            owner_kind: "block".into(),
+                            model: "bad-batch-model".into(),
+                            vec: vec![0.1, f32::NAN],
+                        },
+                    ],
+                )
+            })
+            .unwrap_err();
+        assert!(err.contains("exp_nan"), "unexpected error: {err}");
+        assert!(err.contains("index 1"), "unexpected error: {err}");
+
+        // Neither the preceding valid item nor active_embed_model may have landed.
+        let partial: i64 = state
+            .with_conn(|c| {
+                c.query_row(
+                    "SELECT COUNT(*) FROM embeddings WHERE owner_id = 'exp_ok_before_bad'",
+                    [],
+                    |r| r.get(0),
+                )
+                .map_err(|e| e.to_string())
+            })
+            .unwrap();
+        assert_eq!(partial, 0, "valid item before NaN leaked into embeddings");
+
+        let active = state.with_conn(vectors::active_embed_model).unwrap();
+        assert_eq!(
+            active.as_deref(),
+            Some("seed-model"),
+            "failed batch mutated active_embed_model"
+        );
+    }
+
+    /// Regression test: a batch of 8 embeddings must write `active_embed_model`
+    /// only once (not 8 times) and 500 embeddings in batches of 8 must land
+    /// cleanly on a WAL-backed database.
+    #[test]
+    fn store_embeddings_batches_meta_writes_and_handles_500_items() {
+        let _ = vectors::ensure_sqlite_vec_registered();
+        let dir = tempfile::TempDir::new().unwrap();
+        let db_path = dir.path().join("career-batch-bench.db");
+        let conn = Connection::open(&db_path).unwrap();
+        conn.execute_batch(
+            "PRAGMA foreign_keys = ON;\
+             PRAGMA journal_mode = WAL;\
+             PRAGMA busy_timeout = 5000;",
+        )
+        .unwrap();
+        schema::init_schema(&conn).unwrap();
+
+        // Prime vec_embeddings for dim = 8 so steady-state batches only write
+        // `active_embed_model` once to `career_meta`.
+        store_embeddings_blocking(
+            &conn,
+            &[EmbeddingItem {
+                owner_id: "prime".into(),
+                owner_kind: "chunk".into(),
+                model: "bench-model".into(),
+                vec: vec![1.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0],
+            }],
+        )
+        .unwrap();
+
+        // Audit career_meta writes via TEMP triggers (no extra rusqlite features needed).
+        conn.execute_batch(
+            "CREATE TEMP TABLE _meta_audit (key TEXT);\
+             CREATE TEMP TRIGGER _tr_meta_ins AFTER INSERT ON career_meta BEGIN
+               INSERT INTO _meta_audit(key) VALUES (NEW.key);
+             END;\
+             CREATE TEMP TRIGGER _tr_meta_upd AFTER UPDATE ON career_meta BEGIN
+               INSERT INTO _meta_audit(key) VALUES (NEW.key);
+             END;",
+        )
+        .unwrap();
+
+        let total_items = 500usize;
+        let batch_size = 8usize;
+        let expected_batches = total_items.div_ceil(batch_size);
+        let items: Vec<EmbeddingItem> = (0..total_items)
+            .map(|i| {
+                let mut vec = vec![0.0f32; 8];
+                vec[i % 8] = 1.0;
+                EmbeddingItem {
+                    owner_id: format!("chk_{i}"),
+                    owner_kind: "chunk".into(),
+                    model: "bench-model".into(),
+                    vec,
+                }
+            })
+            .collect();
+
+        for chunk in items.chunks(batch_size) {
+            store_embeddings_blocking(&conn, chunk).unwrap();
+        }
+
+        let meta_writes: i64 = conn
+            .query_row(
+                "SELECT COUNT(*) FROM _meta_audit WHERE key = 'active_embed_model'",
+                [],
+                |r| r.get(0),
+            )
+            .unwrap();
+        assert_eq!(
+            meta_writes as usize, expected_batches,
+            "expected 1 active_embed_model write per batch ({expected_batches}), got {meta_writes}"
+        );
+
+        let stored: i64 = conn
+            .query_row("SELECT COUNT(*) FROM embeddings", [], |r| r.get(0))
+            .unwrap();
+        assert_eq!(stored as usize, total_items + 1);
     }
 }

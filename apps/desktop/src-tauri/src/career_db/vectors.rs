@@ -243,7 +243,96 @@ fn rebuild_vec_embeddings(conn: &Connection, dim: usize) -> Result<(), String> {
     Ok(())
 }
 
+struct PreparedAnn<'conn> {
+    dim: usize,
+    delete_stmt: rusqlite::Statement<'conn>,
+    insert_stmt: rusqlite::Statement<'conn>,
+}
+
+/// Reusable batched ANN writer that checks `sqlite-vec` availability once,
+/// runs `ensure_vec_embeddings` once per distinct non-zero dimension, and
+/// reuses prepared `DELETE`/`INSERT` statements across items in the batch.
+pub(crate) struct AnnBatchUpserter<'conn> {
+    conn: &'conn Connection,
+    vec_available: bool,
+    prepared: Option<PreparedAnn<'conn>>,
+}
+
+impl<'conn> AnnBatchUpserter<'conn> {
+    pub(crate) fn new(conn: &'conn Connection) -> Self {
+        Self {
+            conn,
+            vec_available: ensure_sqlite_vec_registered(),
+            prepared: None,
+        }
+    }
+
+    /// Upsert one pre-packed embedding into `vec_embeddings`.
+    /// Soft-fails with a log line on ANN errors so the `embeddings` transaction
+    /// is never aborted by the optional ANN index.
+    pub(crate) fn upsert_packed(
+        &mut self,
+        owner_id: &str,
+        owner_kind: &str,
+        model: &str,
+        dim: usize,
+        blob: &[u8],
+    ) {
+        if !self.vec_available || dim == 0 {
+            return;
+        }
+        if self.prepared.as_ref().map(|p| p.dim) != Some(dim) {
+            // Drop any previously prepared statements before `ensure_vec_embeddings`
+            // potentially drops and recreates the `vec_embeddings` virtual table.
+            self.prepared = None;
+            if let Err(e) = ensure_vec_embeddings(self.conn, dim) {
+                eprintln!("[career_db] ANN upsert skipped ({e})");
+                return;
+            }
+            let delete_stmt = match self
+                .conn
+                .prepare("DELETE FROM vec_embeddings WHERE rowid = ?1")
+            {
+                Ok(s) => s,
+                Err(e) => {
+                    eprintln!("[career_db] ANN upsert skipped ({e})");
+                    return;
+                }
+            };
+            let insert_stmt = match self.conn.prepare(
+                "INSERT INTO vec_embeddings(rowid, embedding, model, owner_kind, owner_id)
+                 VALUES (?1, ?2, ?3, ?4, ?5)",
+            ) {
+                Ok(s) => s,
+                Err(e) => {
+                    eprintln!("[career_db] ANN upsert skipped ({e})");
+                    return;
+                }
+            };
+            self.prepared = Some(PreparedAnn {
+                dim,
+                delete_stmt,
+                insert_stmt,
+            });
+        }
+
+        if let Some(ref mut prepared) = self.prepared {
+            let canonical = canonical_embed_label(model);
+            let rowid = stable_rowid(owner_id, canonical);
+            let _ = prepared.delete_stmt.execute(params![rowid]);
+            if let Err(e) = prepared
+                .insert_stmt
+                .execute(params![rowid, blob, canonical, owner_kind, owner_id])
+            {
+                eprintln!("[career_db] ANN insert failed for {owner_id}: {e}");
+            }
+        }
+    }
+}
+
 /// Upsert one row into the ANN index after writing the `embeddings` SoT row.
+/// Retained for single-item callers; batch writes use [`AnnBatchUpserter`].
+#[allow(dead_code)]
 pub fn upsert_ann_embedding(
     conn: &Connection,
     owner_id: &str,

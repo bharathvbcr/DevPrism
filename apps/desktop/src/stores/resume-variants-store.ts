@@ -1,30 +1,12 @@
-import { create } from "zustand";
-import {
-  variantList,
-  variantGet,
-  variantCreate,
-  variantUpdate,
-  variantDelete,
-  variantBindJd,
-  diffVariant,
-  type VariantInfo,
-  type CreateVariantOptions,
-  type UpdateVariantPatch,
-  type VariantFileDiff,
+import type {
+  CreateVariantOptions,
+  UpdateVariantPatch,
+  VariantFileDiff,
+  VariantInfo,
 } from "@/lib/tauri/variants";
-import { deriveOwner } from "@/stores/variants-store";
-import { useDocumentStore } from "@/stores/document-store";
-import { useSpacesStore } from "@/stores/spaces-store";
-import { useEditorTabsStore } from "@/stores/editor-tabs-store";
-import {
-  stopStreamingTab,
-  useClaudeChatStore,
-} from "@/stores/claude-chat-store";
-import { createLogger } from "@/lib/debug/logger";
+import { useVariantsStore, type VariantsState } from "@/stores/variants-store";
 
-const log = createLogger("resume-variants");
-
-interface ResumeVariantsState {
+export interface ResumeVariantsState {
   ownerRoot: string | null;
   activeVariantId: string | null;
   variants: VariantInfo[];
@@ -56,211 +38,126 @@ interface ResumeVariantsState {
   diff: (variantId: string) => Promise<VariantFileDiff[]>;
 }
 
-async function prepareForSwitch(): Promise<void> {
-  const docStore = useDocumentStore.getState();
-  await docStore.saveAllFiles();
+const defaultResumeSwitchTo = (variantId: string | null) =>
+  useVariantsStore.getState().switchTo(variantId, { resetTabs: true });
 
-  const chatState = useClaudeChatStore.getState();
-  const tabs = Array.isArray(chatState.tabs) ? chatState.tabs : [];
-  const streamingTabs = tabs.filter((tab) => tab.isStreaming);
-  if (streamingTabs.length > 0) {
-    await Promise.all(
-      streamingTabs.map((tab) => stopStreamingTab(tab.id).catch(() => {})),
-    );
+const defaultResumeCreate = (
+  name: string,
+  jd?: string,
+  status?: string,
+  options?: CreateVariantOptions,
+) =>
+  useVariantsStore
+    .getState()
+    .create(name, jd, status, options, { resetTabs: true });
+
+const defaultResumeRemove = (variantId: string) =>
+  useVariantsStore.getState().remove(variantId, { resetTabs: true });
+
+let lastSourceState: VariantsState | null = null;
+let lastProjectedState: ResumeVariantsState | null = null;
+
+function projectResumeState(state: VariantsState): ResumeVariantsState {
+  if (state === lastSourceState && lastProjectedState) {
+    return lastProjectedState;
   }
+  const initial = useVariantsStore.getInitialState();
+  const projected: ResumeVariantsState = {
+    ownerRoot: state.ownerRoot,
+    activeVariantId: state.activeVariantId,
+    variants: state.variants,
+    selectedVariant: state.selectedVariant,
+    loading: state.loading,
+    switching: state.switching,
+    sync: state.sync,
+    refresh: state.refresh,
+    get: state.get,
+    create:
+      state.create === initial.create ? defaultResumeCreate : state.create,
+    update: state.update,
+    bindJd: state.bindJd,
+    remove:
+      state.remove === initial.remove ? defaultResumeRemove : state.remove,
+    switchTo:
+      state.switchTo === initial.switchTo
+        ? defaultResumeSwitchTo
+        : state.switchTo,
+    diff: state.diff,
+  };
+  lastSourceState = state;
+  lastProjectedState = projected;
+  return projected;
 }
 
-export const useResumeVariantsStore = create<ResumeVariantsState>()(
-  (set, get) => ({
-    ownerRoot: null,
-    activeVariantId: null,
-    variants: [],
-    selectedVariant: null,
-    loading: false,
-    switching: false,
+type ResumeVariantsSetState = (
+  partial:
+    | ResumeVariantsState
+    | Partial<ResumeVariantsState>
+    | ((
+        state: ResumeVariantsState,
+      ) => ResumeVariantsState | Partial<ResumeVariantsState>),
+) => void;
 
-    sync: async (projectRoot) => {
-      if (!projectRoot) {
-        set({
-          ownerRoot: null,
-          activeVariantId: null,
-          variants: [],
-          selectedVariant: null,
-        });
-        return;
+interface ResumeVariantsStoreFacade {
+  (): ResumeVariantsState;
+  <T>(selector: (state: ResumeVariantsState) => T): T;
+  getState: () => ResumeVariantsState;
+  getInitialState: () => ResumeVariantsState;
+  setState: ResumeVariantsSetState;
+  subscribe: (
+    listener: (
+      state: ResumeVariantsState,
+      prevState: ResumeVariantsState,
+    ) => void,
+  ) => () => void;
+}
+
+function useResumeVariantsStoreImpl(): ResumeVariantsState;
+function useResumeVariantsStoreImpl<T>(
+  selector: (state: ResumeVariantsState) => T,
+): T;
+function useResumeVariantsStoreImpl<T>(
+  selector?: (state: ResumeVariantsState) => T,
+): T | ResumeVariantsState {
+  return useVariantsStore((state) => {
+    const projected = projectResumeState(state);
+    return selector ? selector(projected) : projected;
+  });
+}
+
+/**
+ * Thin facade over `useVariantsStore` for resume organizer and tailoring studio
+ * callers. Reads and writes the shared variant cache in `useVariantsStore`,
+ * defaulting `switchTo` (and switch side-effects in `create`/`remove`) to
+ * `{ resetTabs: true }`.
+ *
+ * @deprecated Follow-up deprecation candidate: migrate remaining callers to
+ * `useVariantsStore` directly (passing `{ resetTabs: true }` where needed) and
+ * remove this facade along with the legacy Rust forwarding aliases.
+ */
+export const useResumeVariantsStore: ResumeVariantsStoreFacade = Object.assign(
+  useResumeVariantsStoreImpl,
+  {
+    getState: () => projectResumeState(useVariantsStore.getState()),
+    getInitialState: () =>
+      projectResumeState(useVariantsStore.getInitialState()),
+    setState: ((partial) => {
+      if (typeof partial === "function") {
+        useVariantsStore.setState((state) =>
+          partial(projectResumeState(state)),
+        );
+      } else {
+        useVariantsStore.setState(partial);
       }
-      const { owner, activeVariantId } = deriveOwner(projectRoot);
-      set({ ownerRoot: owner, activeVariantId, loading: true });
-      try {
-        const variants = await variantList(owner);
-        if (get().ownerRoot !== owner) return;
-        const selected =
-          variants.find((v) => v.id === activeVariantId) ?? variants[0] ?? null;
-        set({ variants, selectedVariant: selected, loading: false });
-      } catch (err) {
-        log.error("Failed to list variants", { error: String(err) });
-        if (get().ownerRoot === owner) {
-          set({ variants: [], selectedVariant: null, loading: false });
-        }
-      }
-    },
-
-    refresh: async () => {
-      const { ownerRoot, activeVariantId } = get();
-      if (!ownerRoot) return;
-      try {
-        const variants = await variantList(ownerRoot);
-        if (get().ownerRoot === ownerRoot) {
-          const selected =
-            variants.find((v) => v.id === activeVariantId) ??
-            variants[0] ??
-            null;
-          set({ variants, selectedVariant: selected });
-        }
-      } catch (err) {
-        log.error("Failed to refresh variants", { error: String(err) });
-      }
-    },
-
-    get: async (variantId: string) => {
-      const { ownerRoot } = get();
-      if (!ownerRoot) throw new Error("No project open");
-      const info = await variantGet(ownerRoot, variantId);
-      set((s) => ({
-        variants: s.variants.map((v) => (v.id === variantId ? info : v)),
-        selectedVariant:
-          s.selectedVariant?.id === variantId ? info : s.selectedVariant,
-      }));
-      return info;
-    },
-
-    create: async (name, jd, status, options) => {
-      const { ownerRoot } = get();
-      if (!ownerRoot) throw new Error("No project open");
-      await useDocumentStore.getState().saveAllFiles();
-      const info = await variantCreate(ownerRoot, name, jd, status, options);
-
-      const spaces = useSpacesStore.getState();
-      const space = spaces.spaceForProject(ownerRoot);
-      if (space) spaces.assignProject(info.path, space.id);
-
-      set((s) => ({
-        variants: [info, ...s.variants],
-        selectedVariant: info,
-      }));
-      await get().switchTo(info.id);
-      return info;
-    },
-
-    update: async (variantId, patch) => {
-      const { ownerRoot } = get();
-      if (!ownerRoot) throw new Error("No project open");
-      const info = await variantUpdate(ownerRoot, variantId, patch);
-      set((s) => ({
-        variants: s.variants.map((v) => (v.id === variantId ? info : v)),
-        selectedVariant:
-          s.selectedVariant?.id === variantId ? info : s.selectedVariant,
-      }));
-      return info;
-    },
-
-    bindJd: async (variantId, jdText, company, role) => {
-      const { ownerRoot } = get();
-      if (!ownerRoot) throw new Error("No project open");
-      const info = await variantBindJd(
-        ownerRoot,
-        variantId,
-        jdText,
-        company,
-        role,
-      );
-      set((s) => ({
-        variants: s.variants.map((v) => (v.id === variantId ? info : v)),
-        selectedVariant:
-          s.selectedVariant?.id === variantId ? info : s.selectedVariant,
-      }));
-      return info;
-    },
-
-    remove: async (variantId) => {
-      const { ownerRoot, activeVariantId } = get();
-      if (!ownerRoot) return;
-      if (activeVariantId === variantId) {
-        await get().switchTo(null);
-      }
-      await variantDelete(ownerRoot, variantId);
-      set((s) => {
-        const remaining = s.variants.filter((v) => v.id !== variantId);
-        return {
-          variants: remaining,
-          selectedVariant:
-            s.selectedVariant?.id === variantId
-              ? (remaining[0] ?? null)
-              : s.selectedVariant,
-        };
-      });
-    },
-
-    switchTo: async (variantId) => {
-      const { ownerRoot, variants, activeVariantId } = get();
-      if (!ownerRoot) return;
-      if (get().switching) return;
-      if (variantId === activeVariantId) return;
-
-      const target =
-        variantId === null
-          ? ownerRoot
-          : variants.find((v) => v.id === variantId)?.path;
-      if (!target) {
-        log.warn("switchTo: unknown variant", { variantId });
-        return;
-      }
-
-      set({ switching: true });
-      try {
-        await prepareForSwitch();
-        await useDocumentStore.getState().openProject(target);
-
-        const docState = useDocumentStore.getState();
-        const tabsStore = useEditorTabsStore.getState();
-        tabsStore.resetTabs();
-
-        const mainFile =
-          docState.files.find(
-            (f) =>
-              f.name === "main.typ" ||
-              f.name === "resume.typ" ||
-              f.name === "main.tex" ||
-              f.name === "document.tex",
-          ) ||
-          docState.files.find((f) => f.id === docState.activeFileId) ||
-          docState.files[0];
-
-        if (mainFile) {
-          tabsStore.openTab(
-            {
-              id: mainFile.id,
-              path: mainFile.relativePath,
-              title: mainFile.name,
-            },
-            { activate: true },
-          );
-          docState.setActiveFile(mainFile.id);
-        }
-
-        set({
-          activeVariantId: variantId,
-          selectedVariant: variants.find((v) => v.id === variantId) ?? null,
-        });
-      } finally {
-        set({ switching: false });
-      }
-    },
-
-    diff: async (variantId) => {
-      const { ownerRoot } = get();
-      if (!ownerRoot) throw new Error("No project open");
-      return diffVariant(ownerRoot, variantId);
-    },
-  }),
+    }) as ResumeVariantsSetState,
+    subscribe: (
+      listener: (
+        state: ResumeVariantsState,
+        prevState: ResumeVariantsState,
+      ) => void,
+    ) =>
+      useVariantsStore.subscribe((state, prevState) =>
+        listener(projectResumeState(state), projectResumeState(prevState)),
+      ),
+  },
 );

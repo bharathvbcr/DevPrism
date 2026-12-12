@@ -987,4 +987,300 @@ describe("useDocumentStore", () => {
       expect(state.files.map((f) => f.id)).toContain("chapters/intro.tex");
     });
   });
+
+  describe("refreshFiles metadata gating and parallel reads", () => {
+    it("skips readTextFile, preserves files array reference, and leaves contentGeneration unchanged when mtimeMs and fileSize match", async () => {
+      vi.mocked(invoke).mockImplementation(async (cmd: string) => {
+        if (cmd === "allow_project_directory") return undefined;
+        if (cmd === "scan_project_folder") {
+          return {
+            files: [
+              {
+                relativePath: "main.tex",
+                absolutePath: "/project/main.tex",
+                type: "tex",
+                fileSize: 120,
+                mtimeMs: 1_700_000_001_000,
+              },
+              {
+                relativePath: "chapters/intro.tex",
+                absolutePath: "/project/chapters/intro.tex",
+                type: "tex",
+                fileSize: 240,
+                mtimeMs: 1_700_000_002_000,
+              },
+              {
+                relativePath: "figure.png",
+                absolutePath: "/project/figure.png",
+                type: "image",
+                fileSize: 4096,
+                mtimeMs: 1_700_000_003_000,
+              },
+            ],
+            folders: ["chapters"],
+          };
+        }
+        return undefined as never;
+      });
+      vi.mocked(readTextFile).mockImplementation(
+        async (path) => `content:${String(path)}`,
+      );
+
+      await useDocumentStore.getState().openProject("/project");
+      vi.mocked(readTextFile).mockClear();
+
+      const beforeState = useDocumentStore.getState();
+      const filesRefBefore = beforeState.files;
+      const foldersRefBefore = beforeState.folders;
+      const genBefore = beforeState.contentGeneration;
+
+      let subscriberCalls = 0;
+      const unsub = useDocumentStore.subscribe(() => {
+        subscriberCalls += 1;
+      });
+
+      await useDocumentStore.getState().refreshFiles();
+      unsub();
+
+      const afterState = useDocumentStore.getState();
+      expect(readTextFile).not.toHaveBeenCalled();
+      expect(afterState.files).toBe(filesRefBefore);
+      expect(afterState.folders).toBe(foldersRefBefore);
+      expect(afterState.contentGeneration).toBe(genBefore);
+      expect(subscriberCalls).toBe(0);
+    });
+
+    it("reads only affected non-dirty files with bounded concurrency-8 on mtimeMs/fileSize/add/delete changes and increments contentGeneration by 1", async () => {
+      const baseMtime = 1_700_000_000_000;
+      const diskFiles = Array.from({ length: 20 }, (_, i) => ({
+        relativePath: i === 0 ? "main.tex" : `chapters/ch${i}.tex`,
+        absolutePath: `/project/${i === 0 ? "main.tex" : `chapters/ch${i}.tex`}`,
+        type: "tex" as const,
+        fileSize: 100 + i,
+        mtimeMs: baseMtime + i * 1000,
+      }));
+      const diskContents = new Map<string, string>(
+        diskFiles.map((f, i) => [f.absolutePath, `initial-${i}`]),
+      );
+
+      vi.mocked(invoke).mockImplementation(async (cmd: string) => {
+        if (cmd === "allow_project_directory") return undefined;
+        if (cmd === "scan_project_folder") {
+          return {
+            files: diskFiles.map((f) => ({ ...f })),
+            folders: ["chapters"],
+          };
+        }
+        return undefined as never;
+      });
+      vi.mocked(readTextFile).mockImplementation(async (path) => {
+        return diskContents.get(String(path)) ?? "";
+      });
+
+      await useDocumentStore.getState().openProject("/project");
+
+      // Mark ch1 dirty with unsaved user edits — must remain untouched even if disk mtime changes.
+      useDocumentStore
+        .getState()
+        .updateFileContent("chapters/ch1.tex", "unsaved-edit");
+      const filesBefore = useDocumentStore.getState().files;
+      const unchangedFileRef = filesBefore.find(
+        (f) => f.id === "chapters/ch15.tex",
+      );
+      const dirtyFileRef = filesBefore.find((f) => f.id === "chapters/ch1.tex");
+      const genBefore = useDocumentStore.getState().contentGeneration;
+
+      // Modify 10 files via mtimeMs, 1 file via fileSize, add 2 new files, delete 1 file, and bump dirty ch1 on disk.
+      diskFiles[1]!.mtimeMs += 5000; // dirty ch1 — should NOT be read
+      diskContents.set(diskFiles[1]!.absolutePath, "disk-overwrite-ignored");
+
+      for (let i = 2; i <= 11; i++) {
+        diskFiles[i]!.mtimeMs += 5000;
+        diskContents.set(diskFiles[i]!.absolutePath, `updated-mtime-${i}`);
+      }
+      diskFiles[12]!.fileSize += 42;
+      diskContents.set(diskFiles[12]!.absolutePath, "updated-size-12");
+
+      // Delete ch19
+      diskFiles.pop();
+
+      // Add 2 new files
+      for (const name of ["chapters/new1.tex", "chapters/new2.tex"]) {
+        const abs = `/project/${name}`;
+        diskFiles.push({
+          relativePath: name,
+          absolutePath: abs,
+          type: "tex",
+          fileSize: 50,
+          mtimeMs: baseMtime + 99_000,
+        });
+        diskContents.set(abs, `added-${name}`);
+      }
+
+      vi.mocked(readTextFile).mockClear();
+      let inFlight = 0;
+      let maxInFlight = 0;
+      const readPaths: string[] = [];
+      vi.mocked(readTextFile).mockImplementation(async (path) => {
+        const p = String(path);
+        readPaths.push(p);
+        inFlight += 1;
+        maxInFlight = Math.max(maxInFlight, inFlight);
+        await new Promise((r) => setTimeout(r, 5));
+        inFlight -= 1;
+        return diskContents.get(p) ?? "";
+      });
+
+      await useDocumentStore.getState().refreshFiles();
+
+      const afterState = useDocumentStore.getState();
+      // 10 mtime-changed + 1 size-changed + 2 added = 13 reads (0 for unchanged or dirty)
+      expect(readPaths).toHaveLength(13);
+      expect(readPaths).not.toContain("/project/chapters/ch1.tex");
+      expect(readPaths).not.toContain("/project/chapters/ch15.tex");
+      expect(maxInFlight).toBeGreaterThan(1);
+      expect(maxInFlight).toBeLessThanOrEqual(8);
+
+      expect(afterState.contentGeneration).toBe(genBefore + 1);
+      // Unchanged and dirty entries preserve their exact object references
+      expect(afterState.files.find((f) => f.id === "chapters/ch15.tex")).toBe(
+        unchangedFileRef,
+      );
+      expect(afterState.files.find((f) => f.id === "chapters/ch1.tex")).toBe(
+        dirtyFileRef,
+      );
+      expect(
+        afterState.files.find((f) => f.id === "chapters/ch1.tex")?.content,
+      ).toBe("unsaved-edit");
+      expect(
+        afterState.files.find((f) => f.id === "chapters/ch2.tex")?.content,
+      ).toBe("updated-mtime-2");
+      expect(
+        afterState.files.find((f) => f.id === "chapters/ch12.tex")?.content,
+      ).toBe("updated-size-12");
+      expect(
+        afterState.files.find((f) => f.id === "chapters/new1.tex")?.content,
+      ).toBe("added-chapters/new1.tex");
+      expect(
+        afterState.files.find((f) => f.id === "chapters/ch19.tex"),
+      ).toBeUndefined();
+    });
+
+    it("falls back to content equality when mtimeMs is omitted (browser projects) and skips set/contentGeneration when content matches", async () => {
+      let diskContent = "\\documentclass{article}\nHello";
+      vi.mocked(invoke).mockImplementation(async (cmd: string) => {
+        if (cmd === "allow_project_directory") return undefined;
+        if (cmd === "scan_project_folder") {
+          return {
+            files: [
+              {
+                relativePath: "main.tex",
+                absolutePath: "/project/main.tex",
+                type: "tex",
+                fileSize: 0,
+                // mtimeMs intentionally omitted (browser project fallback)
+              },
+            ],
+            folders: [],
+          };
+        }
+        return undefined as never;
+      });
+      vi.mocked(readTextFile).mockImplementation(async () => diskContent);
+
+      await useDocumentStore.getState().openProject("/project");
+      vi.mocked(readTextFile).mockClear();
+
+      const filesBefore = useDocumentStore.getState().files;
+      const genBefore = useDocumentStore.getState().contentGeneration;
+      let subscriberCalls = 0;
+      const unsub = useDocumentStore.subscribe(() => {
+        subscriberCalls += 1;
+      });
+
+      // First refresh: mtimeMs is absent, so file is read, but content matches -> no set()
+      await useDocumentStore.getState().refreshFiles();
+      expect(readTextFile).toHaveBeenCalledTimes(1);
+      expect(useDocumentStore.getState().files).toBe(filesBefore);
+      expect(useDocumentStore.getState().contentGeneration).toBe(genBefore);
+      expect(subscriberCalls).toBe(0);
+
+      // Second refresh: content changed on disk -> commits and increments contentGeneration by 1
+      diskContent = "\\documentclass{article}\nUpdated";
+      await useDocumentStore.getState().refreshFiles();
+      unsub();
+
+      expect(readTextFile).toHaveBeenCalledTimes(2);
+      expect(useDocumentStore.getState().files[0]?.content).toBe(diskContent);
+      expect(useDocumentStore.getState().contentGeneration).toBe(genBefore + 1);
+      expect(subscriberCalls).toBe(1);
+    });
+
+    it("aborts without committing if a newer openProject supersedes an in-flight refreshFiles", async () => {
+      let releaseRefreshRead!: () => void;
+      const refreshReadGate = new Promise<void>((resolve) => {
+        releaseRefreshRead = resolve;
+      });
+      let projectAOpenDone = false;
+
+      vi.mocked(invoke).mockImplementation(async (cmd: string, args?: any) => {
+        if (cmd === "allow_project_directory") return undefined;
+        if (cmd === "scan_project_folder") {
+          if (args?.rootPath === "/proj-a") {
+            return {
+              files: [
+                {
+                  relativePath: "a.tex",
+                  absolutePath: "/proj-a/a.tex",
+                  type: "tex",
+                  fileSize: 10,
+                  mtimeMs: projectAOpenDone ? 2000 : 1000,
+                },
+              ],
+              folders: [],
+            };
+          }
+          return {
+            files: [
+              {
+                relativePath: "b.tex",
+                absolutePath: "/proj-b/b.tex",
+                type: "tex",
+                fileSize: 12,
+                mtimeMs: 3000,
+              },
+            ],
+            folders: [],
+          };
+        }
+        return undefined as never;
+      });
+
+      vi.mocked(readTextFile).mockImplementation(async (path) => {
+        if (String(path) === "/proj-a/a.tex" && projectAOpenDone) {
+          await refreshReadGate;
+          return "stale-proj-a-content";
+        }
+        return `content:${String(path)}`;
+      });
+
+      await useDocumentStore.getState().openProject("/proj-a");
+      projectAOpenDone = true;
+
+      // Start refreshFiles on /proj-a (will suspend inside readTextFile)
+      const refreshPromise = useDocumentStore.getState().refreshFiles();
+      // Open /proj-b while /proj-a refresh is in flight
+      await useDocumentStore.getState().openProject("/proj-b");
+      const genAfterOpenB = useDocumentStore.getState().contentGeneration;
+
+      // Now let the stale /proj-a read resolve
+      releaseRefreshRead();
+      await refreshPromise;
+
+      const finalState = useDocumentStore.getState();
+      expect(finalState.projectRoot).toBe("/proj-b");
+      expect(finalState.files.map((f) => f.relativePath)).toEqual(["b.tex"]);
+      expect(finalState.contentGeneration).toBe(genAfterOpenB);
+    });
+  });
 });

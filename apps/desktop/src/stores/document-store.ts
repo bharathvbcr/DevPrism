@@ -47,8 +47,35 @@ import { createLogger } from "@/lib/debug/logger";
 
 const log = createLogger("document");
 const PROJECT_RENAME_LOCK_RETRY_DELAYS_MS = [150, 300, 600, 1000];
+const TEXT_READ_CONCURRENCY = 8;
 /** Monotonic token so a stale openProject run can never clobber a newer one. */
 let openSeq = 0;
+
+/**
+ * Run an async worker over `items` with bounded concurrency so disk/IPC reads
+ * avoid both sequential O(N) latency and unbounded concurrency spikes.
+ */
+async function readFilesConcurrently<T>(
+  items: readonly T[],
+  worker: (item: T) => Promise<void>,
+  concurrency = TEXT_READ_CONCURRENCY,
+): Promise<void> {
+  if (items.length === 0) return;
+  let cursor = 0;
+  const runWorker = async () => {
+    while (cursor < items.length) {
+      const item = items[cursor++];
+      if (item !== undefined) {
+        await worker(item);
+      }
+    }
+  };
+  await Promise.all(
+    Array.from({ length: Math.min(concurrency, items.length) }, () =>
+      runWorker(),
+    ),
+  );
+}
 
 export interface ProjectFile {
   id: string; // relativePath is the id
@@ -61,6 +88,8 @@ export interface ProjectFile {
   isDirty: boolean;
   /** File size in bytes (from stat). Used to skip auto-loading large files. */
   fileSize?: number;
+  /** Last modification time in milliseconds since Unix epoch (from scan). */
+  mtimeMs?: number;
 }
 
 // ── PDF bytes cache (kept outside Zustand to avoid React diffing large buffers) ──
@@ -469,6 +498,7 @@ export const useDocumentStore = create<DocumentState>()((set, get) => ({
       type: f.type,
       isDirty: false,
       fileSize: f.fileSize,
+      ...(f.mtimeMs !== undefined ? { mtimeMs: f.mtimeMs } : {}),
     }));
 
     // Load text content with a bounded worker pool instead of one IPC per
@@ -479,24 +509,13 @@ export const useDocumentStore = create<DocumentState>()((set, get) => ({
         pf.type === "other" && (pf.fileSize ?? 0) > LARGE_FILE_THRESHOLD;
       return !isLargeNonEssential;
     });
-    const TEXT_READ_CONCURRENCY = 8;
-    let readCursor = 0;
-    const readWorker = async () => {
-      while (readCursor < loadableTextFiles.length) {
-        const pf = loadableTextFiles[readCursor++];
-        try {
-          pf.content = await readTexFileContent(pf.absolutePath);
-        } catch {
-          pf.content = "";
-        }
+    await readFilesConcurrently(loadableTextFiles, async (pf) => {
+      try {
+        pf.content = await readTexFileContent(pf.absolutePath);
+      } catch {
+        pf.content = "";
       }
-    };
-    await Promise.all(
-      Array.from(
-        { length: Math.min(TEXT_READ_CONCURRENCY, loadableTextFiles.length) },
-        () => readWorker(),
-      ),
-    );
+    });
 
     // A newer openProject superseded this run — bail before touching any state.
     if (myRun !== openSeq) return;
@@ -1326,39 +1345,118 @@ export const useDocumentStore = create<DocumentState>()((set, get) => ({
   },
 
   refreshFiles: async () => {
-    const { projectRoot, files, activeFileId } = get();
+    const startOpenSeq = openSeq;
+    const { projectRoot } = get();
     if (!projectRoot) return;
 
     const { files: fsFiles, folders: fsFolders } =
       await scanProjectFolder(projectRoot);
-    const existingMap = new Map(files.map((f) => [f.relativePath, f]));
-    const diskPaths = new Set(fsFiles.map((f) => f.relativePath));
 
+    // Abort if the project changed or a newer openProject superseded this run.
+    const afterScan = get();
+    if (openSeq !== startOpenSeq || afterScan.projectRoot !== projectRoot) {
+      return;
+    }
+
+    const existingBeforeRead = new Map(
+      afterScan.files.map((f) => [f.relativePath, f]),
+    );
+
+    // Identify only the files that actually need to be read from disk:
+    // - new loadable text files
+    // - existing non-dirty text files whose mtimeMs/fileSize changed, or whose
+    //   mtimeMs is unavailable (e.g. browser projects)
+    const filesToRead: Array<{ relativePath: string; absolutePath: string }> =
+      [];
+
+    for (const fsFile of fsFiles) {
+      const existing = existingBeforeRead.get(fsFile.relativePath);
+      const isLargeNonEssential =
+        fsFile.type === "other" &&
+        (fsFile.fileSize ?? 0) > LARGE_FILE_THRESHOLD;
+
+      if (existing) {
+        if (existing.isDirty) continue;
+        const hasMatchingMetadata =
+          existing.mtimeMs !== undefined &&
+          fsFile.mtimeMs !== undefined &&
+          existing.mtimeMs === fsFile.mtimeMs &&
+          existing.fileSize === fsFile.fileSize;
+        if (hasMatchingMetadata) continue;
+
+        if (
+          isTextContent(fsFile.type) &&
+          (!isLargeNonEssential || existing.content !== undefined)
+        ) {
+          filesToRead.push({
+            relativePath: fsFile.relativePath,
+            absolutePath: fsFile.absolutePath,
+          });
+        }
+      } else if (isTextContent(fsFile.type) && !isLargeNonEssential) {
+        filesToRead.push({
+          relativePath: fsFile.relativePath,
+          absolutePath: fsFile.absolutePath,
+        });
+      }
+    }
+
+    const readResults = new Map<string, string>();
+    await readFilesConcurrently(filesToRead, async (item) => {
+      try {
+        const content = await readTexFileContent(item.absolutePath);
+        readResults.set(item.relativePath, content);
+      } catch {
+        /* keep previous content for existing files; skip unreadable new files */
+      }
+    });
+
+    // Re-check after async reads: abort if projectRoot changed or openProject ran.
+    const latest = get();
+    if (openSeq !== startOpenSeq || latest.projectRoot !== projectRoot) {
+      return;
+    }
+
+    const existingMap = new Map(latest.files.map((f) => [f.relativePath, f]));
+    const diskPaths = new Set(fsFiles.map((f) => f.relativePath));
     const merged: ProjectFile[] = [];
 
     for (const fsFile of fsFiles) {
       const existing = existingMap.get(fsFile.relativePath);
 
       if (existing) {
-        // Existing file — reload content from disk unless the user has unsaved edits
+        // Keep dirty files untouched (including edits made while reads were in flight)
         if (existing.isDirty) {
           merged.push(existing);
+          continue;
+        }
+
+        const nextContent = readResults.has(fsFile.relativePath)
+          ? readResults.get(fsFile.relativePath)
+          : existing.content;
+        const metadataChanged =
+          existing.fileSize !== fsFile.fileSize ||
+          existing.mtimeMs !== fsFile.mtimeMs ||
+          existing.type !== fsFile.type ||
+          existing.absolutePath !== fsFile.absolutePath;
+        const contentChanged = nextContent !== existing.content;
+
+        if (!metadataChanged && !contentChanged) {
+          merged.push(existing);
         } else {
-          const updated = { ...existing, fileSize: fsFile.fileSize };
-          if (isTextContent(updated.type)) {
-            const isLargeNonEssential =
-              updated.type === "other" &&
-              fsFile.fileSize > LARGE_FILE_THRESHOLD;
-            // Only reload if it was previously loaded (not a skipped large file)
-            if (!isLargeNonEssential || updated.content !== undefined) {
-              try {
-                updated.content = await readTexFileContent(
-                  updated.absolutePath,
-                );
-              } catch {
-                /* keep previous content */
-              }
-            }
+          const updated: ProjectFile = {
+            ...existing,
+            type: fsFile.type,
+            absolutePath: fsFile.absolutePath,
+            fileSize: fsFile.fileSize,
+          };
+          if (contentChanged) {
+            updated.content = nextContent;
+          }
+          if (fsFile.mtimeMs !== undefined) {
+            updated.mtimeMs = fsFile.mtimeMs;
+          } else {
+            delete updated.mtimeMs;
           }
           merged.push(updated);
         }
@@ -1372,15 +1470,10 @@ export const useDocumentStore = create<DocumentState>()((set, get) => ({
           type: fsFile.type,
           isDirty: false,
           fileSize: fsFile.fileSize,
+          ...(fsFile.mtimeMs !== undefined ? { mtimeMs: fsFile.mtimeMs } : {}),
         };
-        const isLargeNonEssential =
-          pf.type === "other" && fsFile.fileSize > LARGE_FILE_THRESHOLD;
-        if (isTextContent(pf.type) && !isLargeNonEssential) {
-          try {
-            pf.content = await readTexFileContent(pf.absolutePath);
-          } catch {
-            /* skip unreadable */
-          }
+        if (readResults.has(fsFile.relativePath)) {
+          pf.content = readResults.get(fsFile.relativePath);
         }
         // Images render via getAssetUrl; dataUrls load on demand (crop flow).
         merged.push(pf);
@@ -1388,19 +1481,31 @@ export const useDocumentStore = create<DocumentState>()((set, get) => ({
     }
 
     // Keep dirty files that were deleted from disk (user hasn't saved yet)
-    for (const f of files) {
+    for (const f of latest.files) {
       if (!diskPaths.has(f.relativePath) && f.isDirty) {
         merged.push(f);
       }
     }
 
-    const newActiveId = merged.some((f) => f.id === activeFileId)
-      ? activeFileId
+    const newActiveId = merged.some((f) => f.id === latest.activeFileId)
+      ? latest.activeFileId
       : (merged[0]?.id ?? "");
 
+    const filesChanged =
+      merged.length !== latest.files.length ||
+      merged.some((f, i) => f !== latest.files[i]);
+    const foldersChanged =
+      fsFolders.length !== latest.folders.length ||
+      fsFolders.some((folder, i) => folder !== latest.folders[i]);
+    const activeFileChanged = newActiveId !== latest.activeFileId;
+
+    if (!filesChanged && !foldersChanged && !activeFileChanged) {
+      return;
+    }
+
     set((s) => ({
-      files: merged,
-      folders: fsFolders,
+      files: filesChanged ? merged : s.files,
+      folders: foldersChanged ? fsFolders : s.folders,
       activeFileId: newActiveId,
       contentGeneration: s.contentGeneration + 1,
     }));

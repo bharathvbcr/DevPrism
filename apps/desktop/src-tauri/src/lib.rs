@@ -414,6 +414,8 @@ mod project_scan {
         pub absolute_path: String,
         pub r#type: &'static str,
         pub file_size: u64,
+        #[serde(skip_serializing_if = "Option::is_none")]
+        pub mtime_ms: Option<u64>,
     }
 
     #[derive(serde::Serialize)]
@@ -512,21 +514,31 @@ mod project_scan {
                 let Some(r#type) = classify(&name) else {
                     continue;
                 };
-                // Only pay for metadata where the size matters to the UI.
-                let file_size = if r#type == "image" || r#type == "other" {
-                    entry.metadata().map(|m| m.len()).unwrap_or(0)
-                } else {
-                    0
-                };
+                let (file_size, mtime_ms) = extract_file_metadata(entry.metadata());
                 files.push(ScannedFile {
                     relative_path,
                     absolute_path: entry_path.to_string_lossy().into_owned(),
                     r#type,
                     file_size,
+                    mtime_ms,
                 });
             }
         }
         Ok(())
+    }
+
+    fn extract_file_metadata(meta: std::io::Result<std::fs::Metadata>) -> (u64, Option<u64>) {
+        match meta {
+            Ok(meta) => {
+                let mtime_ms = meta
+                    .modified()
+                    .ok()
+                    .and_then(|t| t.duration_since(std::time::UNIX_EPOCH).ok())
+                    .and_then(|d| u64::try_from(d.as_millis()).ok());
+                (meta.len(), mtime_ms)
+            }
+            Err(_) => (0, None),
+        }
     }
 
     #[cfg(test)]
@@ -612,6 +624,53 @@ mod project_scan {
             // Depth-first walk with per-directory name sorting.
             assert_eq!(paths, ["chapters/intro.tex", "main.tex"]);
             assert_eq!(folders, ["chapters"]);
+
+            std::fs::remove_dir_all(&tmp).ok();
+        }
+
+        #[test]
+        fn walk_populates_file_size_and_mtime_ms_for_text_and_assets() {
+            let tmp = std::env::temp_dir()
+                .join(format!("devprism-scan-meta-test-{}", std::process::id()));
+            let project = tmp.join("project");
+            std::fs::create_dir_all(project.join("figures")).unwrap();
+
+            let tex_bytes = b"\\documentclass{article}\n\\begin{document}Hi\\end{document}\n";
+            let png_bytes = b"\x89PNG\r\n\x1a\nfake-png-payload";
+            std::fs::write(project.join("main.tex"), tex_bytes).unwrap();
+            std::fs::write(project.join("figures/plot.png"), png_bytes).unwrap();
+
+            let mut files = Vec::new();
+            let mut folders = Vec::new();
+            walk(&project, &project, "", &mut files, &mut folders).unwrap();
+
+            let tex = files
+                .iter()
+                .find(|f| f.relative_path == "main.tex")
+                .unwrap();
+            assert_eq!(tex.r#type, "tex");
+            assert_eq!(tex.file_size, tex_bytes.len() as u64);
+            assert!(
+                matches!(tex.mtime_ms, Some(ms) if ms > 0),
+                "expected positive mtime_ms for text file, got {:?}",
+                tex.mtime_ms
+            );
+
+            let png = files
+                .iter()
+                .find(|f| f.relative_path == "figures/plot.png")
+                .unwrap();
+            assert_eq!(png.r#type, "image");
+            assert_eq!(png.file_size, png_bytes.len() as u64);
+            assert!(
+                matches!(png.mtime_ms, Some(ms) if ms > 0),
+                "expected positive mtime_ms for asset file, got {:?}",
+                png.mtime_ms
+            );
+
+            // Metadata errors must degrade gracefully without panicking.
+            let missing_err = std::fs::metadata(project.join("does-not-exist.tex"));
+            assert_eq!(extract_file_metadata(missing_err), (0, None));
 
             std::fs::remove_dir_all(&tmp).ok();
         }

@@ -1076,6 +1076,19 @@ pub async fn career_store_embeddings(
         .map_err(|e| format!("career_store_embeddings task failed: {e}"))?
 }
 
+pub fn vector_search_batch_blocking(
+    conn: &Connection,
+    query_vecs: &[Vec<f32>],
+    k: usize,
+    filter: &SearchFilter,
+) -> Result<Vec<Vec<ScoredHit>>, String> {
+    let mut results = Vec::with_capacity(query_vecs.len());
+    for query_vec in query_vecs {
+        results.push(vectors::vector_search(conn, query_vec, k, filter)?);
+    }
+    Ok(results)
+}
+
 #[tauri::command]
 pub async fn career_vector_search(
     state: tauri::State<'_, CareerDbState>,
@@ -1090,6 +1103,22 @@ pub async fn career_vector_search(
     })
     .await
     .map_err(|e| format!("career_vector_search task failed: {e}"))?
+}
+
+#[tauri::command]
+pub async fn career_vector_search_batch(
+    state: tauri::State<'_, CareerDbState>,
+    query_vecs: Vec<Vec<f32>>,
+    k: usize,
+    filter: Option<SearchFilter>,
+) -> Result<Vec<Vec<ScoredHit>>, String> {
+    let state = state.inner().clone();
+    let filter = filter.unwrap_or_default();
+    tokio::task::spawn_blocking(move || {
+        state.with_conn(|c| vector_search_batch_blocking(c, &query_vecs, k, &filter))
+    })
+    .await
+    .map_err(|e| format!("career_vector_search_batch task failed: {e}"))?
 }
 
 #[tauri::command]
@@ -2121,5 +2150,98 @@ mod tests {
             .query_row("SELECT COUNT(*) FROM embeddings", [], |r| r.get(0))
             .unwrap();
         assert_eq!(stored as usize, total_items + 1);
+    }
+
+    #[test]
+    fn vector_search_batch_matches_sequential_under_single_lock() {
+        let _ = vectors::ensure_sqlite_vec_registered();
+        let state = test_state();
+        state
+            .with_conn(|c| {
+                store_embeddings_blocking(
+                    c,
+                    &[
+                        EmbeddingItem {
+                            owner_id: "blk_a".into(),
+                            owner_kind: "block".into(),
+                            model: "batch-test-model".into(),
+                            vec: vec![1.0, 0.0, 0.0],
+                        },
+                        EmbeddingItem {
+                            owner_id: "blk_b".into(),
+                            owner_kind: "block".into(),
+                            model: "batch-test-model".into(),
+                            vec: vec![0.0, 1.0, 0.0],
+                        },
+                        EmbeddingItem {
+                            owner_id: "blk_c".into(),
+                            owner_kind: "block".into(),
+                            model: "batch-test-model".into(),
+                            vec: vec![0.0, 0.0, 1.0],
+                        },
+                        EmbeddingItem {
+                            owner_id: "fact_1".into(),
+                            owner_kind: "fact".into(),
+                            model: "batch-test-model".into(),
+                            vec: vec![0.9, 0.1, 0.0],
+                        },
+                    ],
+                )
+            })
+            .unwrap();
+
+        let queries = vec![
+            vec![1.0, 0.0, 0.0],
+            vec![0.0, 1.0, 0.0],
+            vec![0.2, 0.2, 0.9],
+        ];
+        let filter = SearchFilter {
+            owner_kind: Some("block".into()),
+            model: Some("batch-test-model".into()),
+            ..Default::default()
+        };
+
+        let batch_hits = state
+            .with_conn(|c| vector_search_batch_blocking(c, &queries, 3, &filter))
+            .unwrap();
+        let seq_hits: Vec<Vec<ScoredHit>> = queries
+            .iter()
+            .map(|q| {
+                state
+                    .with_conn(|c| vectors::vector_search(c, q, 3, &filter))
+                    .unwrap()
+            })
+            .collect();
+
+        assert_eq!(batch_hits.len(), seq_hits.len());
+        for (batch, seq) in batch_hits.iter().zip(seq_hits.iter()) {
+            let batch_pairs: Vec<(&str, &str, u32)> = batch
+                .iter()
+                .map(|h| {
+                    (
+                        h.owner_id.as_str(),
+                        h.owner_kind.as_str(),
+                        h.score.to_bits(),
+                    )
+                })
+                .collect();
+            let seq_pairs: Vec<(&str, &str, u32)> = seq
+                .iter()
+                .map(|h| {
+                    (
+                        h.owner_id.as_str(),
+                        h.owner_kind.as_str(),
+                        h.score.to_bits(),
+                    )
+                })
+                .collect();
+            assert_eq!(batch_pairs, seq_pairs);
+        }
+
+        // Empty query list returns empty outer vec without error.
+        let empty = state
+            .with_conn(|c| vector_search_batch_blocking(c, &[], 3, &filter))
+            .unwrap();
+        assert!(empty.is_empty());
     }
 }

@@ -907,6 +907,7 @@ pub fn command_handler() -> impl Fn(tauri::ipc::Invoke<tauri::Wry>) -> bool + Se
         career_db::career_delete_kb_source,
         career_db::career_store_embeddings,
         career_db::career_vector_search,
+        career_db::career_vector_search_batch,
         career_db::career_save_run,
         career_db::career_list_runs,
         career_db::career_upsert_known_project,

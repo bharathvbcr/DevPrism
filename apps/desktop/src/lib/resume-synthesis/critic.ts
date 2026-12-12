@@ -2,7 +2,9 @@
  * Stage 6 — Programmatic invariants + LLM critic + targeted repair.
  */
 
+import { AI_MAX_CONCURRENCY } from "@/lib/ai-assist";
 import type { ExperienceBlock, Persona } from "@/lib/career/types";
+import { mapWithConcurrency } from "./concurrency";
 import { llmJson } from "./llm-json";
 import {
   enforceBulletInvariants,
@@ -372,6 +374,7 @@ export async function repairFlagged(
   options?: {
     llmJson?: typeof llmJson;
     maxRetries?: number;
+    signal?: AbortSignal;
     onProgress?: (
       detail: string,
       attempt: number,
@@ -381,6 +384,7 @@ export async function repairFlagged(
 ): Promise<RewrittenBlockDraft[]> {
   const maxRetries = options?.maxRetries ?? 2;
   const call = options?.llmJson ?? llmJson;
+  const signal = options?.signal;
   let current = repairProgrammatic(drafts, perBullet);
 
   const needsRepair = (v: CriticBulletVerdict) =>
@@ -393,48 +397,131 @@ export async function repairFlagged(
     return current;
   }
 
+  type RepairOutcome =
+    | { kind: "noop" }
+    | { kind: "prune"; blockId: string; bulletId: string }
+    | {
+        kind: "replace";
+        blockId: string;
+        bulletId: string;
+        bullet: RewrittenBullet;
+        stillBad?: CriticBulletVerdict;
+      }
+    | { kind: "retry"; verdict: CriticBulletVerdict };
+
   for (let attempt = 0; attempt < maxRetries; attempt++) {
+    if (signal?.aborted) {
+      throw new DOMException("Synthesis cancelled", "AbortError");
+    }
     options?.onProgress?.(
       `critic repair round ${attempt + 1}/${maxRetries} (${pending.length} flagged)`,
       attempt + 1,
       pending.length,
     );
-    const stillBad: CriticBulletVerdict[] = [];
-    for (const v of pending) {
-      const draft = current.find((d) => d.block.id === v.blockId);
-      if (!draft) continue;
-      const bullet = findBullet(draft.block, v.bulletId);
 
-      // Handle fact-only distilled bullets
-      if (!bullet) {
-        const factBullet = draft.bullets.find((b) => b.id === v.bulletId);
-        if (!factBullet) continue;
-        const blockFacts = draft.block.facts ?? [];
-        const citedFacts = blockFacts.filter((f) =>
-          (factBullet.sourceFactIds ?? []).includes(f.id),
-        );
-        if (citedFacts.length === 0) {
-          // No valid cited facts -> prune ungrounded bullet
-          current = current.map((d) => {
-            if (d.block.id !== v.blockId) return d;
-            return {
-              ...d,
-              bullets: d.bullets.filter((b) => b.id !== v.bulletId),
-            };
-          });
-          continue;
+    const roundSnapshot = current;
+    const outcomes = await mapWithConcurrency<
+      CriticBulletVerdict,
+      RepairOutcome
+    >(
+      pending,
+      AI_MAX_CONCURRENCY,
+      async (v): Promise<RepairOutcome> => {
+        if (signal?.aborted) {
+          throw new DOMException("Synthesis cancelled", "AbortError");
+        }
+        const draft = roundSnapshot.find((d) => d.block.id === v.blockId);
+        if (!draft) return { kind: "noop" };
+        const bullet = findBullet(draft.block, v.bulletId);
+
+        // Handle fact-only distilled bullets
+        if (!bullet) {
+          const factBullet = draft.bullets.find((b) => b.id === v.bulletId);
+          if (!factBullet) return { kind: "noop" };
+          const blockFacts = draft.block.facts ?? [];
+          const citedFacts = blockFacts.filter((f) =>
+            (factBullet.sourceFactIds ?? []).includes(f.id),
+          );
+          if (citedFacts.length === 0) {
+            // No valid cited facts -> prune ungrounded bullet
+            return { kind: "prune", blockId: v.blockId, bulletId: v.bulletId };
+          }
+
+          try {
+            const out = await call<RewriteBlockOut>({
+              system: `Fix this resume bullet distilled from factual points. Return ONLY JSON {"bullets":[{"id":"${factBullet.id}","text":string}]}.
+Plain text only. Preserve metrics ${JSON.stringify(
+                citedFacts.flatMap((f) => f.metrics.map((m) => m.value)),
+              )} verbatim.
+Do not invent facts beyond the ground truth facts. ≤ ${perBullet} chars.`,
+              prompt: [
+                `Ground truth facts:\n${citedFacts.map((f) => `- ${f.text}`).join("\n")}`,
+                `Previous rewrite: ${factBullet.text}`,
+                `Flags: ${v.flags.join(", ") || "ungrounded"}`,
+                `Evidence:\n${draft.evidence.join("\n") || "(none)"}`,
+                `ATS keywords: ${profile.atsKeywords.join(", ")}`,
+                `Tone: ${persona.toneDirective}`,
+              ].join("\n"),
+              temperature: 0.2,
+              validate: validateRewriteBlockOut,
+              label: `repair:fact:${v.blockId}:${v.bulletId}`,
+              signal,
+            });
+            const text =
+              out.bullets.find((b) => b.id === factBullet.id)?.text ?? "";
+            const fixed = enforceFactOnlyInvariants(
+              text,
+              factBullet.id,
+              perBullet,
+              blockFacts,
+              factBullet.sourceFactIds ?? [],
+            );
+            if (!fixed.usedCanonical && fixed.text) {
+              return {
+                kind: "replace",
+                blockId: v.blockId,
+                bulletId: factBullet.id,
+                bullet: fixed,
+              };
+            }
+            return { kind: "retry", verdict: v };
+          } catch (err) {
+            if (
+              err &&
+              typeof err === "object" &&
+              (err as { name?: string }).name === "AbortError"
+            ) {
+              throw err;
+            }
+            return { kind: "retry", verdict: v };
+          }
+        }
+
+        if (bullet.locked) {
+          // Force canonical for locked
+          return {
+            kind: "replace",
+            blockId: v.blockId,
+            bulletId: v.bulletId,
+            bullet: {
+              id: bullet.id,
+              text: bullet.canonical,
+              usedCanonical: true,
+              fallbackReason: "locked" as const,
+              sourceFactIds: [],
+              sourceBulletId: bullet.id,
+            },
+          };
         }
 
         try {
           const out = await call<RewriteBlockOut>({
-            system: `Fix this resume bullet distilled from factual points. Return ONLY JSON {"bullets":[{"id":"${factBullet.id}","text":string}]}.
-Plain text only. Preserve metrics ${JSON.stringify(
-              citedFacts.flatMap((f) => f.metrics.map((m) => m.value)),
-            )} verbatim.
-Do not invent facts beyond the ground truth facts. ≤ ${perBullet} chars.`,
+            system: `Fix this resume bullet. Return ONLY JSON {"bullets":[{"id":"${bullet.id}","text":string}]}.
+Plain text only. Preserve metrics ${JSON.stringify(bullet.metrics.map((m) => m.value))} verbatim.
+Do not invent facts beyond canonical + evidence. ≤ ${perBullet} chars.`,
             prompt: [
-              `Ground truth facts:\n${citedFacts.map((f) => `- ${f.text}`).join("\n")}`,
-              `Previous rewrite: ${factBullet.text}`,
+              `Canonical: ${bullet.canonical}`,
+              `Previous rewrite: ${draft.bullets.find((b) => b.id === bullet.id)?.text ?? ""}`,
               `Flags: ${v.flags.join(", ") || "ungrounded"}`,
               `Evidence:\n${draft.evidence.join("\n") || "(none)"}`,
               `ATS keywords: ${profile.atsKeywords.join(", ")}`,
@@ -442,30 +529,21 @@ Do not invent facts beyond the ground truth facts. ≤ ${perBullet} chars.`,
             ].join("\n"),
             temperature: 0.2,
             validate: validateRewriteBlockOut,
-            label: `repair:fact:${v.blockId}:${v.bulletId}`,
+            label: `repair:${v.blockId}:${v.bulletId}`,
+            signal,
           });
           const text =
-            out.bullets.find((b) => b.id === factBullet.id)?.text ?? "";
-          const fixed = enforceFactOnlyInvariants(
-            text,
-            factBullet.id,
-            perBullet,
-            blockFacts,
-            factBullet.sourceFactIds ?? [],
-          );
-          if (!fixed.usedCanonical && fixed.text) {
-            current = current.map((d) => {
-              if (d.block.id !== v.blockId) return d;
-              return {
-                ...d,
-                bullets: d.bullets.map((b) =>
-                  b.id === factBullet.id ? fixed : b,
-                ),
-              };
-            });
-          } else {
-            stillBad.push(v);
-          }
+            out.bullets.find((b) => b.id === bullet.id)?.text ??
+            bullet.canonical;
+          const fixed = enforceBulletInvariants(text, bullet, perBullet);
+          return {
+            kind: "replace",
+            blockId: v.blockId,
+            bulletId: bullet.id,
+            bullet: fixed,
+            stillBad: fixed.usedCanonical || !fixed.text ? v : undefined,
+          };
+          // Successfully repaired bullets drop out of `pending` for the next round.
         } catch (err) {
           if (
             err &&
@@ -474,74 +552,37 @@ Do not invent facts beyond the ground truth facts. ≤ ${perBullet} chars.`,
           ) {
             throw err;
           }
-          stillBad.push(v);
+          return { kind: "retry", verdict: v };
         }
-        continue;
-      }
+      },
+      signal,
+    );
 
-      if (bullet.locked) {
-        // Force canonical for locked
+    const stillBad: CriticBulletVerdict[] = [];
+    for (const outcome of outcomes) {
+      if (outcome.kind === "prune") {
         current = current.map((d) => {
-          if (d.block.id !== v.blockId) return d;
+          if (d.block.id !== outcome.blockId) return d;
+          return {
+            ...d,
+            bullets: d.bullets.filter((b) => b.id !== outcome.bulletId),
+          };
+        });
+      } else if (outcome.kind === "replace") {
+        current = current.map((d) => {
+          if (d.block.id !== outcome.blockId) return d;
           return {
             ...d,
             bullets: d.bullets.map((b) =>
-              b.id === v.bulletId
-                ? {
-                    id: b.id,
-                    text: bullet.canonical,
-                    usedCanonical: true,
-                    fallbackReason: "locked" as const,
-                    sourceFactIds: [],
-                    sourceBulletId: bullet.id,
-                  }
-                : b,
+              b.id === outcome.bulletId ? outcome.bullet : b,
             ),
           };
         });
-        continue;
-      }
-
-      try {
-        const out = await call<RewriteBlockOut>({
-          system: `Fix this resume bullet. Return ONLY JSON {"bullets":[{"id":"${bullet.id}","text":string}]}.
-Plain text only. Preserve metrics ${JSON.stringify(bullet.metrics.map((m) => m.value))} verbatim.
-Do not invent facts beyond canonical + evidence. ≤ ${perBullet} chars.`,
-          prompt: [
-            `Canonical: ${bullet.canonical}`,
-            `Previous rewrite: ${draft.bullets.find((b) => b.id === bullet.id)?.text ?? ""}`,
-            `Flags: ${v.flags.join(", ") || "ungrounded"}`,
-            `Evidence:\n${draft.evidence.join("\n") || "(none)"}`,
-            `ATS keywords: ${profile.atsKeywords.join(", ")}`,
-            `Tone: ${persona.toneDirective}`,
-          ].join("\n"),
-          temperature: 0.2,
-          validate: validateRewriteBlockOut,
-          label: `repair:${v.blockId}:${v.bulletId}`,
-        });
-        const text =
-          out.bullets.find((b) => b.id === bullet.id)?.text ?? bullet.canonical;
-        const fixed = enforceBulletInvariants(text, bullet, perBullet);
-        current = current.map((d) => {
-          if (d.block.id !== v.blockId) return d;
-          return {
-            ...d,
-            bullets: d.bullets.map((b) => (b.id === bullet.id ? fixed : b)),
-          };
-        });
-        if (fixed.usedCanonical || !fixed.text) {
-          stillBad.push(v);
+        if (outcome.stillBad) {
+          stillBad.push(outcome.stillBad);
         }
-        // Successfully repaired bullets drop out of `pending` for the next round.
-      } catch (err) {
-        if (
-          err &&
-          typeof err === "object" &&
-          (err as { name?: string }).name === "AbortError"
-        ) {
-          throw err;
-        }
-        stillBad.push(v);
+      } else if (outcome.kind === "retry") {
+        stillBad.push(outcome.verdict);
       }
     }
 

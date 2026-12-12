@@ -131,6 +131,18 @@ export function vectorSearch(
   });
 }
 
+export function vectorSearchBatch(
+  queryVecs: number[][],
+  k: number,
+  filter?: SearchFilter,
+): Promise<ScoredHit[][]> {
+  return invoke<ScoredHit[][]>("career_vector_search_batch", {
+    queryVecs,
+    k,
+    filter: filter ?? null,
+  });
+}
+
 export function saveRun(run: SynthesisRun): Promise<void> {
   return invoke<void>("career_save_run", { run });
 }

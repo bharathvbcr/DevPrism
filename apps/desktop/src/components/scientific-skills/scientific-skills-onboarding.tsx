@@ -530,7 +530,7 @@ export function ScientificSkillsOnboarding({
 
           {/* Footer */}
           <div className="flex shrink-0 items-center justify-between border-border border-t bg-muted/20 px-6 py-2.5">
-            <p className="font-mono text-[11px] text-muted-foreground/60">
+            <p className="font-mono text-[11px] text-muted-foreground">
               {status?.location ?? "~/.claude/skills/"}
             </p>
             <Button
@@ -603,7 +603,7 @@ export function ScientificSkillsOnboarding({
               imported local skills. This cannot be undone.
             </DialogDescription>
           </DialogHeader>
-          <div className="rounded-lg border border-destructive/30 bg-destructive/5 px-3 py-2 text-destructive text-xs">
+          <div className="rounded-lg border border-destructive/30 bg-destructive/5 px-3 py-2 text-destructive-tint-foreground text-xs">
             {status?.skill_count ?? 0} installed skills will be removed.
           </div>
           <div className="flex justify-end gap-2">
@@ -718,7 +718,7 @@ function CategoryDetail({
           </div>
           <div className="min-w-0 flex-1">
             <h3 className="font-semibold text-sm">{selectedSkill.name}</h3>
-            <p className="mt-0.5 font-mono text-[11px] text-muted-foreground/60">
+            <p className="mt-0.5 font-mono text-[11px] text-muted-foreground">
               {selectedSkill.folder}
             </p>
           </div>

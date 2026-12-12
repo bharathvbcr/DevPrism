@@ -91,6 +91,10 @@ export function BlockEditor({
   const [kbLoadFailed, setKbLoadFailed] = useState(false);
   const [distilling, setDistilling] = useState(false);
   const [factPreview, setFactPreview] = useState<BlockFact[] | null>(null);
+  const skillsLabelId = useId();
+  const personasLabelId = useId();
+  const bulletsLabelId = useId();
+  const factsLabelId = useId();
 
   useEffect(() => {
     let cancelled = false;
@@ -354,9 +358,12 @@ export function BlockEditor({
         />
       </Field>
 
-      <div className="space-y-2">
+      <div role="group" aria-labelledby={skillsLabelId} className="space-y-2">
         <div className="flex items-center justify-between">
-          <span className="flex select-none items-center gap-2 font-medium text-sm leading-none">
+          <span
+            id={skillsLabelId}
+            className="flex select-none items-center gap-2 font-medium text-sm leading-none"
+          >
             Skills
           </span>
           <Button
@@ -486,8 +493,11 @@ export function BlockEditor({
         )}
       </div>
 
-      <div className="space-y-2">
-        <span className="flex select-none items-center gap-2 font-medium text-sm leading-none">
+      <div role="group" aria-labelledby={personasLabelId} className="space-y-2">
+        <span
+          id={personasLabelId}
+          className="flex select-none items-center gap-2 font-medium text-sm leading-none"
+        >
           Personas
         </span>
         <div className="flex flex-wrap gap-3">
@@ -521,9 +531,12 @@ export function BlockEditor({
         </div>
       </div>
 
-      <div className="space-y-2">
+      <div role="group" aria-labelledby={bulletsLabelId} className="space-y-2">
         <div className="flex items-center justify-between">
-          <span className="flex select-none items-center gap-2 font-medium text-sm leading-none">
+          <span
+            id={bulletsLabelId}
+            className="flex select-none items-center gap-2 font-medium text-sm leading-none"
+          >
             Bullets
           </span>
           <Button
@@ -599,8 +612,15 @@ export function BlockEditor({
               />
 
               {personas.length > 0 && (
-                <div className="space-y-2 border-border/40 border-t pt-2">
-                  <span className="flex select-none items-center gap-2 font-medium text-muted-foreground text-xs leading-none">
+                <div
+                  role="group"
+                  aria-labelledby={`${idPrefix}-persona-variants-${bullet.id}`}
+                  className="space-y-2 border-border/40 border-t pt-2"
+                >
+                  <span
+                    id={`${idPrefix}-persona-variants-${bullet.id}`}
+                    className="flex select-none items-center gap-2 font-medium text-muted-foreground text-xs leading-none"
+                  >
                     Persona variants
                   </span>
                   <p className="text-[11px] text-muted-foreground">
@@ -647,10 +667,17 @@ export function BlockEditor({
         </div>
       </div>
 
-      <div className="space-y-3 rounded-md border border-border/50 bg-muted/10 p-3">
+      <div
+        role="group"
+        aria-labelledby={factsLabelId}
+        className="space-y-3 rounded-md border border-border/50 bg-muted/10 p-3"
+      >
         <div className="flex items-center justify-between gap-2">
           <div>
-            <span className="flex select-none items-center gap-2 font-medium text-sm leading-none">
+            <span
+              id={factsLabelId}
+              className="flex select-none items-center gap-2 font-medium text-sm leading-none"
+            >
               Knowledge / raw points
             </span>
             <p className="mt-0.5 text-[11px] text-muted-foreground">
@@ -867,6 +894,7 @@ function EvidenceRefsEditor({
 }) {
   const [open, setOpen] = useState(false);
   const [query, setQuery] = useState("");
+  const evidenceLabelId = useId();
 
   const filtered = useMemo(() => {
     const q = query.trim().toLowerCase();
@@ -889,9 +917,16 @@ function EvidenceRefsEditor({
   };
 
   return (
-    <div className="space-y-2 border-border/40 border-t pt-2">
+    <div
+      role="group"
+      aria-labelledby={evidenceLabelId}
+      className="space-y-2 border-border/40 border-t pt-2"
+    >
       <div className="flex items-center justify-between gap-2">
-        <span className="flex select-none items-center gap-2 font-medium text-muted-foreground text-xs leading-none">
+        <span
+          id={evidenceLabelId}
+          className="flex select-none items-center gap-2 font-medium text-muted-foreground text-xs leading-none"
+        >
           Evidence (KB)
         </span>
         <Popover open={open} onOpenChange={setOpen}>
@@ -916,7 +951,7 @@ function EvidenceRefsEditor({
               className="mb-2 h-8"
             />
             {loadFailed ? (
-              <p className="px-1 py-3 text-amber-600 text-xs dark:text-amber-400">
+              <p className="px-1 py-3 text-warning text-xs">
                 Chunk list unavailable — reopen this block to retry.
               </p>
             ) : chunks.length === 0 ? (
@@ -957,7 +992,7 @@ function EvidenceRefsEditor({
         </Popover>
       </div>
       {loadFailed && (
-        <p className="text-[11px] text-amber-600 dark:text-amber-400">
+        <p className="text-[11px] text-warning">
           Couldn't load the knowledge-base chunk list — reopen this block to
           retry.
         </p>

@@ -381,7 +381,7 @@ export const MupdfPage = memo(function MupdfPage({
                       {onRemoveAnnotation && (
                         <button
                           type="button"
-                          className="pointer-events-auto flex size-6 items-center justify-center rounded-full border border-border bg-background text-muted-foreground opacity-60 shadow-sm transition-all hover:scale-110 hover:bg-destructive hover:text-white hover:opacity-100"
+                          className="pointer-events-auto flex size-6 items-center justify-center rounded-full border border-border bg-background text-muted-foreground opacity-60 shadow-sm transition-all hover:scale-110 hover:bg-destructive hover:text-destructive-foreground hover:opacity-100"
                           title="Remove highlight"
                           aria-label="Remove highlight"
                           onClick={(e) => {

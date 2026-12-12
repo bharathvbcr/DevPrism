@@ -1,4 +1,4 @@
-import React, { useState, useRef, useCallback } from "react";
+import React, { useState, useRef, useCallback, useEffect } from "react";
 import {
   XIcon,
   PinIcon,
@@ -35,13 +35,13 @@ import {
 
 function getFileIcon(path: string) {
   if (path.endsWith(".typ")) {
-    return <FileCodeIcon className="size-3.5 shrink-0 text-blue-500" />;
+    return <FileCodeIcon className="size-3.5 shrink-0 text-info" />;
   }
   if (path.endsWith(".tex")) {
-    return <FileCodeIcon className="size-3.5 shrink-0 text-emerald-500" />;
+    return <FileCodeIcon className="size-3.5 shrink-0 text-success" />;
   }
   if (path.endsWith(".bib")) {
-    return <FileTextIcon className="size-3.5 shrink-0 text-amber-500" />;
+    return <FileTextIcon className="size-3.5 shrink-0 text-warning" />;
   }
   return <FileTextIcon className="size-3.5 shrink-0 text-muted-foreground" />;
 }
@@ -49,6 +49,10 @@ function getFileIcon(path: string) {
 interface EditorTabItemProps {
   tab: EditorTab;
   isActive: boolean;
+  tabIndex: number;
+  tabRef?: (el: HTMLDivElement | null) => void;
+  onFocusTab: () => void;
+  onNavigateKey: (key: "ArrowLeft" | "ArrowRight" | "Home" | "End") => void;
   onSelect: () => void;
   onClose: () => void;
   onTogglePin: () => void;
@@ -63,6 +67,10 @@ interface EditorTabItemProps {
 const EditorTabItem: React.FC<EditorTabItemProps> = ({
   tab,
   isActive,
+  tabIndex,
+  tabRef,
+  onFocusTab,
+  onNavigateKey,
   onSelect,
   onClose,
   onTogglePin,
@@ -83,12 +91,30 @@ const EditorTabItem: React.FC<EditorTabItemProps> = ({
     }
   };
 
+  const handleKeyDown = (e: React.KeyboardEvent<HTMLDivElement>) => {
+    if (e.target !== e.currentTarget) return;
+    if (e.key === "Enter" || e.key === " ") {
+      e.preventDefault();
+      onSelect();
+    } else if (
+      e.key === "ArrowLeft" ||
+      e.key === "ArrowRight" ||
+      e.key === "Home" ||
+      e.key === "End"
+    ) {
+      e.preventDefault();
+      onNavigateKey(e.key);
+    }
+  };
+
   return (
     <ContextMenu>
       <ContextMenuTrigger asChild>
         <div
+          ref={tabRef}
           role="tab"
           aria-selected={isActive}
+          tabIndex={tabIndex}
           data-tab-id={tab.id}
           data-active={isActive}
           data-dirty={tab.isDirty}
@@ -107,10 +133,16 @@ const EditorTabItem: React.FC<EditorTabItemProps> = ({
           onClick={(e) => {
             if (e.button === 0) onSelect();
           }}
+          onFocus={(e) => {
+            if (e.target === e.currentTarget) {
+              onFocusTab();
+            }
+          }}
+          onKeyDown={handleKeyDown}
           onMouseEnter={() => setIsHovered(true)}
           onMouseLeave={() => setIsHovered(false)}
           className={cn(
-            "group relative flex h-full shrink-0 cursor-pointer select-none items-center gap-2 border-border/50 border-r px-3 text-xs transition-colors",
+            "group relative flex h-full shrink-0 cursor-pointer select-none items-center gap-2 border-border/50 border-r px-3 text-xs transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/50 focus-visible:ring-inset",
             tab.isPinned
               ? "min-w-[36px] max-w-[120px] bg-muted/20"
               : "min-w-[100px] max-w-[200px]",
@@ -126,34 +158,44 @@ const EditorTabItem: React.FC<EditorTabItemProps> = ({
           </span>
 
           {tab.isPinned && (
-            <PinIcon className="size-3 shrink-0 text-muted-foreground/70" />
+            <PinIcon className="size-3 shrink-0 text-muted-foreground" />
           )}
 
           {/* Dirty indicator / Close button */}
-          <div className="flex size-4 shrink-0 items-center justify-center">
-            {tab.isDirty && !isHovered ? (
+          <div className="relative flex size-4 shrink-0 items-center justify-center">
+            {tab.isDirty && (
               <span
-                className="size-2 rounded-full bg-primary/80 transition-all"
+                aria-hidden="true"
+                className={cn(
+                  "pointer-events-none size-2 rounded-full bg-primary/80 transition-opacity",
+                  isHovered
+                    ? "opacity-0"
+                    : "opacity-100 group-focus-within:opacity-0",
+                )}
                 title="Unsaved changes"
               />
-            ) : (
-              <button
-                type="button"
-                aria-label={`Close ${tab.title}`}
-                onClick={(e) => {
-                  e.stopPropagation();
-                  onClose();
-                }}
-                className={cn(
-                  "flex size-4 items-center justify-center rounded-sm transition-opacity hover:bg-muted hover:text-foreground",
-                  isHovered || isActive
+            )}
+            <button
+              type="button"
+              aria-label={`Close ${tab.title}`}
+              onClick={(e) => {
+                e.stopPropagation();
+                onClose();
+              }}
+              className={cn(
+                "flex size-4 items-center justify-center rounded-sm transition-opacity hover:bg-muted hover:text-foreground focus-visible:opacity-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/50",
+                tab.isDirty && "absolute inset-0",
+                tab.isDirty
+                  ? isHovered
+                    ? "opacity-100"
+                    : "opacity-0"
+                  : isHovered || isActive
                     ? "opacity-100"
                     : "opacity-0 group-hover:opacity-100",
-                )}
-              >
-                <XIcon className="size-3" />
-              </button>
-            )}
+              )}
+            >
+              <XIcon className="size-3" />
+            </button>
           </div>
         </div>
       </ContextMenuTrigger>
@@ -203,8 +245,43 @@ export const EditorTabStrip: React.FC = () => {
   const [confirmCloseTab, setConfirmCloseTab] = useState<EditorTab | null>(
     null,
   );
+  const [rovingTabId, setRovingTabId] = useState<string | null>(activeTabId);
   const dragSourceIndexRef = useRef<number | null>(null);
   const scrollRef = useRef<HTMLDivElement | null>(null);
+  const tabRefs = useRef<Array<HTMLDivElement | null>>([]);
+
+  useEffect(() => {
+    if (activeTabId) {
+      setRovingTabId(activeTabId);
+    }
+  }, [activeTabId]);
+
+  const resolvedRovingTabId = tabs.some((t) => t.id === rovingTabId)
+    ? rovingTabId
+    : activeTabId && tabs.some((t) => t.id === activeTabId)
+      ? activeTabId
+      : (tabs[0]?.id ?? null);
+
+  const handleNavigateKey = useCallback(
+    (index: number, key: "ArrowLeft" | "ArrowRight" | "Home" | "End") => {
+      if (tabs.length === 0) return;
+      let targetIndex = index;
+      if (key === "ArrowRight") {
+        targetIndex = (index + 1) % tabs.length;
+      } else if (key === "ArrowLeft") {
+        targetIndex = (index - 1 + tabs.length) % tabs.length;
+      } else if (key === "Home") {
+        targetIndex = 0;
+      } else if (key === "End") {
+        targetIndex = tabs.length - 1;
+      }
+      const targetTab = tabs[targetIndex];
+      if (!targetTab) return;
+      setRovingTabId(targetTab.id);
+      tabRefs.current[targetIndex]?.focus();
+    },
+    [tabs],
+  );
 
   const handleClose = useCallback(
     (tab: EditorTab) => {
@@ -242,14 +319,12 @@ export const EditorTabStrip: React.FC = () => {
 
   return (
     <>
-      <div
-        role="tablist"
-        aria-label="Editor tabs"
-        className="relative flex h-9 w-full shrink-0 select-none items-center justify-between overflow-hidden border-border border-b bg-muted/40"
-      >
+      <div className="relative flex h-9 w-full shrink-0 select-none items-center justify-between overflow-hidden border-border border-b bg-muted/40">
         {/* Scrollable Tabs */}
         <div
           ref={scrollRef}
+          role="tablist"
+          aria-label="Editor tabs"
           onWheel={handleWheel}
           className="no-scrollbar flex h-full min-w-0 flex-1 items-center overflow-x-auto scroll-smooth"
         >
@@ -259,6 +334,12 @@ export const EditorTabStrip: React.FC = () => {
               tab={tab}
               index={idx}
               isActive={tab.id === activeTabId}
+              tabIndex={tab.id === resolvedRovingTabId ? 0 : -1}
+              tabRef={(el) => {
+                tabRefs.current[idx] = el;
+              }}
+              onFocusTab={() => setRovingTabId(tab.id)}
+              onNavigateKey={(key) => handleNavigateKey(idx, key)}
               onSelect={() => setActiveTab(tab.id)}
               onClose={() => handleClose(tab)}
               onTogglePin={() => togglePin(tab.id)}
@@ -290,8 +371,8 @@ export const EditorTabStrip: React.FC = () => {
             <DropdownMenuTrigger asChild>
               <button
                 type="button"
-                className="flex size-6 items-center justify-center rounded-sm text-muted-foreground hover:bg-muted hover:text-foreground"
-                aria-label="Open Editors"
+                aria-label="Open editors"
+                className="flex size-6 items-center justify-center rounded-sm text-muted-foreground hover:bg-muted hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/50"
                 title="Open Editors"
               >
                 <ChevronDownIcon className="size-3.5" />

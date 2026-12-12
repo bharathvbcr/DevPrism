@@ -222,7 +222,7 @@ function StatusIcon({
   }
   if (status === "error") {
     return (
-      <div className="flex size-8 shrink-0 items-center justify-center rounded-full bg-destructive/10 text-destructive">
+      <div className="flex size-8 shrink-0 items-center justify-center rounded-full bg-destructive/10 text-destructive-tint-foreground">
         <AlertCircleIcon className="size-4" />
       </div>
     );

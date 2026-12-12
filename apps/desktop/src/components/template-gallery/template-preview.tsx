@@ -631,7 +631,7 @@ export function TemplatePreview({
                     value={purpose}
                     onChange={(e) => setPurpose(e.target.value)}
                     rows={3}
-                    className="resize-none text-sm leading-relaxed placeholder:text-muted-foreground/50"
+                    className="resize-none text-sm leading-relaxed placeholder:text-muted-foreground"
                   />
                 </div>
 
@@ -668,7 +668,7 @@ export function TemplatePreview({
                         )}
                       </div>
                       <ChevronDownIcon
-                        className={`size-4 text-muted-foreground/60 transition-transform duration-200 ${refFilesOpen ? "rotate-180" : ""}`}
+                        className={`size-4 text-muted-foreground transition-transform duration-200 ${refFilesOpen ? "rotate-180" : ""}`}
                       />
                     </button>
                     {refFilesOpen && (
@@ -680,14 +680,14 @@ export function TemplatePreview({
                                 key={path}
                                 className="flex items-center gap-1.5 rounded-lg border border-border/50 bg-muted/40 py-1 pr-1.5 pl-2.5 text-xs transition-colors hover:bg-muted/60"
                               >
-                                <PaperclipIcon className="size-3 shrink-0 text-muted-foreground/70" />
+                                <PaperclipIcon className="size-3 shrink-0 text-muted-foreground" />
                                 <span className="max-w-30 truncate text-foreground/80">
                                   {path.split(/[/\\]/).pop()}
                                 </span>
                                 <button
                                   onClick={() => handleRemoveAttachment(path)}
                                   aria-label={`Remove ${path.split(/[/\\]/).pop()}`}
-                                  className="flex size-6 shrink-0 items-center justify-center rounded-md text-muted-foreground/50 transition-colors hover:bg-destructive/10 hover:text-destructive"
+                                  className="flex size-6 shrink-0 items-center justify-center rounded-md text-muted-foreground transition-colors hover:bg-destructive/10 hover:text-destructive"
                                 >
                                   <XIcon className="size-3" />
                                 </button>
@@ -711,9 +711,9 @@ export function TemplatePreview({
                             </>
                           ) : (
                             <>
-                              <UploadIcon className="size-4 text-muted-foreground/40" />
+                              <UploadIcon className="size-4 text-muted-foreground" />
                               <div className="text-center">
-                                <span className="text-muted-foreground/70 text-xs">
+                                <span className="text-muted-foreground text-xs">
                                   Drag & drop or{" "}
                                 </span>
                                 <button
@@ -747,19 +747,19 @@ export function TemplatePreview({
                         </span>
                       </div>
                       {!locationOpen && projectFolder && projectName.trim() && (
-                        <span className="min-w-0 max-w-35 truncate rounded-md bg-muted/40 px-2 py-0.5 font-mono text-[11px] text-muted-foreground/60">
+                        <span className="min-w-0 max-w-35 truncate rounded-md bg-muted/40 px-2 py-0.5 font-mono text-[11px] text-muted-foreground">
                           .../{projectFolder.split(/[/\\]/).pop()}/
                           {normalizeProjectName(projectName)}
                         </span>
                       )}
                       <ChevronDownIcon
-                        className={`size-4 text-muted-foreground/60 transition-transform duration-200 ${locationOpen ? "rotate-180" : ""}`}
+                        className={`size-4 text-muted-foreground transition-transform duration-200 ${locationOpen ? "rotate-180" : ""}`}
                       />
                     </button>
                     {locationOpen && (
                       <div className="space-y-2 px-4 pb-3">
                         <div className="flex items-center gap-2">
-                          <p className="min-w-0 flex-1 truncate rounded-md bg-muted/30 px-2.5 py-1.5 font-mono text-[11px] text-muted-foreground/60">
+                          <p className="min-w-0 flex-1 truncate rounded-md bg-muted/30 px-2.5 py-1.5 font-mono text-[11px] text-muted-foreground">
                             {projectFolder
                               ? `${projectFolder}/${normalizeProjectName(projectName) || "..."}`
                               : "Choose a location"}

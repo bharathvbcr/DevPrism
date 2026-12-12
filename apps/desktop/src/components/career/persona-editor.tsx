@@ -36,6 +36,7 @@ export function PersonaEditor({
   const [weightsRaw, setWeightsRaw] = useState(() =>
     formatSkillWeights(persona.skillWeights),
   );
+  const sectionOrderLabelId = useId();
 
   const update = <K extends keyof Persona>(key: K, value: Persona[K]) => {
     setDraft((prev) => ({ ...prev, [key]: value }));
@@ -123,8 +124,15 @@ export function PersonaEditor({
         />
       </Field>
 
-      <div className="space-y-2">
-        <span className="flex select-none items-center gap-2 font-medium text-sm leading-none">
+      <div
+        role="group"
+        aria-labelledby={sectionOrderLabelId}
+        className="space-y-2"
+      >
+        <span
+          id={sectionOrderLabelId}
+          className="flex select-none items-center gap-2 font-medium text-sm leading-none"
+        >
           Section order
         </span>
         <p className="text-[11px] text-muted-foreground">

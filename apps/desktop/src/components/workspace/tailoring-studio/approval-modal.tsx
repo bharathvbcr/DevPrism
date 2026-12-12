@@ -91,7 +91,7 @@ export function ApprovalModal({
         onEscapeKeyDown={(e) => e.preventDefault()}
       >
         <DialogHeader>
-          <DialogTitle className="flex items-center gap-2 text-amber-600 dark:text-amber-400">
+          <DialogTitle className="flex items-center gap-2 text-warning">
             <ShieldAlertIcon className="size-5 shrink-0" />
             Review Required
           </DialogTitle>
@@ -130,7 +130,7 @@ export function ApprovalModal({
                       )}
                     >
                       {isSelected && (
-                        <span className="size-1.5 rounded-full bg-white" />
+                        <span className="size-1.5 rounded-full bg-primary-foreground" />
                       )}
                     </div>
                     <span className="flex-1">{opt}</span>

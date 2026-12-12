@@ -494,7 +494,7 @@ function ScratchForm({
               value={purpose}
               onChange={(e) => setPurpose(e.target.value)}
               rows={4}
-              className="resize-none rounded-xl border-border/60 bg-card/30 text-sm leading-relaxed placeholder:text-muted-foreground/50 focus-visible:bg-card/50"
+              className="resize-none rounded-xl border-border/60 bg-card/30 text-sm leading-relaxed placeholder:text-muted-foreground focus-visible:bg-card/50"
             />
           </div>
 
@@ -521,7 +521,7 @@ function ScratchForm({
                   )}
                 </div>
                 <ChevronDownIcon
-                  className={`size-4 text-muted-foreground/60 transition-transform duration-200 ${refFilesOpen ? "rotate-180" : ""}`}
+                  className={`size-4 text-muted-foreground transition-transform duration-200 ${refFilesOpen ? "rotate-180" : ""}`}
                 />
               </button>
               {refFilesOpen && (
@@ -533,7 +533,7 @@ function ScratchForm({
                           key={path}
                           className="flex items-center gap-1.5 rounded-lg border border-border/50 bg-muted/40 py-1 pr-1.5 pl-2.5 text-xs transition-colors hover:bg-muted/60"
                         >
-                          <PaperclipIcon className="size-3 shrink-0 text-muted-foreground/70" />
+                          <PaperclipIcon className="size-3 shrink-0 text-muted-foreground" />
                           <span className="max-w-[140px] truncate text-foreground/80">
                             {path.split(/[/\\]/).pop()}
                           </span>
@@ -541,7 +541,7 @@ function ScratchForm({
                             type="button"
                             aria-label={`Remove ${path.split(/[/\\]/).pop()}`}
                             onClick={() => handleRemoveAttachment(path)}
-                            className="flex size-6 shrink-0 items-center justify-center rounded-md text-muted-foreground/50 transition-colors hover:bg-destructive/10 hover:text-destructive"
+                            className="flex size-6 shrink-0 items-center justify-center rounded-md text-muted-foreground transition-colors hover:bg-destructive/10 hover:text-destructive"
                           >
                             <XIcon className="size-3" />
                           </button>
@@ -567,16 +567,16 @@ function ScratchForm({
                       </>
                     ) : (
                       <>
-                        <UploadIcon className="size-5 text-muted-foreground/40" />
+                        <UploadIcon className="size-5 text-muted-foreground" />
                         <div className="text-center">
-                          <span className="text-muted-foreground/70 text-xs">
+                          <span className="text-muted-foreground text-xs">
                             Drag & drop or{" "}
                           </span>
                           <span className="font-medium text-foreground/70 underline decoration-border underline-offset-2">
                             browse files
                           </span>
                         </div>
-                        <span className="text-[10px] text-muted-foreground/40">
+                        <span className="text-[10px] text-muted-foreground">
                           PDF, TEX, BIB, images, or data files
                         </span>
                       </>
@@ -602,19 +602,19 @@ function ScratchForm({
                   <span className="font-medium text-sm">Project location</span>
                 </div>
                 {!locationOpen && projectFolder && projectName.trim() && (
-                  <span className="min-w-0 max-w-[180px] truncate rounded-md bg-muted/40 px-2 py-0.5 font-mono text-[11px] text-muted-foreground/60">
+                  <span className="min-w-0 max-w-[180px] truncate rounded-md bg-muted/40 px-2 py-0.5 font-mono text-[11px] text-muted-foreground">
                     .../{projectFolder.split(/[/\\]/).pop()}/
                     {normalizeProjectName(projectName)}
                   </span>
                 )}
                 <ChevronDownIcon
-                  className={`size-4 text-muted-foreground/60 transition-transform duration-200 ${locationOpen ? "rotate-180" : ""}`}
+                  className={`size-4 text-muted-foreground transition-transform duration-200 ${locationOpen ? "rotate-180" : ""}`}
                 />
               </button>
               {locationOpen && (
                 <div id={locationPanelId} className="space-y-2.5 px-4 pb-4">
                   <div className="flex items-center gap-2">
-                    <p className="min-w-0 flex-1 truncate rounded-md bg-muted/30 px-2.5 py-1.5 font-mono text-[11px] text-muted-foreground/60">
+                    <p className="min-w-0 flex-1 truncate rounded-md bg-muted/30 px-2.5 py-1.5 font-mono text-[11px] text-muted-foreground">
                       {projectFolder
                         ? `${projectFolder}/${normalizeProjectName(projectName) || "..."}`
                         : "Choose a location"}

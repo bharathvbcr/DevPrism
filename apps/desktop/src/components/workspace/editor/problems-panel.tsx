@@ -62,7 +62,7 @@ function SeverityIcon({ severity }: { severity: string }) {
         <AlertCircleIcon
           role="img"
           aria-label="Error"
-          className="size-3.5 shrink-0 text-red-400"
+          className="size-3.5 shrink-0 text-destructive"
         />
       );
     case "warning":
@@ -70,7 +70,7 @@ function SeverityIcon({ severity }: { severity: string }) {
         <AlertTriangleIcon
           role="img"
           aria-label="Warning"
-          className="size-3.5 shrink-0 text-yellow-400"
+          className="size-3.5 shrink-0 text-warning"
         />
       );
     default:
@@ -78,7 +78,7 @@ function SeverityIcon({ severity }: { severity: string }) {
         <InfoIcon
           role="img"
           aria-label="Info"
-          className="size-3.5 shrink-0 text-blue-400"
+          className="size-3.5 shrink-0 text-info"
         />
       );
   }
@@ -144,7 +144,7 @@ export function ProblemsPopover({
             <AlertCircleIcon
               className={
                 errorCount > 0
-                  ? "size-3.5 text-red-400"
+                  ? "size-3.5 text-destructive"
                   : "size-3.5 text-muted-foreground"
               }
             />
@@ -156,7 +156,7 @@ export function ProblemsPopover({
             <AlertTriangleIcon
               className={
                 warningCount > 0
-                  ? "size-3.5 text-yellow-400"
+                  ? "size-3.5 text-warning"
                   : "size-3.5 text-muted-foreground"
               }
             />
@@ -206,38 +206,34 @@ export function ProblemsPopover({
             diagnostics.map((d, i) => (
               <div
                 key={`${d.from}-${d.message}-${i}`}
-                role="button"
-                tabIndex={0}
-                className="group flex cursor-pointer items-center gap-2 px-3 py-1 text-xs transition-colors hover:bg-muted/50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/50 focus-visible:ring-inset"
-                onClick={() => {
-                  onNavigate(d.from);
-                  setOpen(false);
-                }}
-                onKeyDown={(e) => {
-                  if (e.key === "Enter" || e.key === " ") {
-                    e.preventDefault();
+                className="group flex items-center gap-2 px-3 py-1 text-xs transition-colors hover:bg-muted/50"
+              >
+                <button
+                  type="button"
+                  className="flex min-w-0 flex-1 cursor-pointer items-center gap-2 rounded-sm text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/50"
+                  onClick={() => {
                     onNavigate(d.from);
                     setOpen(false);
-                  }
-                }}
-              >
-                <SeverityIcon severity={d.severity} />
-                <span className="min-w-0 flex-1 truncate text-foreground">
-                  {d.message}
-                </span>
-                <span className="shrink-0 text-muted-foreground">
-                  {fileName}:{d.line}
-                </span>
+                  }}
+                >
+                  <SeverityIcon severity={d.severity} />
+                  <span className="min-w-0 flex-1 truncate text-foreground">
+                    {d.message}
+                  </span>
+                  <span className="shrink-0 text-muted-foreground">
+                    {fileName}:{d.line}
+                  </span>
+                </button>
                 {spanFixEnabled && spansMultipleLines(d) && (
                   <button
-                    onClick={(e) => {
-                      e.stopPropagation();
+                    type="button"
+                    onClick={() => {
                       void runSpanFix(d, i);
                     }}
                     disabled={spanPendingIndex !== null}
                     className="shrink-0 rounded p-0.5 text-muted-foreground opacity-60 transition-all hover:bg-muted hover:text-foreground focus-visible:opacity-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/50 disabled:opacity-50 group-hover:opacity-100 group-hover:disabled:opacity-50"
-                    aria-label="Fix multi-line error with AI"
                     title="Fix multi-line error with AI"
+                    aria-label="Fix multi-line error with AI"
                   >
                     {spanPendingIndex === i ? (
                       <Loader2Icon className="size-3.5 animate-spin" />
@@ -247,18 +243,18 @@ export function ProblemsPopover({
                   </button>
                 )}
                 <button
-                  onClick={(e) => {
-                    e.stopPropagation();
+                  type="button"
+                  onClick={() => {
                     if (aiFixAvailable && onFixWithAi)
                       onFixWithAi(d.message, d.line);
                     else onFixWithChat(d.message, d.line);
                     setOpen(false);
                   }}
                   className="shrink-0 rounded p-0.5 text-muted-foreground opacity-60 transition-all hover:bg-muted hover:text-foreground focus-visible:opacity-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/50 group-hover:opacity-100"
-                  aria-label={
+                  title={
                     aiFixAvailable ? "Fix with AI" : chatLabels.fixWithChat
                   }
-                  title={
+                  aria-label={
                     aiFixAvailable ? "Fix with AI" : chatLabels.fixWithChat
                   }
                 >

@@ -44,18 +44,9 @@ const OutlineNodeItem: React.FC<OutlineNodeItemProps> = ({
   return (
     <div className="flex flex-col">
       <div
-        role="button"
-        tabIndex={0}
-        onClick={() => onSelect(node)}
-        onKeyDown={(e) => {
-          if (e.key === "Enter" || e.key === " ") {
-            e.preventDefault();
-            onSelect(node);
-          }
-        }}
         style={{ paddingLeft: `${Math.max(8, depth * 14)}px` }}
         className={cn(
-          "group flex h-7 cursor-pointer select-none items-center gap-1.5 rounded-sm pr-2 text-xs transition-colors",
+          "group flex h-7 select-none items-center gap-1.5 rounded-sm pr-2 text-xs transition-colors",
           isActive
             ? "bg-accent font-medium text-accent-foreground"
             : "text-muted-foreground hover:bg-muted/60 hover:text-foreground",
@@ -64,14 +55,10 @@ const OutlineNodeItem: React.FC<OutlineNodeItemProps> = ({
         {hasChildren ? (
           <button
             type="button"
-            aria-label={
-              isCollapsed ? `Expand ${node.title}` : `Collapse ${node.title}`
-            }
-            onClick={(e) => {
-              e.stopPropagation();
-              onToggleCollapse(node.id);
-            }}
-            className="flex size-4 shrink-0 items-center justify-center rounded text-muted-foreground hover:bg-muted hover:text-foreground"
+            aria-expanded={!isCollapsed}
+            aria-label={`${isCollapsed ? "Expand" : "Collapse"} ${node.title}`}
+            onClick={() => onToggleCollapse(node.id)}
+            className="flex size-4 shrink-0 items-center justify-center rounded text-muted-foreground hover:bg-muted hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/50"
           >
             {isCollapsed ? (
               <ChevronRightIcon className="size-3" />
@@ -81,16 +68,22 @@ const OutlineNodeItem: React.FC<OutlineNodeItemProps> = ({
           </button>
         ) : (
           <span className="flex size-4 shrink-0 items-center justify-center">
-            <HashIcon className="size-2.5 opacity-40" />
+            <HashIcon className="size-2.5 text-muted-foreground" />
           </span>
         )}
 
-        <span className="flex-1 truncate" title={node.title}>
-          {node.title}
-        </span>
-        <span className="shrink-0 text-[10px] text-muted-foreground/60 tabular-nums">
-          L{node.line}
-        </span>
+        <button
+          type="button"
+          onClick={() => onSelect(node)}
+          className="flex min-w-0 flex-1 cursor-pointer items-center gap-1.5 rounded-sm text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/50"
+        >
+          <span className="flex-1 truncate" title={node.title}>
+            {node.title}
+          </span>
+          <span className="shrink-0 text-[10px] text-muted-foreground tabular-nums">
+            L{node.line}
+          </span>
+        </button>
       </div>
 
       {hasChildren && !isCollapsed && (

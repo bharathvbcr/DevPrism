@@ -86,9 +86,12 @@ describe("Programmatic accessibility labels (WCAG 2.2 Level A)", () => {
           {
             id: "main.tex",
             name: "main.tex",
+            relativePath: "main.tex",
+            absolutePath: "/tmp/main.tex",
             type: "tex",
             content:
               "\\section{Introduction}\n\\subsection{Background}\n\\section{Methods}\n",
+            isDirty: false,
           },
         ],
         activeFileId: "main.tex",

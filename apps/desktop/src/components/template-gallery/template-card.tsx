@@ -82,7 +82,7 @@ export function ThumbnailPoster({ color: _color }: { color: string }) {
 export function ThumbnailBlank(_props: { color: string }) {
   return (
     <div className="flex h-full w-full items-center justify-center">
-      <div className="font-medium text-muted-foreground/20 text-xs">Empty</div>
+      <div className="font-medium text-muted-foreground text-xs">Empty</div>
     </div>
   );
 }

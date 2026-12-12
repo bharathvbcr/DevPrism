@@ -75,7 +75,7 @@ export function SettingsField({
       {helperText && (
         <p
           id={helperId}
-          className="text-[11px] text-muted-foreground/80 leading-snug"
+          className="text-[11px] text-muted-foreground leading-snug"
         >
           {helperText}
         </p>
@@ -131,7 +131,7 @@ export function SettingsFieldGroup({
         {children}
       </div>
       {description && (
-        <p className="text-muted-foreground/80 text-xs leading-relaxed">
+        <p className="text-muted-foreground text-xs leading-relaxed">
           {description}
         </p>
       )}

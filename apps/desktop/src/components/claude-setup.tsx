@@ -446,13 +446,13 @@ function StepRow({ step }: { step: StepInfo }) {
   return (
     <div className="flex items-center gap-2.5 py-1">
       {step.status === "complete" && (
-        <CheckIcon className="size-3.5 text-green-600 dark:text-green-400" />
+        <CheckIcon className="size-3.5 text-success" />
       )}
       {step.status === "active" && (
         <LoaderIcon className="size-3.5 animate-spin text-foreground" />
       )}
       {step.status === "pending" && (
-        <CircleIcon className="size-3.5 text-muted-foreground/30" />
+        <CircleIcon className="size-3.5 text-muted-foreground" />
       )}
       {step.status === "error" && (
         <AlertCircleIcon className="size-3.5 text-destructive" />
@@ -460,9 +460,9 @@ function StepRow({ step }: { step: StepInfo }) {
       <span
         className={cn(
           "text-sm",
-          step.status === "complete" && "text-green-600 dark:text-green-400",
+          step.status === "complete" && "text-success",
           step.status === "active" && "font-medium text-foreground",
-          step.status === "pending" && "text-muted-foreground/60",
+          step.status === "pending" && "text-muted-foreground",
           step.status === "error" && "text-destructive",
         )}
       >
@@ -498,7 +498,7 @@ function InstallLogOutput() {
         />
         {visible ? "Hide logs" : "Show logs"}
         {logs.length > 0 && (
-          <span className="text-muted-foreground/50">({logs.length})</span>
+          <span className="text-muted-foreground">({logs.length})</span>
         )}
       </button>
       <div
@@ -598,7 +598,7 @@ export function ClaudeSetup({
         : tone === "error"
           ? "rounded-xl border border-destructive/30 bg-destructive/5 px-5 py-4"
           : tone === "warning"
-            ? "rounded-xl border border-amber-500/30 bg-amber-500/5 px-5 py-4"
+            ? "rounded-xl border border-warning/30 bg-warning/5 px-5 py-4"
             : "rounded-xl border border-border bg-muted/30 px-5 py-4",
     );
 
@@ -718,6 +718,8 @@ export function ClaudeSetup({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [provider, providerPreset, baseUrl]);
 
+  const providerGroupBaseId = useId();
+
   const renderApiKeyForm = ({
     forceOpenAiCompatible = false,
     allowBrowserSignIn = false,
@@ -758,12 +760,19 @@ export function ClaudeSetup({
           }}
         >
           <div className="min-w-0 space-y-2">
-            <span className="block font-medium text-xs leading-none">
+            <span
+              id={`${providerGroupBaseId}-${selectedProvider}`}
+              className="block font-medium text-xs leading-none"
+            >
               {selectedProvider === "openai-compatible"
                 ? "Model Provider"
                 : "Provider"}
             </span>
-            <div className="grid min-w-0 grid-cols-2 gap-2">
+            <div
+              role="group"
+              aria-labelledby={`${providerGroupBaseId}-${selectedProvider}`}
+              className="grid min-w-0 grid-cols-2 gap-2"
+            >
               {providerCards.map((card) => {
                 const iconSrc = getProviderIconSrc(card);
                 const active = activeCardId === card.id;
@@ -1149,7 +1158,7 @@ export function ClaudeSetup({
     return (
       <div className={setupSurfaceClass("warning")}>
         <div className="flex items-center gap-2">
-          <GitBranchIcon className="size-5 shrink-0 text-amber-600 dark:text-amber-400" />
+          <GitBranchIcon className="size-5 shrink-0 text-warning" />
           <div>
             <p className="font-medium text-sm">Install Git first</p>
             <p className="text-muted-foreground text-xs">
@@ -1246,7 +1255,7 @@ export function ClaudeSetup({
       return (
         <div className={setupSurfaceClass()}>
           <div className="flex items-center gap-3">
-            <CheckCircle2Icon className="size-5 shrink-0 text-green-600 dark:text-green-400" />
+            <CheckCircle2Icon className="size-5 shrink-0 text-success" />
             <div className="min-w-0 flex-1">
               <p className="font-medium text-sm">
                 {isDirectProvider ? "Update AI Provider" : "Update Claude Code"}
@@ -1299,7 +1308,7 @@ export function ClaudeSetup({
         )}
       >
         <div className="flex min-w-0 items-center gap-3 px-4 py-3.5">
-          <div className="flex size-8 shrink-0 items-center justify-center rounded-lg border border-green-500/20 bg-green-500/10 text-green-600 dark:text-green-400">
+          <div className="flex size-8 shrink-0 items-center justify-center rounded-lg border border-success/20 bg-success/10 text-success">
             <CheckCircle2Icon className="size-4" />
           </div>
           <div className="min-w-0 flex-1">
@@ -1391,7 +1400,7 @@ export function ClaudeSetup({
                       className="size-4 shrink-0 object-contain"
                     />
                   ) : (
-                    <CircleIcon className="size-3 shrink-0 text-muted-foreground/50" />
+                    <CircleIcon className="size-3 shrink-0 text-muted-foreground" />
                   )}
                   <div className="min-w-0 flex-1">
                     <div className="flex min-w-0 items-center gap-2">
@@ -1521,7 +1530,7 @@ export function ClaudeSetup({
     return (
       <div className={setupSurfaceClass("warning")}>
         <div className="flex items-center gap-2">
-          <GitBranchIcon className="size-5 shrink-0 text-amber-600 dark:text-amber-400" />
+          <GitBranchIcon className="size-5 shrink-0 text-warning" />
           <div>
             <p className="font-medium text-sm">Install Git first</p>
             <p className="text-muted-foreground text-xs">

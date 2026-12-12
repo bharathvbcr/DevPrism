@@ -7,6 +7,7 @@ import {
   forwardRef,
 } from "react";
 import { formatAppVersionLabel, useAppVersion } from "@/hooks/use-app-version";
+import { useSpaceFeatures } from "@/hooks/use-space-features";
 import {
   FileTextIcon,
   FolderIcon,
@@ -692,6 +693,8 @@ export function Sidebar({
   // When a tailored version is open, `projectRoot` points at the variant
   // folder; the header should still show the *master* project's name (the
   // version name is shown by the VersionSwitcher just below).
+  const { kind: spaceKind } = useSpaceFeatures();
+  const isResumeSpace = spaceKind === "resume";
   const ownerRoot = useVariantsStore((s) => s.ownerRoot);
   const onVariant = useVariantsStore((s) => s.activeVariantId !== null);
   const projectName = useMemo(() => {
@@ -1623,16 +1626,18 @@ export function Sidebar({
               >
                 <HomeIcon className="size-3.5" />
               </Button>
-              <Button
-                variant="ghost"
-                size="icon"
-                className="size-6 transition-all duration-150 ease-out hover:scale-105"
-                onClick={() => openCareer()}
-                title="Career database"
-                aria-label="Career database"
-              >
-                <BriefcaseIcon className="size-3.5" />
-              </Button>
+              {isResumeSpace && (
+                <Button
+                  variant="ghost"
+                  size="icon"
+                  className="size-6 transition-all duration-150 ease-out hover:scale-105"
+                  onClick={() => openCareer()}
+                  title="Career database"
+                  aria-label="Career database"
+                >
+                  <BriefcaseIcon className="size-3.5" />
+                </Button>
+              )}
             </div>
             <button
               type="button"

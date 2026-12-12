@@ -9,7 +9,10 @@ vi.mock("@/lib/ai-assist", () => ({
   canUseAiAssist: () => canUseAiAssistMock(),
 }));
 
-import { CommandPalette } from "@/components/command-palette";
+import {
+  CommandPalette,
+  OPEN_SIDEBAR_SECTION_EVENT,
+} from "@/components/command-palette";
 import { CHAT_DRAWER_OPEN_EVENT } from "@/lib/chat-drawer-events";
 import { useCareerStore } from "@/stores/career-store";
 import { useDocumentStore } from "@/stores/document-store";
@@ -353,5 +356,38 @@ describe("CommandPalette", () => {
 
     expect(list).toHaveAttribute("aria-busy", "false");
     expect(status).toHaveTextContent("No matching commands.");
+  });
+
+  it("dispatches OPEN_SIDEBAR_SECTION_EVENT for all six sidebar section commands", () => {
+    const dispatchedSections: string[] = [];
+    const listener = (event: Event) => {
+      const detail = (event as CustomEvent<{ section?: string }>).detail;
+      if (detail?.section) dispatchedSections.push(detail.section);
+    };
+    window.addEventListener(OPEN_SIDEBAR_SECTION_EVENT, listener);
+
+    const expectedCommands: Array<{ label: string; section: string }> = [
+      { label: "Open Files", section: "files" },
+      { label: "Open Outline", section: "outline" },
+      { label: "Open BibTeX", section: "bibliography" },
+      { label: "Open Zotero", section: "zotero" },
+      { label: "Open Comments", section: "comments" },
+      { label: "Open Environment", section: "environment" },
+    ];
+
+    try {
+      render(<CommandPalette />);
+
+      for (const { label } of expectedCommands) {
+        openPaletteWithShortcut();
+        fireEvent.click(screen.getByText(label));
+      }
+
+      expect(dispatchedSections).toEqual(
+        expectedCommands.map((cmd) => cmd.section),
+      );
+    } finally {
+      window.removeEventListener(OPEN_SIDEBAR_SECTION_EVENT, listener);
+    }
   });
 });

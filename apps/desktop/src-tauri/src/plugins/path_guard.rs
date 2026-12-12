@@ -252,7 +252,8 @@ pub fn atomic_write(path: &Path, bytes: &[u8]) -> Result<(), String> {
 }
 
 pub(crate) use nofollow::{
-    ensure_dir_nofollow, open_read_nofollow, remove_tree_nofollow, write_nofollow, DirFd,
+    append_nofollow, ensure_dir_nofollow, open_read_nofollow, remove_tree_nofollow, write_nofollow,
+    DirFd,
 };
 
 /// Copy `file` to `<root>/.prism/mcp-backups/<timestamp_ms>/<rel>` before a
@@ -335,6 +336,12 @@ mod nofollow {
             Ok(())
         }
 
+        pub(crate) fn append(&self, name: &OsStr, bytes: &[u8]) -> io::Result<()> {
+            let mut file = self.open_append(name)?;
+            file.write_all(bytes)?;
+            Ok(())
+        }
+
         pub(crate) fn create_new(&self, name: &OsStr) -> io::Result<File> {
             self.open_write(name, true)
         }
@@ -412,6 +419,20 @@ mod nofollow {
             } else {
                 libc::O_TRUNC
             };
+            let fd = unsafe { libc::openat(self.raw(), c.as_ptr(), flags, 0o644 as libc::c_uint) };
+            if fd < 0 {
+                return Err(io::Error::last_os_error());
+            }
+            Ok(unsafe { File::from_raw_fd(fd) })
+        }
+
+        fn open_append(&self, name: &OsStr) -> io::Result<File> {
+            let c = cstring(name)?;
+            let flags = libc::O_WRONLY
+                | libc::O_CREAT
+                | libc::O_APPEND
+                | libc::O_NOFOLLOW
+                | libc::O_CLOEXEC;
             let fd = unsafe { libc::openat(self.raw(), c.as_ptr(), flags, 0o644 as libc::c_uint) };
             if fd < 0 {
                 return Err(io::Error::last_os_error());
@@ -516,6 +537,12 @@ mod nofollow {
         let parent = parent_or_dot(path)?;
         let name = file_name(path)?;
         DirFd::ensure(parent)?.write(name, bytes)
+    }
+
+    pub(crate) fn append_nofollow(path: &Path, bytes: &[u8]) -> io::Result<()> {
+        let parent = parent_or_dot(path)?;
+        let name = file_name(path)?;
+        DirFd::ensure(parent)?.append(name, bytes)
     }
 
     pub(crate) fn open_read_nofollow(path: &Path) -> io::Result<File> {
@@ -847,6 +874,41 @@ mod nofollow {
         fs::write(path, bytes)
     }
 
+    pub(crate) fn append_nofollow(path: &Path, bytes: &[u8]) -> io::Result<()> {
+        for ancestor in path.ancestors() {
+            if ancestor.as_os_str().is_empty() || ancestor.parent().is_none() {
+                continue;
+            }
+            match fs::symlink_metadata(ancestor) {
+                Ok(meta) if meta.file_type().is_symlink() => {
+                    return Err(io::Error::other("refusing to follow symlink"));
+                }
+                Ok(_) => {}
+                Err(e) if e.kind() == io::ErrorKind::NotFound => {}
+                Err(e) => return Err(e),
+            }
+        }
+        if let Some(parent) = path.parent() {
+            if !parent.as_os_str().is_empty() {
+                fs::create_dir_all(parent)?;
+            }
+        }
+        match fs::symlink_metadata(path) {
+            Ok(meta) if meta.file_type().is_symlink() => {
+                return Err(io::Error::other("refusing to follow symlink"));
+            }
+            Ok(_) => {}
+            Err(e) if e.kind() == io::ErrorKind::NotFound => {}
+            Err(e) => return Err(e),
+        }
+        let mut file = fs::OpenOptions::new()
+            .create(true)
+            .append(true)
+            .open(path)?;
+        file.write_all(bytes)?;
+        Ok(())
+    }
+
     pub(crate) fn open_read_nofollow(path: &Path) -> io::Result<File> {
         File::open(path)
     }
@@ -1146,6 +1208,40 @@ mod tests {
             std::fs::read(outside.join("secret.txt")).unwrap(),
             b"original"
         );
+        let _ = std::fs::remove_dir_all(&root);
+        let _ = std::fs::remove_dir_all(&outside);
+    }
+
+    #[test]
+    fn append_nofollow_appends_lines_in_order() {
+        let root = tmpdir("append-regular");
+        let log = root.join("nested").join("notifications.log");
+        append_nofollow(&log, b"line-1\n").unwrap();
+        append_nofollow(&log, b"line-2\n").unwrap();
+        assert_eq!(std::fs::read_to_string(&log).unwrap(), "line-1\nline-2\n");
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn append_nofollow_refuses_target_and_parent_symlinks() {
+        let root = tmpdir("append-symlink");
+        let outside = tmpdir("append-symlink-out");
+        let victim = outside.join("victim.log");
+        std::fs::write(&victim, b"ORIGINAL\n").unwrap();
+
+        let target_link = root.join("notifications.log");
+        std::os::unix::fs::symlink(&victim, &target_link).unwrap();
+        assert!(append_nofollow(&target_link, b"pwned\n").is_err());
+        assert_eq!(std::fs::read(&victim).unwrap(), b"ORIGINAL\n");
+
+        let parent_link = root.join("parentlink");
+        std::os::unix::fs::symlink(&outside, &parent_link).unwrap();
+        assert!(append_nofollow(&parent_link.join("victim.log"), b"pwned\n").is_err());
+        assert_eq!(std::fs::read(&victim).unwrap(), b"ORIGINAL\n");
+        assert!(append_nofollow(&parent_link.join("new.log"), b"pwned\n").is_err());
+        assert!(!outside.join("new.log").exists());
+
         let _ = std::fs::remove_dir_all(&root);
         let _ = std::fs::remove_dir_all(&outside);
     }

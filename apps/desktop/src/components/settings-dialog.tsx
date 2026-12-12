@@ -54,8 +54,18 @@ import {
 import { GROQ_DEFAULT_MODEL } from "@/stores/groq-setup-store";
 import { useSpacesStore } from "@/stores/spaces-store";
 import { Button } from "@/components/ui/button";
+import { Input } from "@/components/ui/input";
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from "@/components/ui/select";
 import { Switch } from "@/components/ui/switch";
+import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { Toggle } from "@/components/ui/toggle";
+import { SettingsField, SettingsFieldGroup } from "@/components/settings-field";
 import { ClaudeSetup } from "./claude-setup";
 import { GroqSetup } from "./groq-setup";
 import { CursorSetup } from "./cursor-setup";
@@ -130,6 +140,12 @@ const SETTINGS_NAV: Array<{
     icon: ZapIcon,
   },
 ];
+
+const AUTO_OLLAMA_MODEL_VALUE = "__auto__";
+
+const SETTINGS_NAV_BY_ID = Object.fromEntries(
+  SETTINGS_NAV.map((item) => [item.id, item]),
+) as Record<SettingsDetailSection, (typeof SETTINGS_NAV)[number]>;
 
 interface SettingsDialogProps {
   open: boolean;
@@ -281,496 +297,574 @@ export function SettingsDialog({ open, appVersion }: SettingsDialogProps) {
 
   if (!open) return null;
 
-  return (
-    <div className="mx-auto grid w-full max-w-6xl grid-cols-1 gap-6 px-8 py-7 lg:grid-cols-[13rem_minmax(0,1fr)]">
-      <aside className="space-y-3 lg:border-border/60 lg:border-r lg:pr-4">
-        <div className="relative">
-          <SearchIcon className="pointer-events-none absolute top-2.5 left-2.5 size-3.5 text-muted-foreground" />
-          <input
-            type="search"
-            value={settingsSearchQuery}
-            onChange={(e) => setSettingsSearchQuery(e.target.value)}
-            placeholder="Search settings…"
-            className="h-8 w-full rounded-md border border-input bg-background/50 py-1 pr-2 pl-8 text-xs outline-none focus-visible:border-ring focus-visible:ring-[3px] focus-visible:ring-ring/50"
-          />
-        </div>
-        <div className="space-y-1">
-          {filteredSettingsNav.map((item) => (
-            <SettingsDetailButton
-              key={item.id}
-              active={settingsDetailSection === item.id}
-              icon={item.icon}
-              label={item.label}
-              meta={item.meta}
-              onClick={() => setSettingsDetailSection(item.id)}
-            />
-          ))}
-          {filteredSettingsNav.length === 0 && (
-            <p className="px-3 py-2 text-muted-foreground text-xs">
-              No settings match your search.
-            </p>
-          )}
-        </div>
-      </aside>
+  const selectedOllamaModelMissing =
+    Boolean(nativeOllamaModel) &&
+    !chatOllamaModels.some((model) => model.name === nativeOllamaModel);
 
-      <div className="min-w-0">
-        {settingsDetailSection === "provider" ? (
-          <SettingsPanel
-            title="Provider"
-            icon={KeyRoundIcon}
-            contentClassName="p-0"
-          >
-            <div className="border-border/60 border-b p-4">
-              <label
-                htmlFor="agent-backend-select"
-                className="font-medium text-sm"
-              >
-                Agent backend
-              </label>
-              <p className="mt-0.5 mb-3 text-muted-foreground text-xs">
-                Choose which runtime powers chat: local Ollama, Groq API, Claude
-                Code CLI, or Cursor CLI.{" "}
-                <a
-                  href="https://github.com/bharathvbcr/DevPrism/blob/main/docs/NATIVE_AGENT.md"
-                  target="_blank"
-                  rel="noopener noreferrer"
-                  className="text-foreground underline underline-offset-2 hover:text-primary"
+  return (
+    <div className="mx-auto flex w-full max-w-6xl flex-col gap-6 px-6 py-6 sm:px-8 sm:py-7">
+      <Tabs
+        value={settingsDetailSection}
+        onValueChange={(value) =>
+          setSettingsDetailSection(value as SettingsDetailSection)
+        }
+        className="w-full gap-6"
+      >
+        <div className="flex flex-col gap-3 border-border/60 border-b pb-4 lg:flex-row lg:items-center lg:justify-between">
+          {filteredSettingsNav.length > 0 ? (
+            <TabsList
+              aria-label="Settings sections"
+              className="h-auto max-w-full justify-start gap-0.5 overflow-x-auto rounded-lg border border-border/60 bg-muted/40 p-1"
+            >
+              {filteredSettingsNav.map((item) => (
+                <TabsTrigger
+                  key={item.id}
+                  value={item.id}
+                  className="shrink-0 gap-1.5 px-2.5 py-1.5 text-xs data-[state=active]:border-border/70 data-[state=active]:bg-background"
                 >
-                  Learn more
-                </a>
-              </p>
-              <select
-                id="agent-backend-select"
-                value={agentBackend}
-                onChange={(e) =>
-                  setAgentBackend(e.target.value as AgentBackend)
-                }
-                className="h-9 w-full max-w-md rounded-md border border-input bg-background px-2 text-sm outline-none focus-visible:border-ring focus-visible:ring-[3px] focus-visible:ring-ring/50"
+                  <item.icon className="size-3.5 shrink-0" />
+                  <span>{item.label}</span>
+                </TabsTrigger>
+              ))}
+            </TabsList>
+          ) : (
+            <div />
+          )}
+          <div className="relative w-full shrink-0 lg:w-48 2xl:w-56">
+            <SearchIcon className="pointer-events-none absolute top-1/2 left-2.5 size-3.5 -translate-y-1/2 text-muted-foreground" />
+            <Input
+              type="search"
+              aria-label="Search settings"
+              value={settingsSearchQuery}
+              onChange={(e) => setSettingsSearchQuery(e.target.value)}
+              placeholder="Search settings…"
+              className="h-8 bg-background/50 pr-2 pl-8 text-xs md:text-xs"
+            />
+          </div>
+        </div>
+
+        {filteredSettingsNav.length === 0 ? (
+          <div className="rounded-xl border border-border/60 bg-muted/10 px-5 py-8 text-center text-muted-foreground text-sm">
+            No settings match your search.
+          </div>
+        ) : (
+          <div className="min-w-0">
+            <TabsContent value="provider" className="mt-0">
+              <SettingsPanel
+                title="Provider"
+                subtitle={SETTINGS_NAV_BY_ID.provider.meta}
+                icon={KeyRoundIcon}
+                contentClassName="p-0"
               >
-                {AGENT_BACKENDS.map((backend) => (
-                  <option key={backend.id} value={backend.id}>
-                    {backend.label}
-                  </option>
-                ))}
-              </select>
-              <p className="mt-2 text-muted-foreground text-xs">
-                {AGENT_BACKENDS.find((b) => b.id === agentBackend)?.description}
-              </p>
-            </div>
-            {isNativeOllamaBackend(agentBackend) && (
-              <div className="flex flex-wrap items-end gap-4 border-border/60 border-b px-4 py-3">
-                <label className="flex min-w-[12rem] flex-1 flex-col gap-1">
-                  <span className="text-muted-foreground text-xs">
-                    Chat model
-                  </span>
-                  <select
-                    value={nativeOllamaModel ?? ""}
-                    disabled={settingsOllamaModelsLoading}
-                    onChange={(e) =>
-                      setNativeOllamaModel(e.target.value || null)
-                    }
-                    className="h-8 w-full min-w-0 rounded-md border border-input bg-background px-2 text-sm outline-none focus-visible:border-ring focus-visible:ring-[3px] focus-visible:ring-ring/50"
-                  >
-                    {settingsOllamaModelsLoading ? (
-                      <option disabled>Loading models…</option>
-                    ) : (
+                <div className="border-border/60 border-b p-5">
+                  <SettingsField
+                    id="agent-backend-select"
+                    label="Agent backend"
+                    labelClassName="text-foreground text-sm"
+                    description={
                       <>
-                        <option value="">Auto (first chat model)</option>
-                        {chatOllamaModels.map((model) => (
-                          <option key={model.name} value={model.name}>
-                            {model.name}
-                          </option>
-                        ))}
+                        Choose which runtime powers chat: local Ollama, Groq
+                        API, Claude Code CLI, or Cursor CLI.{" "}
+                        <a
+                          href="https://github.com/bharathvbcr/DevPrism/blob/main/docs/NATIVE_AGENT.md"
+                          target="_blank"
+                          rel="noopener noreferrer"
+                          className="text-foreground underline underline-offset-2 hover:text-primary"
+                        >
+                          Learn more
+                        </a>
                       </>
-                    )}
-                  </select>
-                  <span className="min-h-[0.875rem] text-[10px] leading-[0.875rem]">
-                    {settingsOllamaModelsLoading ? (
-                      <span className="text-muted-foreground">
-                        Loading models from {settingsOllamaBaseUrl}…
-                      </span>
-                    ) : settingsOllamaModelsError ? (
-                      <span className="text-destructive">
-                        {settingsOllamaModelsError}
-                      </span>
-                    ) : null}
-                  </span>
-                </label>
-                <label className="flex flex-col gap-1">
-                  <span className="text-muted-foreground text-xs">
-                    Context window (num_ctx)
-                  </span>
-                  <input
-                    type="number"
-                    min={512}
-                    step={512}
-                    value={nativeNumCtx}
-                    onChange={(e) => setNativeNumCtx(Number(e.target.value))}
-                    className="h-8 w-28 rounded-md border border-input bg-background px-2 text-sm outline-none focus-visible:border-ring focus-visible:ring-[3px] focus-visible:ring-ring/50"
-                  />
-                </label>
-                <label className="flex flex-col gap-1">
-                  <span className="text-muted-foreground text-xs">
-                    Temperature
-                  </span>
-                  <input
-                    type="number"
-                    min={0}
-                    max={2}
-                    step={0.1}
-                    value={nativeTemperature}
-                    onChange={(e) =>
-                      setNativeTemperature(Number(e.target.value))
                     }
-                    className="h-8 w-24 rounded-md border border-input bg-background px-2 text-sm outline-none focus-visible:border-ring focus-visible:ring-[3px] focus-visible:ring-ring/50"
-                  />
-                </label>
-                <label className="flex flex-col gap-1">
-                  <span className="text-muted-foreground text-xs">
-                    Keep model loaded (keep_alive)
-                  </span>
-                  <input
-                    // Remount when the sanitized value changes so a
-                    // rejected entry visibly snaps back to the default.
-                    key={nativeKeepAlive}
-                    type="text"
-                    defaultValue={nativeKeepAlive}
-                    placeholder="10m"
-                    onFocus={() => setNativeKeepAliveError(null)}
-                    onBlur={(e) => {
-                      const entered = e.target.value;
-                      setNativeKeepAlive(entered);
-                      // If the store sanitized the entry to something
-                      // different, surface why the field snapped back.
-                      const sanitized =
-                        useSettingsStore.getState().nativeKeepAlive;
-                      setNativeKeepAliveError(
-                        entered.trim() !== sanitized
-                          ? `Reverted to ${sanitized} — use 10m, 0, or -1`
-                          : null,
-                      );
-                    }}
-                    className="h-8 w-24 rounded-md border border-input bg-background px-2 text-sm outline-none focus-visible:border-ring focus-visible:ring-[3px] focus-visible:ring-ring/50"
-                  />
-                  <span className="text-[10px] text-muted-foreground/70">
-                    e.g. 10m, 0 to unload, -1 to keep loaded
-                  </span>
-                  {nativeKeepAliveError && (
-                    <span className="text-[10px] text-destructive">
-                      {nativeKeepAliveError}
-                    </span>
-                  )}
-                </label>
-                <p className="text-muted-foreground/70 text-xs">
-                  Larger context = more memory/VRAM. Lower temperature = more
-                  deterministic edits. keep_alive sets how long the model stays
-                  in memory between turns.
-                </p>
-              </div>
-            )}
-            {isNativeOpenAiCompatBackend(agentBackend) && (
-              <div className="flex flex-wrap items-end gap-4 border-border/60 border-b px-4 py-3">
-                <label className="flex min-w-[12rem] flex-1 flex-col gap-1">
-                  <span className="text-muted-foreground text-xs">
-                    {isNativeGroqBackend(agentBackend)
-                      ? "Groq chat model"
-                      : "API chat model"}
-                  </span>
-                  <input
-                    type="text"
-                    value={nativeGroqModel ?? ""}
-                    placeholder={
+                    helperText={
+                      AGENT_BACKENDS.find((b) => b.id === agentBackend)
+                        ?.description
+                    }
+                  >
+                    {(fieldProps) => (
+                      <Select
+                        value={agentBackend}
+                        onValueChange={(value) =>
+                          setAgentBackend(value as AgentBackend)
+                        }
+                      >
+                        <SelectTrigger
+                          {...fieldProps}
+                          className="w-full max-w-md"
+                        >
+                          <SelectValue placeholder="Select agent backend" />
+                        </SelectTrigger>
+                        <SelectContent>
+                          {AGENT_BACKENDS.map((backend) => (
+                            <SelectItem key={backend.id} value={backend.id}>
+                              {backend.label}
+                            </SelectItem>
+                          ))}
+                        </SelectContent>
+                      </Select>
+                    )}
+                  </SettingsField>
+                </div>
+                {isNativeOllamaBackend(agentBackend) && (
+                  <SettingsFieldGroup
+                    columns={4}
+                    className="border-border/60 border-b p-5"
+                    description="Larger context = more memory/VRAM. Lower temperature = more deterministic edits. keep_alive sets how long the model stays in memory between turns."
+                  >
+                    <SettingsField
+                      label="Chat model"
+                      helperText={
+                        settingsOllamaModelsLoading
+                          ? `Loading models from ${settingsOllamaBaseUrl}…`
+                          : undefined
+                      }
+                      error={
+                        !settingsOllamaModelsLoading
+                          ? settingsOllamaModelsError
+                          : undefined
+                      }
+                    >
+                      {(fieldProps) => (
+                        <Select
+                          value={nativeOllamaModel ?? AUTO_OLLAMA_MODEL_VALUE}
+                          disabled={settingsOllamaModelsLoading}
+                          onValueChange={(value) =>
+                            setNativeOllamaModel(
+                              value === AUTO_OLLAMA_MODEL_VALUE ? null : value,
+                            )
+                          }
+                        >
+                          <SelectTrigger {...fieldProps} className="w-full">
+                            <SelectValue
+                              placeholder={
+                                settingsOllamaModelsLoading
+                                  ? "Loading models…"
+                                  : "Auto (first chat model)"
+                              }
+                            />
+                          </SelectTrigger>
+                          <SelectContent>
+                            <SelectItem value={AUTO_OLLAMA_MODEL_VALUE}>
+                              Auto (first chat model)
+                            </SelectItem>
+                            {selectedOllamaModelMissing &&
+                              nativeOllamaModel && (
+                                <SelectItem value={nativeOllamaModel}>
+                                  {nativeOllamaModel}
+                                </SelectItem>
+                              )}
+                            {chatOllamaModels.map((model) => (
+                              <SelectItem key={model.name} value={model.name}>
+                                {model.name}
+                              </SelectItem>
+                            ))}
+                          </SelectContent>
+                        </Select>
+                      )}
+                    </SettingsField>
+                    <SettingsField label="Context window (num_ctx)">
+                      {(fieldProps) => (
+                        <Input
+                          {...fieldProps}
+                          type="number"
+                          min={512}
+                          step={512}
+                          value={nativeNumCtx}
+                          onChange={(e) =>
+                            setNativeNumCtx(Number(e.target.value))
+                          }
+                        />
+                      )}
+                    </SettingsField>
+                    <SettingsField label="Temperature">
+                      {(fieldProps) => (
+                        <Input
+                          {...fieldProps}
+                          type="number"
+                          min={0}
+                          max={2}
+                          step={0.1}
+                          value={nativeTemperature}
+                          onChange={(e) =>
+                            setNativeTemperature(Number(e.target.value))
+                          }
+                        />
+                      )}
+                    </SettingsField>
+                    <SettingsField
+                      label="Keep model loaded (keep_alive)"
+                      helperText="e.g. 10m, 0 to unload, -1 to keep loaded"
+                      error={nativeKeepAliveError}
+                    >
+                      {(fieldProps) => (
+                        <Input
+                          {...fieldProps}
+                          // Remount when the sanitized value changes so a
+                          // rejected entry visibly snaps back to the default.
+                          key={nativeKeepAlive}
+                          type="text"
+                          defaultValue={nativeKeepAlive}
+                          placeholder="10m"
+                          onFocus={() => setNativeKeepAliveError(null)}
+                          onBlur={(e) => {
+                            const entered = e.target.value;
+                            setNativeKeepAlive(entered);
+                            // If the store sanitized the entry to something
+                            // different, surface why the field snapped back.
+                            const sanitized =
+                              useSettingsStore.getState().nativeKeepAlive;
+                            setNativeKeepAliveError(
+                              entered.trim() !== sanitized
+                                ? `Reverted to ${sanitized} — use 10m, 0, or -1`
+                                : null,
+                            );
+                          }}
+                        />
+                      )}
+                    </SettingsField>
+                  </SettingsFieldGroup>
+                )}
+                {isNativeOpenAiCompatBackend(agentBackend) && (
+                  <SettingsFieldGroup
+                    columns={1}
+                    className="border-border/60 border-b p-5"
+                    description={
                       isNativeGroqBackend(agentBackend)
-                        ? GROQ_DEFAULT_MODEL
-                        : "Uses credential model when empty"
+                        ? "Requires a Groq API key in the provider setup below. Install the optional groq-code-cli for terminal use."
+                        : "Uses the selected OpenAI-compatible credential (Groq, OpenRouter, Gemini, …) from provider setup below."
                     }
-                    onChange={(e) => setNativeGroqModel(e.target.value || null)}
-                    className="h-8 w-full min-w-0 rounded-md border border-input bg-background px-2 text-sm outline-none focus-visible:border-ring focus-visible:ring-[3px] focus-visible:ring-ring/50"
-                  />
-                </label>
-                <p className="text-muted-foreground/70 text-xs">
-                  {isNativeGroqBackend(agentBackend)
-                    ? "Requires a Groq API key in the provider setup below. Install the optional groq-code-cli for terminal use."
-                    : "Uses the selected OpenAI-compatible credential (Groq, OpenRouter, Gemini, …) from provider setup below."}
-                </p>
-              </div>
-            )}
-            {agentBackend === "cursor-cli" && (
-              <div className="flex items-start gap-3 border-border/60 border-b px-4 py-3">
-                <div className="min-w-0 flex-1">
-                  <div className="font-medium text-sm">Prefer ACP protocol</div>
-                  <p className="mt-0.5 text-muted-foreground text-xs">
-                    Use Cursor&apos;s ACP client when available; fall back to
-                    stream-json if ACP fails to start.
-                  </p>
-                </div>
-                <Switch
-                  checked={cursorAcpPreferred}
-                  onCheckedChange={setCursorAcpPreferred}
-                  aria-label="Prefer Cursor ACP"
-                  className="mt-0.5"
-                />
-              </div>
-            )}
-            <div className="flex flex-wrap items-end gap-4 border-border/60 border-b px-4 py-3">
-              <label className="flex min-w-[12rem] flex-1 flex-col gap-1">
-                <span className="text-muted-foreground text-xs">
-                  Embedding model
-                </span>
-                <input
-                  // Commit on blur and remount on the stored value, so the
-                  // field shows what the store kept after normalizing.
-                  key={embedModel ?? ""}
-                  type="text"
-                  defaultValue={embedModel ?? ""}
-                  placeholder="Auto (first embedding model on the server)"
-                  onBlur={(e) => setEmbedModel(e.target.value || null)}
-                  className="h-8 w-full min-w-0 rounded-md border border-input bg-background px-2 text-sm outline-none focus-visible:border-ring focus-visible:ring-[3px] focus-visible:ring-ring/50"
-                />
-              </label>
-              <label className="flex min-w-[12rem] flex-1 flex-col gap-1">
-                <span className="text-muted-foreground text-xs">
-                  Embedding server
-                </span>
-                <input
-                  key={embedBaseUrl ?? ""}
-                  type="text"
-                  defaultValue={embedBaseUrl ?? ""}
-                  placeholder={settingsOllamaBaseUrl}
-                  onBlur={(e) => setEmbedBaseUrl(e.target.value || null)}
-                  className="h-8 w-full min-w-0 rounded-md border border-input bg-background px-2 text-sm outline-none focus-visible:border-ring focus-visible:ring-[3px] focus-visible:ring-ring/50"
-                />
-              </label>
-              <p className="text-muted-foreground/70 text-xs">
-                Ollama-compatible /api/embed server and model for the career
-                knowledge base and semantic search. Each stored vector records
-                the model that made it; changing the model re-embeds on the next
-                backfill.
-              </p>
-            </div>
-            {isNativeOllamaBackend(agentBackend) &&
-              settingsDetailSection === "provider" &&
-              (settingsOllamaModelsError ||
-                !settingsOllamaStatus?.connected ||
-                chatOllamaModels.length === 0) && (
-                <div className="border-border/60 border-b px-4 py-3">
-                  <OllamaSetupHints
-                    baseUrl={settingsOllamaBaseUrl}
-                    onModelsChanged={reloadSettingsOllamaModels}
-                    connected={Boolean(settingsOllamaStatus?.connected)}
-                    chatModels={
-                      settingsOllamaStatus?.chatModels ??
-                      chatOllamaModels.length
-                    }
-                  />
-                </div>
-              )}
-            <div className="flex items-center gap-3 border-border/60 border-b p-4">
-              <div className="min-w-0 flex-1">
-                <div className="font-medium text-sm">AI writing assist</div>
-                <p className="mt-0.5 text-muted-foreground text-xs leading-relaxed">
-                  Grammar hints, predictive text, summaries, compile assist, and
-                  chat features — powered by Ollama or your configured provider.{" "}
-                  {aiAssistEnabled ? (
-                    <span className="text-foreground">Currently enabled.</span>
-                  ) : (
-                    <span>Currently off.</span>
-                  )}
-                </p>
-              </div>
-              <Button
-                type="button"
-                variant="outline"
-                size="sm"
-                className="h-8 shrink-0 gap-1 px-2.5 text-xs"
-                onClick={() => setSettingsDetailSection("ai")}
-              >
-                AI Features
-                <ChevronRightIcon className="size-3.5" />
-              </Button>
-            </div>
-            {isNativeGroqBackend(agentBackend) && (
-              <GroqSetup variant="embedded" />
-            )}
-            {isNativeApiBackend(agentBackend) && (
-              <p className="border-border/60 border-b px-4 py-3 text-muted-foreground text-xs">
-                Add a Groq, OpenRouter, or Gemini credential below, then select
-                it in the chat composer. Native API talks to that endpoint
-                directly (no Claude CLI).
-              </p>
-            )}
-            {isCursorCliBackend(agentBackend) && (
-              <CursorSetup variant="embedded" />
-            )}
-            <ClaudeSetup variant="embedded" />
-          </SettingsPanel>
-        ) : settingsDetailSection === "environment" ? (
-          <SettingsPanel
-            title="Environment"
-            icon={CheckCircle2Icon}
-            contentClassName="p-0"
-          >
-            <EnvironmentStatus appVersion={appVersion} />
-          </SettingsPanel>
-        ) : settingsDetailSection === "ai" ? (
-          <SettingsPanel
-            title="AI Features"
-            icon={SparklesIcon}
-            contentClassName="p-0"
-          >
-            <SettingsAiFeatures searchQuery={settingsSearchQuery} />
-          </SettingsPanel>
-        ) : settingsDetailSection === "personalization" ? (
-          <SettingsPanel
-            title="Personalization"
-            icon={UserIcon}
-            contentClassName="p-0"
-          >
-            <PersonalizationSettings searchQuery={settingsSearchQuery} />
-          </SettingsPanel>
-        ) : settingsDetailSection === "editor" ? (
-          <SettingsPanel
-            title="Editor"
-            icon={FileTextIcon}
-            contentClassName="p-0"
-          >
-            <SettingsToggleRow
-              checked={vimMode}
-              onChange={setVimMode}
-              title="Vim mode"
-              description="Modal editing in the LaTeX source view (hjkl navigation, normal / insert modes). Also toggled from the editor toolbar."
-              className="border-border/60 border-b"
-            />
-            <SettingsToggleRow
-              checked={spellCheck}
-              onChange={setSpellCheck}
-              title="Spell check"
-              description="Underline misspelled words in the source editor. Also toggled from the editor toolbar."
-            />
-          </SettingsPanel>
-        ) : settingsDetailSection === "appearance" ? (
-          <SettingsPanel
-            title="Appearance"
-            icon={MonitorIcon}
-            contentClassName="p-0"
-          >
-            <div className="border-border/60 border-b px-4 py-4">
-              <p className="font-medium text-sm">Interface theme</p>
-              <p className="mt-1 text-muted-foreground text-xs leading-relaxed">
-                Select your preferred interface appearance: Light, Dark, or
-                System.
-              </p>
-              <div
-                className="mt-3 inline-flex rounded-lg border border-input p-0.5"
-                role="group"
-                aria-label="Interface theme"
-              >
-                {[
-                  { value: "light", label: "Light", icon: SunIcon },
-                  { value: "dark", label: "Dark", icon: MoonIcon },
-                  { value: "system", label: "System", icon: MonitorIcon },
-                ].map((option) => (
-                  <Toggle
-                    key={option.value}
-                    size="sm"
-                    pressed={theme === option.value}
-                    onPressedChange={() => setTheme(option.value)}
-                    className={cn(
-                      "h-8 min-w-0 gap-1.5 rounded-md px-3 text-xs shadow-none",
-                      theme === option.value
-                        ? "bg-accent font-medium text-accent-foreground"
-                        : "text-muted-foreground hover:text-foreground",
-                    )}
                   >
-                    <option.icon className="size-3.5" />
-                    {option.label}
-                  </Toggle>
-                ))}
-              </div>
-            </div>
-            <SettingsToggleRow
-              checked={pdfDarkMode}
-              onChange={setPdfDarkMode}
-              title="Dark PDF preview"
-              description="Invert the rendered PDF for a dark-friendly page (dark background, light ink). Affects the on-screen preview only — the exported PDF is unchanged."
-              className="border-border/60 border-b"
-            />
-            <div className="p-4">
-              <p className="font-medium text-sm">Home screen project cards</p>
-              <p className="mt-0.5 text-muted-foreground text-xs">
-                Choose which date appears on each project card.
-              </p>
-              <div
-                className="mt-3 inline-flex rounded-lg border border-input p-0.5"
-                role="group"
-                aria-label="Date shown on project cards"
-              >
-                {(
-                  [
-                    { value: "modified", label: "Last edited" },
-                    { value: "created", label: "Created" },
-                  ] as const
-                ).map((option) => (
-                  <Toggle
-                    key={option.value}
-                    size="sm"
-                    pressed={homepageDateField === option.value}
-                    onPressedChange={() => setHomepageDateField(option.value)}
-                    className={cn(
-                      "h-8 min-w-0 rounded-md px-3 shadow-none",
-                      homepageDateField === option.value
-                        ? "bg-muted text-foreground data-[state=on]:bg-muted data-[state=on]:text-foreground"
-                        : "text-muted-foreground hover:bg-transparent hover:text-foreground data-[state=off]:hover:bg-transparent",
-                    )}
-                  >
-                    {option.label}
-                  </Toggle>
-                ))}
-              </div>
-            </div>
-          </SettingsPanel>
-        ) : settingsDetailSection === "compilation" ? (
-          <SettingsPanel
-            title="Compilation"
-            icon={ZapIcon}
-            contentClassName="p-0"
-          >
-            <div className="flex flex-wrap items-end gap-4 border-border/60 border-b px-4 py-4">
-              <label className="flex flex-col gap-1">
-                <span className="text-muted-foreground text-xs">Engine</span>
-                <select
-                  value={compilerBackend}
-                  onChange={(e) =>
-                    setCompilerBackend(e.target.value as "tectonic" | "texlive")
-                  }
-                  className="h-8 w-40 rounded-md border border-input bg-background px-2 text-sm outline-none focus-visible:border-ring focus-visible:ring-[3px] focus-visible:ring-ring/50"
+                    <SettingsField
+                      label={
+                        isNativeGroqBackend(agentBackend)
+                          ? "Groq chat model"
+                          : "API chat model"
+                      }
+                    >
+                      {(fieldProps) => (
+                        <Input
+                          {...fieldProps}
+                          type="text"
+                          value={nativeGroqModel ?? ""}
+                          placeholder={
+                            isNativeGroqBackend(agentBackend)
+                              ? GROQ_DEFAULT_MODEL
+                              : "Uses credential model when empty"
+                          }
+                          onChange={(e) =>
+                            setNativeGroqModel(e.target.value || null)
+                          }
+                          className="max-w-md"
+                        />
+                      )}
+                    </SettingsField>
+                  </SettingsFieldGroup>
+                )}
+                {agentBackend === "cursor-cli" && (
+                  <div className="flex items-start gap-3 border-border/60 border-b px-5 py-4">
+                    <div className="min-w-0 flex-1">
+                      <div className="font-medium text-sm">
+                        Prefer ACP protocol
+                      </div>
+                      <p className="mt-0.5 text-muted-foreground text-xs">
+                        Use Cursor&apos;s ACP client when available; fall back
+                        to stream-json if ACP fails to start.
+                      </p>
+                    </div>
+                    <Switch
+                      checked={cursorAcpPreferred}
+                      onCheckedChange={setCursorAcpPreferred}
+                      aria-label="Prefer Cursor ACP"
+                      className="mt-0.5"
+                    />
+                  </div>
+                )}
+                <SettingsFieldGroup
+                  columns={2}
+                  className="border-border/60 border-b p-5"
+                  description="Ollama-compatible /api/embed server and model for the career knowledge base and semantic search. Each stored vector records the model that made it; changing the model re-embeds on the next backfill."
                 >
-                  <option value="tectonic">Tectonic</option>
-                  <option value="texlive">TeXLive</option>
-                </select>
-              </label>
-              <p className="max-w-xs text-muted-foreground/70 text-xs">
-                Tectonic is bundled and works offline. TeXLive uses your local
-                installation (pdflatex / xelatex / lualatex).
-              </p>
-            </div>
-            <SettingsToggleRow
-              checked={autoCompile}
-              onChange={setAutoCompile}
-              title="Auto-compile on edit"
-              description={
-                <>
-                  Automatically recompile the document a short moment after you
-                  stop typing. When off, compile manually with the toolbar
-                  button or{" "}
-                  <kbd className="rounded bg-muted px-1">Cmd/Ctrl+Enter</kbd>.
-                </>
-              }
-              className="border-border/60 border-b"
-            />
-          </SettingsPanel>
-        ) : null}
-      </div>
+                  <SettingsField label="Embedding model">
+                    {(fieldProps) => (
+                      <Input
+                        {...fieldProps}
+                        // Commit on blur and remount on the stored value, so the
+                        // field shows what the store kept after normalizing.
+                        key={embedModel ?? ""}
+                        type="text"
+                        defaultValue={embedModel ?? ""}
+                        placeholder="Auto (first embedding model on the server)"
+                        onBlur={(e) => setEmbedModel(e.target.value || null)}
+                      />
+                    )}
+                  </SettingsField>
+                  <SettingsField label="Embedding server">
+                    {(fieldProps) => (
+                      <Input
+                        {...fieldProps}
+                        key={embedBaseUrl ?? ""}
+                        type="text"
+                        defaultValue={embedBaseUrl ?? ""}
+                        placeholder={settingsOllamaBaseUrl}
+                        onBlur={(e) => setEmbedBaseUrl(e.target.value || null)}
+                        className="font-mono"
+                      />
+                    )}
+                  </SettingsField>
+                </SettingsFieldGroup>
+                {isNativeOllamaBackend(agentBackend) &&
+                  settingsDetailSection === "provider" &&
+                  (settingsOllamaModelsError ||
+                    !settingsOllamaStatus?.connected ||
+                    chatOllamaModels.length === 0) && (
+                    <div className="border-border/60 border-b p-5">
+                      <OllamaSetupHints
+                        baseUrl={settingsOllamaBaseUrl}
+                        onModelsChanged={reloadSettingsOllamaModels}
+                        connected={Boolean(settingsOllamaStatus?.connected)}
+                        chatModels={
+                          settingsOllamaStatus?.chatModels ??
+                          chatOllamaModels.length
+                        }
+                      />
+                    </div>
+                  )}
+                <div className="flex items-center gap-3 border-border/60 border-b p-5">
+                  <div className="min-w-0 flex-1">
+                    <div className="font-medium text-sm">AI writing assist</div>
+                    <p className="mt-0.5 text-muted-foreground text-xs leading-relaxed">
+                      Grammar hints, predictive text, summaries, compile assist,
+                      and chat features — powered by Ollama or your configured
+                      provider.{" "}
+                      {aiAssistEnabled ? (
+                        <span className="text-foreground">
+                          Currently enabled.
+                        </span>
+                      ) : (
+                        <span>Currently off.</span>
+                      )}
+                    </p>
+                  </div>
+                  <Button
+                    type="button"
+                    variant="outline"
+                    size="sm"
+                    className="h-8 shrink-0 gap-1 px-2.5 text-xs"
+                    onClick={() => setSettingsDetailSection("ai")}
+                  >
+                    AI Features
+                    <ChevronRightIcon className="size-3.5" />
+                  </Button>
+                </div>
+                {isNativeGroqBackend(agentBackend) && (
+                  <GroqSetup variant="embedded" />
+                )}
+                {isNativeApiBackend(agentBackend) && (
+                  <p className="border-border/60 border-b px-5 py-3 text-muted-foreground text-xs">
+                    Add a Groq, OpenRouter, or Gemini credential below, then
+                    select it in the chat composer. Native API talks to that
+                    endpoint directly (no Claude CLI).
+                  </p>
+                )}
+                {isCursorCliBackend(agentBackend) && (
+                  <CursorSetup variant="embedded" />
+                )}
+                <ClaudeSetup variant="embedded" />
+              </SettingsPanel>
+            </TabsContent>
+            <TabsContent value="environment" className="mt-0">
+              <SettingsPanel
+                title="Environment"
+                subtitle={SETTINGS_NAV_BY_ID.environment.meta}
+                icon={CheckCircle2Icon}
+                contentClassName="p-0"
+              >
+                <EnvironmentStatus appVersion={appVersion} />
+              </SettingsPanel>
+            </TabsContent>
+            <TabsContent value="ai" className="mt-0">
+              <SettingsPanel
+                title="AI Features"
+                subtitle={SETTINGS_NAV_BY_ID.ai.meta}
+                icon={SparklesIcon}
+                contentClassName="p-0"
+              >
+                <SettingsAiFeatures searchQuery={settingsSearchQuery} />
+              </SettingsPanel>
+            </TabsContent>
+            <TabsContent value="personalization" className="mt-0">
+              <SettingsPanel
+                title="Personalization"
+                subtitle={SETTINGS_NAV_BY_ID.personalization.meta}
+                icon={UserIcon}
+                contentClassName="p-0"
+              >
+                <PersonalizationSettings searchQuery={settingsSearchQuery} />
+              </SettingsPanel>
+            </TabsContent>
+            <TabsContent value="editor" className="mt-0">
+              <SettingsPanel
+                title="Editor"
+                subtitle={SETTINGS_NAV_BY_ID.editor.meta}
+                icon={FileTextIcon}
+                contentClassName="p-0"
+              >
+                <SettingsToggleRow
+                  checked={vimMode}
+                  onChange={setVimMode}
+                  title="Vim mode"
+                  description="Modal editing in the LaTeX source view (hjkl navigation, normal / insert modes). Also toggled from the editor toolbar."
+                  className="border-border/60 border-b"
+                />
+                <SettingsToggleRow
+                  checked={spellCheck}
+                  onChange={setSpellCheck}
+                  title="Spell check"
+                  description="Underline misspelled words in the source editor. Also toggled from the editor toolbar."
+                />
+              </SettingsPanel>
+            </TabsContent>
+            <TabsContent value="appearance" className="mt-0">
+              <SettingsPanel
+                title="Appearance"
+                subtitle={SETTINGS_NAV_BY_ID.appearance.meta}
+                icon={MonitorIcon}
+                contentClassName="p-0"
+              >
+                <div className="border-border/60 border-b px-4 py-4">
+                  <p className="font-medium text-sm">Interface theme</p>
+                  <p className="mt-1 text-muted-foreground text-xs leading-relaxed">
+                    Select your preferred interface appearance: Light, Dark, or
+                    System.
+                  </p>
+                  <div
+                    className="mt-3 inline-flex rounded-lg border border-input p-0.5"
+                    role="group"
+                    aria-label="Interface theme"
+                  >
+                    {[
+                      { value: "light", label: "Light", icon: SunIcon },
+                      { value: "dark", label: "Dark", icon: MoonIcon },
+                      { value: "system", label: "System", icon: MonitorIcon },
+                    ].map((option) => (
+                      <Toggle
+                        key={option.value}
+                        size="sm"
+                        pressed={theme === option.value}
+                        onPressedChange={() => setTheme(option.value)}
+                        className={cn(
+                          "h-8 min-w-0 gap-1.5 rounded-md px-3 text-xs shadow-none",
+                          theme === option.value
+                            ? "bg-accent font-medium text-accent-foreground"
+                            : "text-muted-foreground hover:text-foreground",
+                        )}
+                      >
+                        <option.icon className="size-3.5" />
+                        {option.label}
+                      </Toggle>
+                    ))}
+                  </div>
+                </div>
+                <SettingsToggleRow
+                  checked={pdfDarkMode}
+                  onChange={setPdfDarkMode}
+                  title="Dark PDF preview"
+                  description="Invert the rendered PDF for a dark-friendly page (dark background, light ink). Affects the on-screen preview only — the exported PDF is unchanged."
+                  className="border-border/60 border-b"
+                />
+                <div className="p-4">
+                  <p className="font-medium text-sm">
+                    Home screen project cards
+                  </p>
+                  <p className="mt-0.5 text-muted-foreground text-xs">
+                    Choose which date appears on each project card.
+                  </p>
+                  <div
+                    className="mt-3 inline-flex rounded-lg border border-input p-0.5"
+                    role="group"
+                    aria-label="Date shown on project cards"
+                  >
+                    {(
+                      [
+                        { value: "modified", label: "Last edited" },
+                        { value: "created", label: "Created" },
+                      ] as const
+                    ).map((option) => (
+                      <Toggle
+                        key={option.value}
+                        size="sm"
+                        pressed={homepageDateField === option.value}
+                        onPressedChange={() =>
+                          setHomepageDateField(option.value)
+                        }
+                        className={cn(
+                          "h-8 min-w-0 rounded-md px-3 shadow-none",
+                          homepageDateField === option.value
+                            ? "bg-muted text-foreground data-[state=on]:bg-muted data-[state=on]:text-foreground"
+                            : "text-muted-foreground hover:bg-transparent hover:text-foreground data-[state=off]:hover:bg-transparent",
+                        )}
+                      >
+                        {option.label}
+                      </Toggle>
+                    ))}
+                  </div>
+                </div>
+              </SettingsPanel>
+            </TabsContent>
+            <TabsContent value="compilation" className="mt-0">
+              <SettingsPanel
+                title="Compilation"
+                subtitle={SETTINGS_NAV_BY_ID.compilation.meta}
+                icon={ZapIcon}
+                contentClassName="p-0"
+              >
+                <SettingsFieldGroup
+                  columns={1}
+                  className="border-border/60 border-b p-5"
+                >
+                  <SettingsField
+                    label="Engine"
+                    helperText="Tectonic is bundled and works offline. TeXLive uses your local installation (pdflatex / xelatex / lualatex)."
+                  >
+                    {(fieldProps) => (
+                      <Select
+                        value={compilerBackend}
+                        onValueChange={(value) =>
+                          setCompilerBackend(value as "tectonic" | "texlive")
+                        }
+                      >
+                        <SelectTrigger {...fieldProps} className="w-48">
+                          <SelectValue placeholder="Select engine" />
+                        </SelectTrigger>
+                        <SelectContent>
+                          <SelectItem value="tectonic">Tectonic</SelectItem>
+                          <SelectItem value="texlive">TeXLive</SelectItem>
+                        </SelectContent>
+                      </Select>
+                    )}
+                  </SettingsField>
+                </SettingsFieldGroup>
+                <SettingsToggleRow
+                  checked={autoCompile}
+                  onChange={setAutoCompile}
+                  title="Auto-compile on edit"
+                  description={
+                    <>
+                      Automatically recompile the document a short moment after
+                      you stop typing. When off, compile manually with the
+                      toolbar button or{" "}
+                      <kbd className="rounded bg-muted px-1">
+                        Cmd/Ctrl+Enter
+                      </kbd>
+                      .
+                    </>
+                  }
+                  className="border-border/60 border-b"
+                />
+              </SettingsPanel>
+            </TabsContent>
+          </div>
+        )}
+      </Tabs>
     </div>
   );
 }
@@ -783,55 +877,15 @@ interface SkillsStatus {
   location: string;
 }
 
-function SettingsDetailButton({
-  active,
-  icon: Icon,
-  label,
-  meta,
-  onClick,
-}: {
-  active: boolean;
-  icon: LucideIcon;
-  label: string;
-  meta: string;
-  onClick: () => void;
-}) {
-  return (
-    <button
-      type="button"
-      onClick={onClick}
-      className={cn(
-        "flex w-full items-center gap-3 rounded-lg px-3 py-2.5 text-left outline-none transition-colors focus-visible:border-ring focus-visible:ring-[3px] focus-visible:ring-ring/50",
-        active
-          ? "bg-muted text-foreground"
-          : "text-muted-foreground hover:bg-muted/60 hover:text-foreground",
-      )}
-    >
-      <div
-        className={cn(
-          "flex size-7 shrink-0 items-center justify-center rounded-md border",
-          active
-            ? "border-border/70 bg-background/70"
-            : "border-border/60 bg-muted/20",
-        )}
-      >
-        <Icon className="size-3.5" />
-      </div>
-      <div className="min-w-0 flex-1">
-        <div className="truncate font-medium text-sm">{label}</div>
-        <div className="truncate text-muted-foreground text-xs">{meta}</div>
-      </div>
-    </button>
-  );
-}
-
 function SettingsPanel({
   title,
+  subtitle,
   icon: Icon,
   contentClassName,
   children,
 }: {
   title: string;
+  subtitle?: string;
   icon: LucideIcon;
   contentClassName?: string;
   children: ReactNode;
@@ -843,7 +897,10 @@ function SettingsPanel({
           <Icon className="size-4" />
         </div>
         <div className="min-w-0">
-          <h2 className="truncate font-semibold text-sm">{title}</h2>
+          <h2 className="font-semibold text-sm">{title}</h2>
+          {subtitle && (
+            <p className="mt-0.5 text-muted-foreground text-xs">{subtitle}</p>
+          )}
         </div>
       </div>
       <div className={cn("p-4", contentClassName)}>{children}</div>

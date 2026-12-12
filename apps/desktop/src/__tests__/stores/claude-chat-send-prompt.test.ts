@@ -632,9 +632,7 @@ describe("useClaudeChatStore resumeSession history loading", () => {
     await resumePromise;
 
     expect(activeTab().historyLoading).toBe(false);
-    expect(activeMessages()[0]?.message?.content?.[0]?.text).toBe(
-      "loaded msg",
-    );
+    expect(activeMessages()[0]?.message?.content?.[0]?.text).toBe("loaded msg");
 
     vi.mocked(invoke).mockClear();
     await useClaudeChatStore.getState().sendPrompt("now fine");
@@ -859,10 +857,9 @@ describe("useClaudeChatStore native agent", () => {
   });
 
   function lastUserText(tabId: string): string {
-    const msgs = useClaudeChatStore.getState().committedMessagesByTabId[tabId] ?? [];
-    const last = [...msgs]
-      .reverse()
-      .find((m) => m.type === "user");
+    const msgs =
+      useClaudeChatStore.getState().committedMessagesByTabId[tabId] ?? [];
+    const last = [...msgs].reverse().find((m) => m.type === "user");
     const c = last?.message?.content as any;
     return Array.isArray(c) ? (c[0]?.text ?? "") : (c ?? "");
   }

@@ -1,5 +1,13 @@
 import { Profiler } from "react";
-import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
+import {
+  afterEach,
+  beforeAll,
+  beforeEach,
+  describe,
+  expect,
+  it,
+  vi,
+} from "vitest";
 import { act, render } from "@testing-library/react";
 import { TooltipProvider } from "@/components/ui/tooltip";
 import * as displayModule from "@/lib/chat-message-display";
@@ -233,7 +241,9 @@ describe("ClaudeChatDrawer streaming render isolation", () => {
     expect(displayEntriesSpy).toHaveBeenCalledTimes(0);
 
     // ActiveStreamBubble rendered the accumulated streamed text.
-    expect(counts.streamBubbleMarkdown - baseline.streamBubbleMarkdown).toBeGreaterThanOrEqual(1);
+    expect(
+      counts.streamBubbleMarkdown - baseline.streamBubbleMarkdown,
+    ).toBeGreaterThanOrEqual(1);
     expect(container.textContent).toContain("chunk-0");
     expect(container.textContent).toContain("chunk-49");
 

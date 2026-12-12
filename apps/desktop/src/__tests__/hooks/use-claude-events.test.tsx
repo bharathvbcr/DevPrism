@@ -260,9 +260,9 @@ describe("useClaudeEvents handleComplete refresh resilience", () => {
     seedTab(makeStreamingTab("tab-fail"));
     fireComplete("tab-fail", false);
     await waitFor(() =>
-      expect(
-        useClaudeChatStore.getState().tabMetaById["tab-fail"]?.error,
-      ).toBe(manviChatStartFailure()),
+      expect(useClaudeChatStore.getState().tabMetaById["tab-fail"]?.error).toBe(
+        manviChatStartFailure(),
+      ),
     );
   });
 });

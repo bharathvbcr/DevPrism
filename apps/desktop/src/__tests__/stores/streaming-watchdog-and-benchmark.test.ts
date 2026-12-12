@@ -126,7 +126,12 @@ describe("deadline-based stream watchdog and incremental pending-tool tracking",
       type: "assistant",
       message: {
         content: [
-          { type: "tool_use", id: "tool-1", name: "Bash", input: { cmd: "ls" } },
+          {
+            type: "tool_use",
+            id: "tool-1",
+            name: "Bash",
+            input: { cmd: "ls" },
+          },
         ],
       },
     });
@@ -169,11 +174,12 @@ describe("deadline-based stream watchdog and incremental pending-tool tracking",
     expect(state.tabMetaById[tabId]?.error).toBe(STREAM_STALLED_ERROR);
 
     const msgs = state.committedMessagesByTabId[tabId] ?? [];
-    const reconciled = msgs.find((m) =>
-      Array.isArray(m.message?.content) &&
-      m.message.content.some(
-        (b) => b.type === "tool_result" && b.tool_use_id === "tool-1",
-      ),
+    const reconciled = msgs.find(
+      (m) =>
+        Array.isArray(m.message?.content) &&
+        m.message.content.some(
+          (b) => b.type === "tool_result" && b.tool_use_id === "tool-1",
+        ),
     );
     expect(reconciled).toBeDefined();
   });
@@ -231,7 +237,8 @@ describe("streaming buffer O(1) benchmark (AFTER)", () => {
       let committedReplacements = 0;
       let displayRescans = 0;
       let prevTabMeta = useClaudeChatStore.getState().tabMetaById;
-      let prevCommitted = useClaudeChatStore.getState().committedMessagesByTabId;
+      let prevCommitted =
+        useClaudeChatStore.getState().committedMessagesByTabId;
 
       const unsub = useClaudeChatStore.subscribe((state) => {
         if (state.tabMetaById !== prevTabMeta) {

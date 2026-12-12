@@ -411,9 +411,7 @@ describe("stream idle watchdog", () => {
       error: STREAM_STALLED_ERROR,
       reconcileTools: true,
     });
-    const results = tabMessages().flatMap(
-      (msg) => msg.message?.content ?? [],
-    );
+    const results = tabMessages().flatMap((msg) => msg.message?.content ?? []);
     expect(results).toEqual(
       expect.arrayContaining([
         expect.objectContaining({

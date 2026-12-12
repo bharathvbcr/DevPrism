@@ -1077,7 +1077,10 @@ function resetPendingToolsForTab(
     }
     return;
   }
-  pendingToolUseIdsByTab.set(tabId, new Set(findPendingToolUseIds(committedRef)));
+  pendingToolUseIdsByTab.set(
+    tabId,
+    new Set(findPendingToolUseIds(committedRef)),
+  );
   pendingToolsSyncedRefByTab.set(tabId, committedRef);
 }
 
@@ -2880,7 +2883,9 @@ export const useClaudeChatStore = create<ClaudeChatState>()((set, get) => ({
     // Only write to tabMetaById when streamingPhase actually changes so
     // same-phase heartbeats and text deltas never trigger metadata re-renders.
     if (phase && phase !== tab.streamingPhase) {
-      set((state) => applyTabMetaUpdate(state, tabId, { streamingPhase: phase }));
+      set((state) =>
+        applyTabMetaUpdate(state, tabId, { streamingPhase: phase }),
+      );
     }
     const elapsedMs = tab.streamingStartedAt ? now - tab.streamingStartedAt : 0;
     log.debug("stream activity", {
@@ -2925,42 +2930,45 @@ export const useClaudeChatStore = create<ClaudeChatState>()((set, get) => ({
 
     const scheduleTimer = (waitMs: number, targetAt: number) => {
       streamWatchdogTimerTarget.set(tabId, targetAt);
-      const handle = setTimeout(() => {
-        streamWatchdogs.delete(tabId);
-        streamWatchdogTimerTarget.delete(tabId);
-        const currentTab = get().tabMetaById[tabId];
-        if (!currentTab?.isStreaming) {
+      const handle = setTimeout(
+        () => {
+          streamWatchdogs.delete(tabId);
+          streamWatchdogTimerTarget.delete(tabId);
+          const currentTab = get().tabMetaById[tabId];
+          if (!currentTab?.isStreaming) {
+            streamWatchdogDeadlines.delete(tabId);
+            streamWatchdogMode.delete(tabId);
+            streamHasActivity.delete(tabId);
+            return;
+          }
+          const fireNow = Date.now();
+          const deadline = streamWatchdogDeadlines.get(tabId);
+          if (deadline !== undefined && deadline > fireNow) {
+            scheduleTimer(deadline - fireNow, deadline);
+            return;
+          }
+          const activeMode = streamWatchdogMode.get(tabId) ?? mode;
+          const pendingToolsNow = getPendingToolUseIds(tabId).size > 0;
           streamWatchdogDeadlines.delete(tabId);
           streamWatchdogMode.delete(tabId);
           streamHasActivity.delete(tabId);
-          return;
-        }
-        const fireNow = Date.now();
-        const deadline = streamWatchdogDeadlines.get(tabId);
-        if (deadline !== undefined && deadline > fireNow) {
-          scheduleTimer(deadline - fireNow, deadline);
-          return;
-        }
-        const activeMode = streamWatchdogMode.get(tabId) ?? mode;
-        const pendingToolsNow = getPendingToolUseIds(tabId).size > 0;
-        streamWatchdogDeadlines.delete(tabId);
-        streamWatchdogMode.delete(tabId);
-        streamHasActivity.delete(tabId);
-        const lastAt = streamLastActivityAt.get(tabId);
-        log.warn(`stream watchdog tripped for tab ${tabId} (${activeMode})`, {
-          pendingTools: pendingToolsNow,
-          elapsedMs: currentTab.streamingStartedAt
-            ? fireNow - currentTab.streamingStartedAt
-            : null,
-          lastActivityMs: lastAt ? fireNow - lastAt : null,
-        });
-        streamLastActivityAt.delete(tabId);
-        get()._stopStreaming(tabId, {
-          error: STREAM_STALLED_ERROR,
-          stopBackend: true,
-          reconcileTools: true,
-        });
-      }, Math.max(0, waitMs));
+          const lastAt = streamLastActivityAt.get(tabId);
+          log.warn(`stream watchdog tripped for tab ${tabId} (${activeMode})`, {
+            pendingTools: pendingToolsNow,
+            elapsedMs: currentTab.streamingStartedAt
+              ? fireNow - currentTab.streamingStartedAt
+              : null,
+            lastActivityMs: lastAt ? fireNow - lastAt : null,
+          });
+          streamLastActivityAt.delete(tabId);
+          get()._stopStreaming(tabId, {
+            error: STREAM_STALLED_ERROR,
+            stopBackend: true,
+            reconcileTools: true,
+          });
+        },
+        Math.max(0, waitMs),
+      );
       streamWatchdogs.set(tabId, handle);
     };
 
@@ -3051,9 +3059,7 @@ export const useClaudeChatStore = create<ClaudeChatState>()((set, get) => ({
           ...applyTabMetaUpdate(s, tabId, {
             draft: { ...tab.draft, input: prompt },
           }),
-          ...(tabId === s.activeTabId
-            ? { pendingComposerInput: prompt }
-            : {}),
+          ...(tabId === s.activeTabId ? { pendingComposerInput: prompt } : {}),
         }));
       }
     }

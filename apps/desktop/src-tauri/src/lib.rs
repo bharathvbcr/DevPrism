@@ -22,6 +22,7 @@ mod history;
 pub mod latex;
 pub mod latexdiff;
 pub mod mcp;
+#[allow(dead_code)]
 pub(crate) mod native_agent;
 mod personalization;
 pub mod plugins;
@@ -480,6 +481,7 @@ mod project_scan {
         Some("other")
     }
 
+    #[allow(clippy::only_used_in_recursion)]
     pub fn walk(
         _root: &std::path::Path,
         dir: &std::path::Path,

@@ -35,6 +35,7 @@ fn compute_sha256(bytes: &[u8]) -> String {
 }
 
 /// Target seniority levels recognized by Vani and the Resume Organizer.
+#[allow(dead_code)]
 #[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 #[serde(rename_all = "lowercase")]
 #[allow(dead_code)]

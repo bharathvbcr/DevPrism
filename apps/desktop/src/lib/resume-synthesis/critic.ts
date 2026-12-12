@@ -2,15 +2,22 @@
  * Stage 6 — Programmatic invariants + LLM critic + targeted repair.
  */
 
-import type { ExperienceBlock, Persona } from "@/lib/career/types";
+import { AI_MAX_CONCURRENCY } from "@/lib/ai-assist";
+import type {
+  BlockFact,
+  Bullet,
+  ExperienceBlock,
+  Persona,
+} from "@/lib/career/types";
+import { mapWithConcurrency } from "./concurrency";
 import { llmJson } from "./llm-json";
 import {
   enforceBulletInvariants,
   enforceFactOnlyInvariants,
   hasForbiddenLatex,
   metricPreservedInText,
-  validateRewriteBlockOut,
   type RewriteBlockOut,
+  validateRewriteBlockOut,
 } from "./rewrite";
 import { textCoversSkill } from "./scoring";
 import type {
@@ -358,8 +365,41 @@ function findBullet(block: ExperienceBlock, bulletId: string) {
   return block.bullets.find((b) => b.id === bulletId);
 }
 
+type PendingBlockRepairItem =
+  | {
+      kind: "canonical";
+      id: string;
+      verdict: CriticBulletVerdict;
+      bullet: Bullet;
+      previousText: string;
+      requiredMetrics: string[];
+    }
+  | {
+      kind: "fact";
+      id: string;
+      verdict: CriticBulletVerdict;
+      factBullet: RewrittenBullet;
+      citedFacts: BlockFact[];
+      requiredMetrics: string[];
+    };
+
+interface BlockRepairGroup {
+  blockId: string;
+  draft: RewrittenBlockDraft;
+  items: PendingBlockRepairItem[];
+}
+
+function isAbortErr(err: unknown): boolean {
+  return (
+    !!err &&
+    typeof err === "object" &&
+    (err as { name?: string }).name === "AbortError"
+  );
+}
+
 /**
- * Regenerate only flagged bullets (maxRetries), then fall back to canonical.
+ * Regenerate only flagged bullets (maxRetries), batched per affected block and
+ * dispatched concurrently up to AI_MAX_CONCURRENCY, then fall back to canonical.
  * For fact-only distilled bullets, repair using ground-truth facts or prune if ungrounded.
  * Across rounds, only bullets that are still failing are re-repaired.
  */
@@ -399,8 +439,17 @@ export async function repairFlagged(
       attempt + 1,
       pending.length,
     );
-    const stillBad: CriticBulletVerdict[] = [];
+
+    // Phase 1: deterministically resolve locked bullets and uncited fact-only bullets
+    // before grouping remaining verdicts by blockId for LLM dispatch.
+    const groupsByBlock = new Map<string, BlockRepairGroup>();
+    const seenKeys = new Set<string>();
+
     for (const v of pending) {
+      const key = `${v.blockId}\0${v.bulletId}`;
+      if (seenKeys.has(key)) continue;
+      seenKeys.add(key);
+
       const draft = current.find((d) => d.block.id === v.blockId);
       if (!draft) continue;
       const bullet = findBullet(draft.block, v.bulletId);
@@ -414,7 +463,7 @@ export async function repairFlagged(
           (factBullet.sourceFactIds ?? []).includes(f.id),
         );
         if (citedFacts.length === 0) {
-          // No valid cited facts -> prune ungrounded bullet
+          // No valid cited facts -> prune ungrounded bullet deterministically
           current = current.map((d) => {
             if (d.block.id !== v.blockId) return d;
             return {
@@ -425,62 +474,26 @@ export async function repairFlagged(
           continue;
         }
 
-        try {
-          const out = await call<RewriteBlockOut>({
-            system: `Fix this resume bullet distilled from factual points. Return ONLY JSON {"bullets":[{"id":"${factBullet.id}","text":string}]}.
-Plain text only. Preserve metrics ${JSON.stringify(
-              citedFacts.flatMap((f) => f.metrics.map((m) => m.value)),
-            )} verbatim.
-Do not invent facts beyond the ground truth facts. ≤ ${perBullet} chars.`,
-            prompt: [
-              `Ground truth facts:\n${citedFacts.map((f) => `- ${f.text}`).join("\n")}`,
-              `Previous rewrite: ${factBullet.text}`,
-              `Flags: ${v.flags.join(", ") || "ungrounded"}`,
-              `Evidence:\n${draft.evidence.join("\n") || "(none)"}`,
-              `ATS keywords: ${profile.atsKeywords.join(", ")}`,
-              `Tone: ${persona.toneDirective}`,
-            ].join("\n"),
-            temperature: 0.2,
-            validate: validateRewriteBlockOut,
-            label: `repair:fact:${v.blockId}:${v.bulletId}`,
-          });
-          const text =
-            out.bullets.find((b) => b.id === factBullet.id)?.text ?? "";
-          const fixed = enforceFactOnlyInvariants(
-            text,
-            factBullet.id,
-            perBullet,
-            blockFacts,
-            factBullet.sourceFactIds ?? [],
-          );
-          if (!fixed.usedCanonical && fixed.text) {
-            current = current.map((d) => {
-              if (d.block.id !== v.blockId) return d;
-              return {
-                ...d,
-                bullets: d.bullets.map((b) =>
-                  b.id === factBullet.id ? fixed : b,
-                ),
-              };
-            });
-          } else {
-            stillBad.push(v);
-          }
-        } catch (err) {
-          if (
-            err &&
-            typeof err === "object" &&
-            (err as { name?: string }).name === "AbortError"
-          ) {
-            throw err;
-          }
-          stillBad.push(v);
+        let group = groupsByBlock.get(v.blockId);
+        if (!group) {
+          group = { blockId: v.blockId, draft, items: [] };
+          groupsByBlock.set(v.blockId, group);
         }
+        group.items.push({
+          kind: "fact",
+          id: factBullet.id,
+          verdict: v,
+          factBullet,
+          citedFacts,
+          requiredMetrics: citedFacts.flatMap((f) =>
+            f.metrics.map((m) => m.value),
+          ),
+        });
         continue;
       }
 
       if (bullet.locked) {
-        // Force canonical for locked
+        // Force canonical for locked bullets deterministically
         current = current.map((d) => {
           if (d.block.id !== v.blockId) return d;
           return {
@@ -502,46 +515,160 @@ Do not invent facts beyond the ground truth facts. ≤ ${perBullet} chars.`,
         continue;
       }
 
-      try {
-        const out = await call<RewriteBlockOut>({
-          system: `Fix this resume bullet. Return ONLY JSON {"bullets":[{"id":"${bullet.id}","text":string}]}.
-Plain text only. Preserve metrics ${JSON.stringify(bullet.metrics.map((m) => m.value))} verbatim.
-Do not invent facts beyond canonical + evidence. ≤ ${perBullet} chars.`,
-          prompt: [
-            `Canonical: ${bullet.canonical}`,
-            `Previous rewrite: ${draft.bullets.find((b) => b.id === bullet.id)?.text ?? ""}`,
-            `Flags: ${v.flags.join(", ") || "ungrounded"}`,
-            `Evidence:\n${draft.evidence.join("\n") || "(none)"}`,
-            `ATS keywords: ${profile.atsKeywords.join(", ")}`,
-            `Tone: ${persona.toneDirective}`,
-          ].join("\n"),
-          temperature: 0.2,
-          validate: validateRewriteBlockOut,
-          label: `repair:${v.blockId}:${v.bulletId}`,
-        });
-        const text =
-          out.bullets.find((b) => b.id === bullet.id)?.text ?? bullet.canonical;
-        const fixed = enforceBulletInvariants(text, bullet, perBullet);
+      let group = groupsByBlock.get(v.blockId);
+      if (!group) {
+        group = { blockId: v.blockId, draft, items: [] };
+        groupsByBlock.set(v.blockId, group);
+      }
+      group.items.push({
+        kind: "canonical",
+        id: bullet.id,
+        verdict: v,
+        bullet,
+        previousText: draft.bullets.find((b) => b.id === bullet.id)?.text ?? "",
+        requiredMetrics: bullet.metrics.map((m) => m.value),
+      });
+    }
+
+    // Order block groups deterministically by current draft order.
+    const blockGroups: BlockRepairGroup[] = [];
+    for (const d of current) {
+      const group = groupsByBlock.get(d.block.id);
+      if (group && group.items.length > 0) {
+        blockGroups.push({ ...group, draft: d });
+      }
+    }
+
+    if (blockGroups.length === 0) {
+      pending = [];
+      break;
+    }
+
+    // Phase 2: dispatch one batched repair call per affected block concurrently
+    // up to AI_MAX_CONCURRENCY.
+    const batchResults = await mapWithConcurrency(
+      blockGroups,
+      AI_MAX_CONCURRENCY,
+      async (group) => {
+        const bulletsPayload = group.items.map((item) =>
+          item.kind === "fact"
+            ? {
+                id: item.id,
+                type: "fact-only",
+                groundTruthFacts: item.citedFacts.map((f) => f.text),
+                requiredMetrics: item.requiredMetrics,
+                previousRewrite: item.factBullet.text,
+                flags:
+                  item.verdict.flags.length > 0
+                    ? item.verdict.flags
+                    : ["ungrounded"],
+              }
+            : {
+                id: item.id,
+                type: "canonical",
+                canonical: item.bullet.canonical,
+                requiredMetrics: item.requiredMetrics,
+                previousRewrite: item.previousText,
+                flags:
+                  item.verdict.flags.length > 0
+                    ? item.verdict.flags
+                    : ["ungrounded"],
+              },
+        );
+
+        try {
+          const out = await call<RewriteBlockOut>({
+            system: `Fix the flagged resume bullets for this experience block. Return ONLY JSON {"bullets":[{"id":string,"text":string}]}.
+Rules:
+- Return one entry for every requested bullet id.
+- Plain text only — no LaTeX, no backslashes.
+- Preserve each bullet's required metrics VERBATIM.
+- Do not invent facts beyond each bullet's canonical text (or ground truth facts) and block evidence.
+- Keep each bullet ≤ ${perBullet} chars.
+- Output ONLY JSON.`,
+            prompt: [
+              `Block: ${group.draft.block.title} @ ${group.draft.block.org}`,
+              `Flagged bullets to repair:\n${JSON.stringify(bulletsPayload, null, 2)}`,
+              `Evidence:\n${group.draft.evidence.join("\n") || "(none)"}`,
+              `ATS keywords: ${profile.atsKeywords.join(", ")}`,
+              `Tone: ${persona.toneDirective}`,
+            ].join("\n\n"),
+            temperature: 0.2,
+            validate: validateRewriteBlockOut,
+            label: `repair:${group.blockId}`,
+          });
+          return { group, out, failed: false as const };
+        } catch (err) {
+          if (isAbortErr(err)) throw err;
+          return { group, out: null, failed: true as const };
+        }
+      },
+    );
+
+    // Phase 3: validate each returned bullet individually and apply updates in
+    // deterministic block and bullet order.
+    const stillBad: CriticBulletVerdict[] = [];
+    for (const result of batchResults) {
+      const { group, out, failed } = result;
+      if (failed || !out) {
+        for (const item of group.items) {
+          stillBad.push(item.verdict);
+        }
+        continue;
+      }
+
+      const returnedById = new Map<string, string>();
+      for (const row of out.bullets) {
+        if (!returnedById.has(row.id)) {
+          returnedById.set(row.id, row.text);
+        }
+      }
+
+      const blockFacts = group.draft.block.facts ?? [];
+      const updates = new Map<string, RewrittenBullet>();
+
+      for (const item of group.items) {
+        const candidateText = returnedById.get(item.id);
+        if (candidateText === undefined) {
+          // Omitted bullet ID -> retry next round (or fallback on final round)
+          stillBad.push(item.verdict);
+          continue;
+        }
+
+        if (item.kind === "fact") {
+          const fixed = enforceFactOnlyInvariants(
+            candidateText,
+            item.factBullet.id,
+            perBullet,
+            blockFacts,
+            item.factBullet.sourceFactIds ?? [],
+          );
+          if (!fixed.usedCanonical && fixed.text) {
+            updates.set(item.factBullet.id, fixed);
+          } else {
+            stillBad.push(item.verdict);
+          }
+        } else {
+          const fixed = enforceBulletInvariants(
+            candidateText,
+            item.bullet,
+            perBullet,
+          );
+          updates.set(item.bullet.id, fixed);
+          if (fixed.usedCanonical || !fixed.text) {
+            stillBad.push(item.verdict);
+          }
+        }
+      }
+
+      if (updates.size > 0) {
         current = current.map((d) => {
-          if (d.block.id !== v.blockId) return d;
+          if (d.block.id !== group.blockId) return d;
           return {
             ...d,
-            bullets: d.bullets.map((b) => (b.id === bullet.id ? fixed : b)),
+            bullets: d.bullets.map((b) => updates.get(b.id) ?? b),
           };
         });
-        if (fixed.usedCanonical || !fixed.text) {
-          stillBad.push(v);
-        }
-        // Successfully repaired bullets drop out of `pending` for the next round.
-      } catch (err) {
-        if (
-          err &&
-          typeof err === "object" &&
-          (err as { name?: string }).name === "AbortError"
-        ) {
-          throw err;
-        }
-        stillBad.push(v);
       }
     }
 

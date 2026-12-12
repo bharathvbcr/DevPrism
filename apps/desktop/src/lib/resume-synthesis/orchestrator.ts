@@ -2,6 +2,7 @@
  * Resume synthesis orchestrator — Stages 1–7.
  */
 
+import { AI_MAX_CONCURRENCY, aiEmbed } from "@/lib/ai-assist";
 import {
   listBlocks as careerListBlocks,
   listPersonas as careerListPersonas,
@@ -10,7 +11,6 @@ import {
 } from "@/lib/career";
 import { computeEmbeddingText, newCareerId } from "@/lib/career/block-helpers";
 import type { BlockFact, ExperienceBlock, Persona } from "@/lib/career/types";
-import { aiEmbed } from "@/lib/ai-assist";
 import {
   getResumeTemplate,
   type HeaderFields,
@@ -19,7 +19,6 @@ import {
   type SectionKind,
   type SkillGroup,
 } from "@/lib/resume-templates";
-import { compileResumeDocument } from "./compile-verify";
 import {
   analyzeJdMetadata,
   detectAtsSystems,
@@ -30,30 +29,38 @@ import {
   summarizeJdMetadata,
   summarizeKeywordHeatmap,
 } from "./ats-simulate";
+import { compileResumeDocument } from "./compile-verify";
+import { mapWithConcurrency } from "./concurrency";
+import { repairFlagged, runCritic } from "./critic";
+import { analyzeMustHaveGaps } from "./gap-analysis";
 import { analyzeJobDescription, facetsOf } from "./jd-analysis";
 import { defaultStreamComplete, llmJson } from "./llm-json";
-import { runCritic, repairFlagged } from "./critic";
 import { rewriteBlock } from "./rewrite";
+import { scoreBlocks, skillsMatch, textCoversSkill } from "./scoring";
 import {
   bulletCoversSkill,
-  coversSkill,
   cosineSimilarity,
+  coversSkill,
   DEFAULT_MAX_BULLETS_PER_BLOCK,
   knapsackSelect,
   mmrSelect,
   sectionForBlock,
   trimSelectedBullets,
 } from "./selection";
-import { skillsMatch, textCoversSkill, scoreBlocks } from "./scoring";
-import { analyzeMustHaveGaps } from "./gap-analysis";
+import {
+  blockRewriteLabel,
+  coalesceRunEventsForPersistence,
+  formatRewriteBlockDetail,
+  initBlockProgress,
+} from "./synthesis-ux";
 import type {
   BlockEvidenceSummary,
   BlockFactEvidenceSummary,
   BulletFallbackSummary,
   BulletProvenance,
   GapAnalysis,
-  JdFacets,
   JDProfile,
+  JdFacets,
   MatchReport,
   MustHaveCoverage,
   RewriteBlockProgress,
@@ -66,12 +73,6 @@ import type {
   SynthesisStage,
   SynthesizeResumeOptions,
 } from "./types";
-import {
-  blockRewriteLabel,
-  coalesceRunEventsForPersistence,
-  formatRewriteBlockDetail,
-  initBlockProgress,
-} from "./synthesis-ux";
 
 function emit(
   onProgress: ((s: SynthesisStage) => void) | undefined,
@@ -238,7 +239,7 @@ function recordTiming(
   timings[id] = prev + (Date.now() - startedAt);
 }
 
-async function embedFacets(
+export async function embedFacets(
   jdText: string,
   profile: import("./types").JDProfile,
   embed: (texts: string[]) => Promise<number[][]>,
@@ -248,13 +249,9 @@ async function embedFacets(
   const texts = [facets.full, facets.responsibilities, facets.qualifications];
   const total = texts.length;
   try {
-    const vectors: number[][] = [];
-    for (let i = 0; i < texts.length; i++) {
-      const [vec] = await embed([texts[i]!]);
-      vectors.push(vec ?? []);
-      onFacetProgress?.(`embedded facet ${i + 1}/${total}`, i + 1, total);
-    }
-    if (vectors.length < 3 || !vectors[0]?.length) {
+    const vectors = await embed(texts);
+    onFacetProgress?.(`embedded ${total}/${total} facets`, total, total);
+    if (!Array.isArray(vectors) || vectors.length < 3 || !vectors[0]?.length) {
       return {
         full: null,
         responsibilities: null,
@@ -266,8 +263,8 @@ async function embedFacets(
     }
     return {
       full: vectors[0]!,
-      responsibilities: vectors[1]!,
-      qualifications: vectors[2]!,
+      responsibilities: vectors[1] ?? [],
+      qualifications: vectors[2] ?? [],
       semanticMatchingDisabled: false,
     };
   } catch (err) {
@@ -283,7 +280,7 @@ async function embedFacets(
   }
 }
 
-async function embeddingScoresByBlock(
+export async function embeddingScoresByBlock(
   facets: JdFacets,
   blockIds: string[],
   vectorSearch: SynthesisDeps["vectorSearch"],
@@ -300,22 +297,26 @@ async function embeddingScoresByBlock(
     facets.qualifications,
   ].filter((v): v is number[] => Array.isArray(v) && v.length > 0);
 
-  let attempts = 0;
-  let failures = 0;
-  for (const q of queries) {
-    attempts += 1;
-    try {
-      const hits = await vectorSearch(q, Math.max(blockIds.length, 32), {
+  const attempts = queries.length;
+  const settled = await Promise.allSettled(
+    queries.map((q) =>
+      vectorSearch(q, Math.max(blockIds.length, 32), {
         ownerKind: "block",
-      });
-      for (const hit of hits) {
-        const prev = map.get(hit.ownerId) ?? 0;
-        // Cosine may be negative; clamp contribution to [0,1]
-        const s = Math.min(1, Math.max(0, hit.score));
-        if (s > prev) map.set(hit.ownerId, s);
-      }
-    } catch {
+      }),
+    ),
+  );
+
+  let failures = 0;
+  for (const result of settled) {
+    if (result.status === "rejected") {
       failures += 1;
+      continue;
+    }
+    for (const hit of result.value) {
+      const prev = map.get(hit.ownerId) ?? 0;
+      // Cosine may be negative; clamp contribution to [0,1]
+      const s = Math.min(1, Math.max(0, hit.score));
+      if (s > prev) map.set(hit.ownerId, s);
     }
   }
   return {
@@ -328,7 +329,7 @@ async function embeddingScoresByBlock(
  * Rank bullets against JD facets via `ownerKind: "bullet"` vector search.
  * Returns bulletId → max facet cosine in [0,1].
  */
-async function embeddingScoresByBullet(
+export async function embeddingScoresByBullet(
   facets: JdFacets,
   bulletIds: string[],
   vectorSearch: SynthesisDeps["vectorSearch"],
@@ -344,19 +345,21 @@ async function embeddingScoresByBullet(
     facets.qualifications,
   ].filter((v): v is number[] => Array.isArray(v) && v.length > 0);
 
-  for (const q of queries) {
-    try {
-      const hits = await vectorSearch(q, Math.max(bulletIds.length, 64), {
+  const settled = await Promise.allSettled(
+    queries.map((q) =>
+      vectorSearch(q, Math.max(bulletIds.length, 64), {
         ownerKind: "bullet",
-      });
-      for (const hit of hits) {
-        if (!idSet.has(hit.ownerId)) continue;
-        const prev = map.get(hit.ownerId) ?? 0;
-        const s = Math.min(1, Math.max(0, hit.score));
-        if (s > prev) map.set(hit.ownerId, s);
-      }
-    } catch {
-      // ignore per-facet search failures
+      }),
+    ),
+  );
+
+  for (const result of settled) {
+    if (result.status === "rejected") continue;
+    for (const hit of result.value) {
+      if (!idSet.has(hit.ownerId)) continue;
+      const prev = map.get(hit.ownerId) ?? 0;
+      const s = Math.min(1, Math.max(0, hit.score));
+      if (s > prev) map.set(hit.ownerId, s);
     }
   }
   return map;
@@ -410,24 +413,29 @@ export async function retrieveBlockFacts(
     ].filter((v): v is number[] => Array.isArray(v) && v.length > 0);
 
     const factIds = new Set(facts.map((f) => f.id));
-    for (const q of queries) {
-      try {
-        throwIfAborted(signal);
-        const hits = await vectorSearch(q, Math.max(facts.length, 24), {
+    throwIfAborted(signal);
+    const settled = await Promise.allSettled(
+      queries.map((q) =>
+        vectorSearch(q, Math.max(facts.length, 24), {
           ownerKind: "fact",
-        });
-        for (const hit of hits) {
-          if (!factIds.has(hit.ownerId)) continue;
-          const metaBlock = factMetaBlockId(hit.meta);
-          if (metaBlock && metaBlock !== block.id) continue;
-          const s = Math.min(1, Math.max(0, hit.score));
-          scores.set(hit.ownerId, (scores.get(hit.ownerId) ?? 0) + s);
-        }
-      } catch (err) {
-        if (isAbortError(err)) throw err;
+        }),
+      ),
+    );
+    for (const result of settled) {
+      if (result.status === "rejected") {
+        if (isAbortError(result.reason)) throw result.reason;
         // ignore per-facet search failures
+        continue;
+      }
+      for (const hit of result.value) {
+        if (!factIds.has(hit.ownerId)) continue;
+        const metaBlock = factMetaBlockId(hit.meta);
+        if (metaBlock && metaBlock !== block.id) continue;
+        const s = Math.min(1, Math.max(0, hit.score));
+        scores.set(hit.ownerId, (scores.get(hit.ownerId) ?? 0) + s);
       }
     }
+    throwIfAborted(signal);
   }
 
   return [...facts]
@@ -1324,13 +1332,25 @@ export async function synthesizeResume(
   });
 
   const tRewrite = startTimer();
-  const rewritten: RewrittenBlockDraft[] = [];
+  const rewritten: RewrittenBlockDraft[] = new Array(selected.length);
   const rewriteStart = 0.55;
   const rewriteEnd = 0.82;
   const rewriteSpan = rewriteEnd - rewriteStart;
-  for (let i = 0; i < selected.length; i++) {
+  const blockFraction = new Array<number>(selected.length).fill(0);
+  let maxRewriteProgress = rewriteStart;
+  const computeRewriteProgress = () => {
+    const sum = blockFraction.reduce((acc, v) => acc + v, 0);
+    const raw =
+      rewriteStart + rewriteSpan * (sum / Math.max(1, selected.length));
+    maxRewriteProgress = Math.max(
+      maxRewriteProgress,
+      Math.min(rewriteEnd, raw),
+    );
+    return maxRewriteProgress;
+  };
+
+  await mapWithConcurrency(selected, AI_MAX_CONCURRENCY, async (s, i) => {
     throwIfAborted(signal);
-    const s = selected[i]!;
     const label = blockRewriteLabel(s.block.org, s.block.title);
     const detail = formatRewriteBlockDetail(label, i + 1, selected.length);
     const blockStartedAt = Date.now();
@@ -1339,6 +1359,7 @@ export async function synthesizeResume(
       status: "active",
       streamPreview: undefined,
     };
+    blockFraction[i] = Math.max(blockFraction[i]!, 0.05);
     pushEvent({
       type: "block-rewrite-start",
       blockId: s.block.id,
@@ -1351,7 +1372,7 @@ export async function synthesizeResume(
       id: "rewriting",
       label: "Rewriting selected blocks",
       detail,
-      progress: rewriteStart + rewriteSpan * (i / Math.max(1, selected.length)),
+      progress: computeRewriteProgress(),
       blockProgress: blockProgress.map((b) => ({ ...b })),
       partialReport: withTimings(partialReport),
       llmCall: {
@@ -1388,14 +1409,15 @@ export async function synthesizeResume(
             };
             // Live preview only — do not push per-token events into the log.
             const charFrac = Math.min(1, raw.length / 900);
+            blockFraction[i] = Math.max(
+              blockFraction[i]!,
+              0.15 + 0.7 * charFrac,
+            );
             emit(onProgress, {
               id: "rewriting",
               label: "Rewriting selected blocks",
               detail,
-              progress:
-                rewriteStart +
-                rewriteSpan *
-                  ((i + 0.15 + 0.7 * charFrac) / Math.max(1, selected.length)),
+              progress: computeRewriteProgress(),
               blockProgress: blockProgress.map((b) => ({ ...b })),
               partialReport: withTimings({
                 ...partialReport,
@@ -1410,7 +1432,7 @@ export async function synthesizeResume(
           },
         },
       );
-      rewritten.push(draft);
+      rewritten[i] = draft;
       for (const b of draft.bullets) {
         if (b.usedCanonical && b.fallbackReason) {
           pushEvent({
@@ -1462,7 +1484,7 @@ export async function synthesizeResume(
         score: s.score,
         components: s.components,
       };
-      rewritten.push(fallbackDraft);
+      rewritten[i] = fallbackDraft;
       for (const b of fallbackDraft.bullets) {
         if (b.fallbackReason) {
           pushEvent({
@@ -1488,16 +1510,16 @@ export async function synthesizeResume(
         stage: "rewriting",
       });
     }
+    blockFraction[i] = 1;
     emit(onProgress, {
       id: "rewriting",
       label: "Rewriting selected blocks",
       detail,
-      progress:
-        rewriteStart + rewriteSpan * ((i + 1) / Math.max(1, selected.length)),
+      progress: computeRewriteProgress(),
       blockProgress: blockProgress.map((b) => ({ ...b })),
       partialReport: withTimings(partialReport),
     });
-  }
+  });
   recordTiming(stageTimingsMs, "rewriting", tRewrite);
   pushEvent({
     type: "stage-finish",

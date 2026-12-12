@@ -515,7 +515,7 @@ describe("Milestone 2 Adversarial Stress Testing", () => {
       expect(getByText("1250")).toBeDefined();
 
       // Page 1: exactly 100 diagnostic items rendered in DOM
-      let rows = container.querySelectorAll(".divide-y > div");
+      let rows = container.querySelectorAll(".divide-y > button");
       expect(rows.length).toBe(100);
       expect(getByText("Showing 1–100 of 1250")).toBeDefined();
       expect(getByText("Page 1 of 13")).toBeDefined();
@@ -526,7 +526,7 @@ describe("Milestone 2 Adversarial Stress Testing", () => {
         fireEvent.click(nextBtn);
       });
 
-      rows = container.querySelectorAll(".divide-y > div");
+      rows = container.querySelectorAll(".divide-y > button");
       expect(rows.length).toBe(100);
       expect(getByText("Showing 101–200 of 1250")).toBeDefined();
       expect(getByText("Page 2 of 13")).toBeDefined();

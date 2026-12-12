@@ -188,7 +188,7 @@ export function ContextUsageIndicator({
           {promptTokens > 0 ? (
             <>
               {promptTokens.toLocaleString()}
-              <span className="text-muted-foreground/70">
+              <span className="text-muted-foreground">
                 {" "}
                 / {numCtx.toLocaleString()}
               </span>

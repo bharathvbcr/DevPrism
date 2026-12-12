@@ -2626,6 +2626,7 @@ export function LatexEditor() {
             <Button
               variant="ghost"
               size="icon"
+              aria-label="Close history diff"
               className="size-6"
               onClick={handleHistoryClose}
             >

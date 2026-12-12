@@ -377,7 +377,7 @@ Title after comment}
       });
 
       const { container } = render(<OutlinePanel />);
-      const headings = container.querySelectorAll('[role="button"]');
+      const headings = screen.getAllByRole("button", { name: /Chapter \d/ });
       expect(headings.length).toBe(2);
 
       // White-box verification: active heading fallback when cursor < first heading pos

@@ -1686,6 +1686,12 @@ export function PdfPreview() {
                 size="icon"
                 className="h-6 w-6 text-muted-foreground hover:text-foreground"
                 onClick={() => setShowStaleErrorDetails((prev) => !prev)}
+                aria-expanded={showStaleErrorDetails}
+                aria-label={
+                  showStaleErrorDetails
+                    ? "Collapse error details"
+                    : "Expand error details"
+                }
                 title={
                   showStaleErrorDetails
                     ? "Collapse error details"

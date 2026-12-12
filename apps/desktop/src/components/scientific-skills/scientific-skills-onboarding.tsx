@@ -726,6 +726,7 @@ function CategoryDetail({
             <Button
               variant="ghost"
               size="icon"
+              aria-label="Delete skill"
               className="size-8 shrink-0 text-muted-foreground hover:bg-destructive/10 hover:text-destructive"
               disabled={deletingSkillFolder === selectedSkill.folder}
               onClick={() => onDeleteSkill(selectedSkill)}

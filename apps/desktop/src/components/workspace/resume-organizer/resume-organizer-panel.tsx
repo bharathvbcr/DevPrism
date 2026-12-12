@@ -94,6 +94,7 @@ export function ResumeOrganizerPanel() {
             <Button
               variant="ghost"
               size="icon"
+              aria-label="Refresh variants"
               className="size-6 text-muted-foreground hover:text-foreground"
               onClick={() => refresh()}
               title="Refresh variants"

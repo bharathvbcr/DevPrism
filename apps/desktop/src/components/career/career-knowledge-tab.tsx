@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useId, useState } from "react";
 import {
   BookMarkedIcon,
   BookOpenIcon,
@@ -100,6 +100,7 @@ export function CareerKnowledgeTab() {
   useEffect(() => {
     void refresh();
   }, [refresh]);
+  const pasteContentId = useId();
 
   // External career.db commits (e.g. MCP ingest while this tab is open).
   useEffect(() => {
@@ -463,7 +464,7 @@ export function CareerKnowledgeTab() {
 
         <div className="space-y-1.5">
           <div className="flex items-center justify-between gap-2">
-            <Label>Paste content</Label>
+            <Label htmlFor={pasteContentId}>Paste content</Label>
             <div className="flex gap-1">
               {(
                 [
@@ -486,6 +487,7 @@ export function CareerKnowledgeTab() {
             </div>
           </div>
           <Textarea
+            id={pasteContentId}
             value={pasteText}
             onChange={(e) => setPasteText(e.target.value)}
             placeholder={

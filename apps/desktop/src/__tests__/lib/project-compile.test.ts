@@ -135,22 +135,22 @@ describe("formatTypstErrors", () => {
   });
 });
 
+function pdfBuffer(bytes: number[] = [0x25, 0x50, 0x44, 0x46]): ArrayBuffer {
+  return new Uint8Array(bytes).buffer;
+}
+
 describe("compileTargetToPdf routing", () => {
-  it("sends a typst target to career_typst_compile_project", async () => {
-    invoke.mockResolvedValueOnce(typstResult());
+  it("sends a typst target to typst_compile_document and wraps ArrayBuffer directly", async () => {
+    const buf = pdfBuffer();
+    invoke.mockResolvedValueOnce(buf);
     const bytes = await compileTargetToPdf("/proj", "main.typ", "typst", false);
 
-    expect(invoke).toHaveBeenCalledWith("career_typst_compile_project", {
+    expect(invoke).toHaveBeenCalledWith("typst_compile_document", {
       projectDir: "/proj",
       mainFile: "main.typ",
     });
+    expect(bytes.buffer).toBe(buf);
     expect(Array.from(bytes)).toEqual([0x25, 0x50, 0x44, 0x46]);
-  });
-
-  it("decodes Base64 pdf_bytes returned by career_typst_compile_project", async () => {
-    invoke.mockResolvedValueOnce(typstResult({ pdf_bytes: btoa("%PDF-1.7") }));
-    const bytes = await compileTargetToPdf("/proj", "main.typ", "typst", false);
-    expect(new TextDecoder().decode(bytes)).toBe("%PDF-1.7");
   });
 
   it("sends a latex target to compile_latex with the backend flag", async () => {
@@ -166,41 +166,31 @@ describe("compileTargetToPdf routing", () => {
   });
 
   it("throws formatted diagnostics when a typst compile fails", async () => {
-    invoke.mockResolvedValueOnce(
-      typstResult({
-        success: false,
-        pdf_bytes: null,
-        errors: [
-          {
-            severity: "error",
-            message: "unclosed delimiter",
-            file: "main.typ",
-            line: 9,
-            column: 1,
-            hints: [],
-          },
-        ],
-      }),
-    );
+    invoke.mockRejectedValueOnce({
+      message: "main.typ:9: unclosed delimiter",
+      duration_ms: 4,
+      warnings: [],
+      errors: [
+        {
+          severity: "error",
+          message: "unclosed delimiter",
+          file: "main.typ",
+          line: 9,
+          column: 1,
+          hints: [],
+        },
+      ],
+    });
     await expect(
       compileTargetToPdf("/proj", "main.typ", "typst", false),
     ).rejects.toThrow("main.typ:9 — unclosed delimiter");
   });
 
-  it("treats a success flag with no PDF bytes as a failure", async () => {
-    // Defensive: success without bytes would otherwise hand the preview an
-    // empty buffer and render a blank page.
-    invoke.mockResolvedValueOnce(typstResult({ pdf_bytes: null }));
+  it("treats an empty PDF ArrayBuffer as a failure", async () => {
+    invoke.mockResolvedValueOnce(new ArrayBuffer(0));
     await expect(
       compileTargetToPdf("/proj", "main.typ", "typst", false),
-    ).rejects.toThrow();
-  });
-
-  it("treats an empty PDF byte array as a failure", async () => {
-    invoke.mockResolvedValueOnce(typstResult({ pdf_bytes: [] }));
-    await expect(
-      compileTargetToPdf("/proj", "main.typ", "typst", false),
-    ).rejects.toThrow();
+    ).rejects.toThrow("empty PDF");
   });
 
   it("propagates a host-side error (timeout, missing engine)", async () => {
@@ -212,56 +202,55 @@ describe("compileTargetToPdf routing", () => {
     ).rejects.toBeTruthy();
   });
 
-  it("never routes a latex target to the typst command", async () => {
+  it("never routes a latex target to the typst commands", async () => {
     invoke.mockResolvedValueOnce(new Uint8Array([1]).buffer);
     await compileTargetToPdf("/proj", "main.tex", "latex", false);
     const commands = invoke.mock.calls.map((c) => c[0]);
+    expect(commands).not.toContain("typst_compile_document");
     expect(commands).not.toContain("career_typst_compile_project");
     expect(commands).not.toContain("career_typst_compile");
   });
 
   it("never routes a typst target to the latex command", async () => {
-    invoke.mockResolvedValueOnce(typstResult());
+    invoke.mockResolvedValueOnce(pdfBuffer());
     await compileTargetToPdf("/proj", "main.typ", "typst", true);
     const commands = invoke.mock.calls.map((c) => c[0]);
     expect(commands).not.toContain("compile_latex");
   });
 
   it("populates typstDiagnosticsRegistry grouped by file on failing typst compile", async () => {
-    invoke.mockResolvedValueOnce(
-      typstResult({
-        success: false,
-        pdf_bytes: null,
-        errors: [
-          {
-            severity: "error",
-            message: "unclosed delimiter",
-            file: "main.typ",
-            line: 9,
-            column: 1,
-            hints: [],
-          },
-          {
-            severity: "error",
-            message: "detached error",
-            file: null,
-            line: null,
-            column: null,
-            hints: [],
-          },
-        ],
-        warnings: [
-          {
-            severity: "warning",
-            message: "unused import",
-            file: "lib/helpers.typ",
-            line: 2,
-            column: 1,
-            hints: [],
-          },
-        ],
-      }),
-    );
+    invoke.mockRejectedValueOnce({
+      message: "main.typ:9: unclosed delimiter",
+      duration_ms: 4,
+      errors: [
+        {
+          severity: "error",
+          message: "unclosed delimiter",
+          file: "main.typ",
+          line: 9,
+          column: 1,
+          hints: [],
+        },
+        {
+          severity: "error",
+          message: "detached error",
+          file: null,
+          line: null,
+          column: null,
+          hints: [],
+        },
+      ],
+      warnings: [
+        {
+          severity: "warning",
+          message: "unused import",
+          file: "lib/helpers.typ",
+          line: 2,
+          column: 1,
+          hints: [],
+        },
+      ],
+    });
 
     await expect(
       compileTargetToPdf("/proj", "main.typ", "typst", false),
@@ -286,7 +275,7 @@ describe("compileTargetToPdf routing", () => {
     expect(getAllTypstDiagnostics()).toHaveLength(1);
 
     // Clean Typst build clears stale diagnostics
-    invoke.mockResolvedValueOnce(typstResult());
+    invoke.mockResolvedValueOnce(pdfBuffer());
     await compileTargetToPdf("/proj", "main.typ", "typst", false);
     expect(getAllTypstDiagnostics()).toHaveLength(0);
 

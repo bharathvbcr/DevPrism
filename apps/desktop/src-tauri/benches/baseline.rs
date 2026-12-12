@@ -14,6 +14,8 @@ use std::process::ExitCode;
 use std::time::{Duration, Instant};
 
 use claude_prism_desktop_lib::career_typst::engine::{compile_resume_pdf, TypstCompileResult};
+use claude_prism_desktop_lib::career_typst::TypstBuildReport;
+use tauri::ipc::IpcResponse;
 
 const THIRTY_PAGE: &str = include_str!("fixtures/thirty-page.typ");
 const ONE_PAGE: &str = "\
@@ -210,44 +212,44 @@ fn compile_once(
 }
 
 fn ipc_shape(result: &TypstCompileResult) -> Result<serde_json::Value, String> {
-    use base64::Engine as _;
-
     let pdf = result
         .pdf_bytes
         .as_ref()
         .ok_or_else(|| "no pdf bytes to encode".to_string())?;
-    let full = serde_json::to_vec(result).map_err(|err| format!("serde_json of result: {err}"))?;
-    let parsed: serde_json::Value = serde_json::from_slice(&full)
-        .map_err(|err| format!("serde_json parse of result: {err}"))?;
-    let pdf_field = parsed
-        .get("pdf_bytes")
-        .ok_or_else(|| "serialized result is missing pdf_bytes".to_string())?;
-    let encoded = pdf_field.as_str().ok_or_else(|| {
-        format!(
-            "pdf_bytes did not serialize as a Base64 string (got {:?})",
-            pdf_field
-        )
-    })?;
-    let decoded = base64::engine::general_purpose::STANDARD
-        .decode(encoded)
-        .map_err(|err| format!("pdf_bytes was not valid Base64: {err}"))?;
-    if decoded != *pdf {
+    let response = tauri::ipc::Response::new(pdf.clone());
+    let body = response
+        .body()
+        .map_err(|err| format!("tauri::ipc::Response::body: {err}"))?;
+    let raw_bytes = match body {
+        tauri::ipc::InvokeResponseBody::Raw(bytes) => bytes,
+        tauri::ipc::InvokeResponseBody::Json(body) => {
+            return Err(format!(
+                "expected raw binary response, got JSON payload (prefix {:?})",
+                &body[..body.len().min(16)]
+            ));
+        }
+    };
+    if !raw_bytes.starts_with(b"%PDF-") {
         return Err(format!(
-            "decoded Base64 pdf_bytes length {} did not match raw PDF length {}",
-            decoded.len(),
-            pdf.len()
+            "raw binary response does not start with %PDF- (prefix {:?})",
+            String::from_utf8_lossy(&raw_bytes[..raw_bytes.len().min(16)])
         ));
     }
-    let field = serde_json::to_vec(pdf_field)
-        .map_err(|err| format!("serde_json of pdf_bytes field: {err}"))?;
+    let report = TypstBuildReport {
+        page_count: result.page_count,
+        duration_ms: result.duration_ms,
+        warnings: result.warnings.clone(),
+    };
+    let report_json =
+        serde_json::to_vec(&report).map_err(|err| format!("serde_json of build report: {err}"))?;
     Ok(serde_json::json!({
         "status": "measured",
-        "shape": "json_base64_string",
-        "api": "career_typst_compile returns TypstCompileResult with pdf_bytes serialized as a Base64 string. This commit also has typst_compile_document, which returns tauri::ipc::Response. That Response path was not measured.",
+        "shape": "raw_binary",
+        "api": "career_typst_compile and typst_compile_document return raw PDF bytes via tauri::ipc::Response; resume metadata is fetched via career_typst_build_report.",
         "pdf_byte_length": pdf.len(),
-        "json_base64_byte_length": field.len(),
-        "result_json_byte_length": full.len(),
-        "ratio_base64_over_pdf": (field.len() as f64) / (pdf.len() as f64),
+        "ipc_byte_length": raw_bytes.len(),
+        "report_json_byte_length": report_json.len(),
+        "ratio_ipc_over_pdf": (raw_bytes.len() as f64) / (pdf.len() as f64),
     }))
 }
 

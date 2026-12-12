@@ -26,6 +26,7 @@ import {
   XIcon,
   MailIcon,
   TargetIcon,
+  MoreVerticalIcon,
 } from "lucide-react";
 import { writeFile, mkdir, exists } from "@tauri-apps/plugin-fs";
 import { join } from "@tauri-apps/api/path";
@@ -122,9 +123,20 @@ import {
 } from "@/components/ui/select";
 import {
   Popover,
+  PopoverAnchor,
   PopoverTrigger,
   PopoverContent,
 } from "@/components/ui/popover";
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuSeparator,
+  DropdownMenuSub,
+  DropdownMenuSubContent,
+  DropdownMenuSubTrigger,
+  DropdownMenuTrigger,
+} from "@/components/ui/dropdown-menu";
 import { HistoryPanel } from "@/components/workspace/history-panel";
 import { CompilerSelect } from "@/components/workspace/preview/compiler-select";
 import {
@@ -202,7 +214,9 @@ const SYNCTEX_HINT = IS_MAC ? "⌘+click" : "Ctrl+click";
 
 /** Max characters of extracted PDF text fed to the summarizer. */
 const SUMMARY_TEXT_CAP = 8000;
-const PREVIEW_PILL_HIDE_MS = 2000;
+export const PREVIEW_PILL_HIDE_MS = 2000;
+/** Container width below which secondary toolbar actions collapse into the More menu. */
+export const TOOLBAR_OVERFLOW_THRESHOLD_PX = 720;
 
 type CompileRootKind = "main" | "cover-letter" | "other";
 
@@ -238,12 +252,14 @@ function getCompileRootPresentation(root: CompileRootOption): {
  */
 export function PaginationFidelityBadge({
   report,
+  onOpenChange,
 }: {
   report: LatexBuildReport | null;
+  onOpenChange?: (open: boolean) => void;
 }) {
   if (!report || report.fidelity.length === 0) return null;
   return (
-    <Popover>
+    <Popover onOpenChange={onOpenChange}>
       <PopoverTrigger asChild>
         <button
           type="button"
@@ -297,13 +313,19 @@ function CompilePreviewTargetTrigger({
 }) {
   const presentation = getCompileRootPresentation(root);
   return (
-    <div className="flex min-w-0 flex-1 items-center gap-2 text-left">
+    <div className="flex min-w-0 items-center gap-1.5 text-left">
       <CompileRootIcon kind={presentation.kind} />
-      <div className="min-w-0 flex-1 truncate text-sm leading-none">
-        <span className="font-medium text-foreground">
+      <div className="min-w-0 truncate @[42rem]/pv:text-sm text-xs leading-none">
+        <span className="@[42rem]/pv:inline hidden font-medium text-foreground">
           {presentation.title}
         </span>
-        <span className={PDF_TOOLBAR_MUTED}> · {presentation.subtitle}</span>
+        <span className={cn("@[42rem]/pv:inline hidden", PDF_TOOLBAR_MUTED)}>
+          {" "}
+          ·{" "}
+        </span>
+        <span className="@[42rem]/pv:font-normal font-medium @[42rem]/pv:text-muted-foreground text-foreground">
+          {presentation.subtitle}
+        </span>
       </div>
       {hasError && (
         <AlertCircleIcon
@@ -434,7 +456,15 @@ export function PdfPreview() {
   const [currentPage, setCurrentPage] = useState<number>(1);
   const [pageInputValue, setPageInputValue] = useState<string>("1");
   const [isEditingPage, setIsEditingPage] = useState(false);
+  const pageInputRef = useRef<HTMLInputElement>(null);
   const [previewPillVisible, setPreviewPillVisible] = useState(false);
+  const [isPillHovered, setIsPillHovered] = useState(false);
+  const [isPillFocused, setIsPillFocused] = useState(false);
+  const [zoomSelectOpen, setZoomSelectOpen] = useState(false);
+  const [fidelityPopoverOpen, setFidelityPopoverOpen] = useState(false);
+  const [historyOpen, setHistoryOpen] = useState(false);
+  const [previewWidth, setPreviewWidth] = useState<number | null>(null);
+  const pendingPopoverOpenRef = useRef(false);
   const previewPillTimerRef = useRef<ReturnType<typeof setTimeout> | null>(
     null,
   );
@@ -537,24 +567,105 @@ export function PdfPreview() {
   );
   const previewContainerRef = useRef<HTMLDivElement>(null);
 
-  const bumpPreviewPill = useCallback(() => {
-    setPreviewPillVisible(true);
+  const showCapturedRegionCallout = Boolean(
+    capturedRegion && aiVisionCaption && canUseAiAssist(),
+  );
+  const isCompactToolbar =
+    previewWidth !== null && previewWidth < TOOLBAR_OVERFLOW_THRESHOLD_PX;
+  const isPillInteractionActive =
+    isPillHovered ||
+    isPillFocused ||
+    isEditingPage ||
+    zoomSelectOpen ||
+    fidelityPopoverOpen;
+  const isPillInteractionActiveRef = useRef(isPillInteractionActive);
+  isPillInteractionActiveRef.current = isPillInteractionActive;
+
+  useEffect(() => {
+    const el = previewContainerRef.current;
+    if (!el) return;
+    const measure = () => {
+      const width = el.getBoundingClientRect().width || el.clientWidth;
+      if (width > 0) {
+        setPreviewWidth((prev) => (prev === width ? prev : width));
+      }
+    };
+    measure();
+    if (typeof ResizeObserver === "undefined") return;
+    const observer = new ResizeObserver((entries) => {
+      const entry = entries[0];
+      const width =
+        entry?.contentRect.width ||
+        el.getBoundingClientRect().width ||
+        el.clientWidth;
+      if (width > 0) {
+        setPreviewWidth((prev) => (prev === width ? prev : width));
+      }
+    });
+    observer.observe(el);
+    return () => observer.disconnect();
+  }, []);
+
+  const clearPreviewPillTimer = useCallback(() => {
     if (previewPillTimerRef.current) {
       clearTimeout(previewPillTimerRef.current);
+      previewPillTimerRef.current = null;
     }
+  }, []);
+
+  const schedulePreviewPillHide = useCallback(() => {
+    clearPreviewPillTimer();
+    if (isPillInteractionActiveRef.current) return;
     previewPillTimerRef.current = setTimeout(() => {
-      setPreviewPillVisible(false);
+      if (!isPillInteractionActiveRef.current) {
+        setPreviewPillVisible(false);
+      }
       previewPillTimerRef.current = null;
     }, PREVIEW_PILL_HIDE_MS);
-  }, []);
+  }, [clearPreviewPillTimer]);
+
+  const bumpPreviewPill = useCallback(() => {
+    setPreviewPillVisible(true);
+    schedulePreviewPillHide();
+  }, [schedulePreviewPillHide]);
+
+  useEffect(() => {
+    if (isPillInteractionActive) {
+      setPreviewPillVisible(true);
+      clearPreviewPillTimer();
+    } else if (previewPillVisible) {
+      schedulePreviewPillHide();
+    }
+  }, [
+    isPillInteractionActive,
+    previewPillVisible,
+    clearPreviewPillTimer,
+    schedulePreviewPillHide,
+  ]);
+
+  useEffect(() => {
+    if (!isEditingPage) return;
+    const input = pageInputRef.current;
+    if (input) {
+      input.focus();
+      input.select();
+    }
+  }, [isEditingPage]);
+
+  useEffect(() => {
+    if (!pdfData || captureMode || showCapturedRegionCallout) {
+      setIsPillHovered(false);
+      setIsPillFocused(false);
+      setZoomSelectOpen(false);
+      setFidelityPopoverOpen(false);
+    }
+  }, [pdfData, captureMode, showCapturedRegionCallout]);
 
   useEffect(() => {
     return () => {
-      if (previewPillTimerRef.current) {
-        clearTimeout(previewPillTimerRef.current);
-      }
+      clearPreviewPillTimer();
     };
-  }, []);
+  }, [clearPreviewPillTimer]);
 
   // Highlight annotations
   const addHighlight = useAnnotationStore((s) => s.addHighlight);
@@ -1168,8 +1279,9 @@ export function PdfPreview() {
       if (currentRootFileId) {
         setCompiledPageCount(currentRootFileId, pages);
       }
+      bumpPreviewPill();
     },
-    [currentRootFileId, setCompiledPageCount],
+    [currentRootFileId, setCompiledPageCount, bumpPreviewPill],
   );
 
   const handleScaleChange = useCallback(
@@ -1900,16 +2012,21 @@ export function PdfPreview() {
       className="@container/pv relative flex h-full flex-col bg-muted/50"
     >
       <div className="flex h-[calc(var(--workspace-topbar-height)+var(--titlebar-height))] min-w-0 shrink-0 items-center border-border border-b bg-background">
-        <div className="scrollbar-none flex min-w-0 flex-1 flex-nowrap items-center gap-1.5 overflow-x-auto px-2">
+        <div className="flex min-w-0 flex-1 flex-nowrap items-center @[30rem]/pv:gap-1.5 gap-1 overflow-hidden px-2">
           <ToolbarGroup className={cn("shrink-0", PDF_TOOLBAR_GROUP)}>
             <CompilerSelect />
           </ToolbarGroup>
           {currentCompileRoot && (
-            <ToolbarGroup className={cn("shrink-0", PDF_TOOLBAR_GROUP)}>
-              <div className="flex items-center gap-1.5 px-1">
+            <ToolbarGroup
+              className={cn(
+                "min-w-0 @[30rem]/pv:max-w-[9rem] @[45rem]/pv:max-w-[15rem] max-w-[6.5rem] shrink overflow-hidden",
+                PDF_TOOLBAR_GROUP,
+              )}
+            >
+              <div className="flex min-w-0 items-center gap-1.5 px-1">
                 <span
                   className={cn(
-                    "@[40rem]/pv:flex hidden items-center gap-1 px-1 font-medium uppercase tracking-wide",
+                    "@[60rem]/pv:flex hidden shrink-0 items-center gap-1 px-1 font-medium uppercase tracking-wide",
                     PDF_TOOLBAR_HINT,
                   )}
                 >
@@ -1937,7 +2054,7 @@ export function PdfPreview() {
                   >
                     <SelectTrigger
                       size="sm"
-                      className="h-8! @[40rem]/pv:w-[17rem] w-[13rem] max-w-[20rem] border-0 bg-muted/40 px-2 shadow-none hover:bg-accent"
+                      className="h-8! w-auto min-w-0 @[30rem]/pv:max-w-[10rem] @[42rem]/pv:max-w-[15rem] max-w-[6rem] border-0 bg-muted/40 px-2 shadow-none hover:bg-accent"
                       title="Compile / preview target"
                     >
                       <SelectValue asChild>
@@ -2006,7 +2123,7 @@ export function PdfPreview() {
                   </Select>
                 ) : (
                   <div
-                    className="flex h-8 min-w-0 items-center px-2"
+                    className="flex h-7 min-w-0 items-center px-1"
                     title="Compile / preview target"
                   >
                     <CompilePreviewTargetTrigger
@@ -2022,7 +2139,7 @@ export function PdfPreview() {
             <Button
               variant={autoCompile ? "default" : "ghost"}
               size="sm"
-              className="h-7 gap-1.5 @[42rem]/pv:px-2.5 px-2 text-xs"
+              className="h-7 gap-1 @[30rem]/pv:px-2 px-1.5 text-xs"
               onClick={() => setAutoCompile(!autoCompile)}
               aria-pressed={autoCompile}
               aria-label={
@@ -2037,7 +2154,7 @@ export function PdfPreview() {
               }
             >
               <ZapIcon className="size-3.5" />
-              <span className="@[42rem]/pv:inline hidden">Auto</span>
+              <span className="@[30rem]/pv:inline hidden">Auto</span>
             </Button>
           </ToolbarGroup>
           {(() => {
@@ -2061,7 +2178,7 @@ export function PdfPreview() {
                 variant="ghost"
                 size="sm"
                 className={cn(
-                  "h-7 shrink-0 gap-1.5 @[42rem]/pv:px-2.5 px-2 text-xs",
+                  "h-7 shrink-0 gap-1 @[34rem]/pv:px-2 px-1.5 text-xs",
                   hasError && "text-destructive hover:text-destructive",
                 )}
                 onClick={() => handleCompile(true)}
@@ -2080,266 +2197,424 @@ export function PdfPreview() {
                 ) : (
                   <RefreshCwIcon className="size-3.5" />
                 )}
-                <span className="@[38rem]/pv:inline hidden">{label}</span>
+                <span className="@[34rem]/pv:inline hidden">{label}</span>
               </Button>
             );
           })()}
 
           <div
-            className="mx-0.5 @[48rem]/pv:block hidden h-5 w-px shrink-0 bg-border/60"
+            className="mx-0.5 @[42rem]/pv:block hidden h-5 w-px shrink-0 bg-border/60"
             aria-hidden
           />
 
-          {pdfData && (
-            <>
-              <span
-                className={cn(
-                  "@[52rem]/pv:inline hidden shrink-0",
-                  PDF_TOOLBAR_HINT,
+          <div className="ml-auto flex shrink-0 items-center @[30rem]/pv:gap-1.5 gap-1">
+            {pdfData && (
+              <>
+                <span
+                  className={cn(
+                    "@[56rem]/pv:inline hidden shrink-0",
+                    PDF_TOOLBAR_HINT,
+                  )}
+                  title={`${SYNCTEX_HINT} or double-click PDF → source · ${IS_MAC ? "⌘⇧J" : "Ctrl+Shift+J"} source → PDF`}
+                >
+                  {SYNCTEX_HINT} → source · {IS_MAC ? "⌘⇧J" : "Ctrl+Shift+J"} →
+                  PDF
+                </span>
+
+                {!isCompactToolbar && (
+                  <>
+                    <Button
+                      variant={pdfDarkMode ? "default" : "ghost"}
+                      size="icon"
+                      className="size-7 shrink-0"
+                      onClick={() => setPdfDarkMode(!pdfDarkMode)}
+                      aria-pressed={pdfDarkMode}
+                      aria-label={
+                        pdfDarkMode
+                          ? "Turn off PDF dark mode"
+                          : "Turn on PDF dark mode"
+                      }
+                      title={
+                        pdfDarkMode
+                          ? "PDF dark mode on (invert page colors)"
+                          : "PDF dark mode off"
+                      }
+                    >
+                      <MoonIcon className="size-3.5" />
+                    </Button>
+
+                    {/* Highlighter color picker */}
+                    <Popover>
+                      <PopoverTrigger asChild>
+                        <Button
+                          variant="ghost"
+                          size="icon"
+                          className="relative size-7 shrink-0"
+                          aria-label="Highlight color"
+                          title="Highlight color (select text, then choose Highlight)"
+                        >
+                          <HighlighterIcon
+                            className="size-3.5"
+                            style={{
+                              color: getHighlightColor(activeColorId).css,
+                            }}
+                          />
+                          {highlightCount > 0 && (
+                            <span className="absolute -top-0.5 -right-0.5 flex h-3.5 min-w-3.5 items-center justify-center rounded-full bg-primary px-0.5 font-medium text-[9px] text-primary-foreground tabular-nums">
+                              {highlightCount}
+                            </span>
+                          )}
+                        </Button>
+                      </PopoverTrigger>
+                      <PopoverContent align="end" className="w-48 p-2">
+                        <div className="mb-1.5 px-1 font-medium text-muted-foreground text-xs">
+                          Highlight color
+                        </div>
+                        <div className="flex items-center gap-1.5 px-1">
+                          {HIGHLIGHT_COLORS.map((c) => (
+                            <button
+                              key={c.id}
+                              type="button"
+                              onClick={() => setActiveColor(c.id)}
+                              className={cn(
+                                "size-7 rounded-full border transition-transform hover:scale-110",
+                                activeColorId === c.id
+                                  ? "border-foreground ring-2 ring-ring/40"
+                                  : "border-border",
+                              )}
+                              style={{ backgroundColor: c.css }}
+                              title={c.label}
+                              aria-label={c.label}
+                              aria-pressed={activeColorId === c.id}
+                            />
+                          ))}
+                        </div>
+                        <p className="mt-2 px-1 text-[11px] text-muted-foreground leading-snug">
+                          Select text, then click{" "}
+                          <span className="font-medium">Highlight</span> or
+                          press{" "}
+                          <span className="font-medium">
+                            {IS_MAC ? "⇧⌘H" : "Ctrl+Shift+H"}
+                          </span>
+                          . Add notes per highlight; Export saves them into the
+                          PDF.
+                        </p>
+                        {highlightCount > 0 && currentRootFileId && (
+                          <button
+                            type="button"
+                            onClick={() => clearHighlights(currentRootFileId)}
+                            className="mt-2 flex w-full items-center gap-1.5 rounded-md px-2 py-1.5 text-destructive text-xs transition-colors hover:bg-destructive/10"
+                          >
+                            <Trash2Icon className="size-3.5" />
+                            Clear {highlightCount}{" "}
+                            {highlightCount === 1 ? "highlight" : "highlights"}
+                          </button>
+                        )}
+                      </PopoverContent>
+                    </Popover>
+                  </>
                 )}
-                title={`${SYNCTEX_HINT} or double-click PDF → source · ${IS_MAC ? "⌘⇧J" : "Ctrl+Shift+J"} source → PDF`}
-              >
-                {SYNCTEX_HINT} → source · {IS_MAC ? "⌘⇧J" : "Ctrl+Shift+J"} →
-                PDF
-              </span>
 
-              <Button
-                variant={pdfDarkMode ? "default" : "ghost"}
-                size="icon"
-                className="size-7 shrink-0"
-                onClick={() => setPdfDarkMode(!pdfDarkMode)}
-                aria-pressed={pdfDarkMode}
-                aria-label={
-                  pdfDarkMode
-                    ? "Turn off PDF dark mode"
-                    : "Turn on PDF dark mode"
-                }
-                title={
-                  pdfDarkMode
-                    ? "PDF dark mode on (invert page colors)"
-                    : "PDF dark mode off"
-                }
-              >
-                <MoonIcon className="size-3.5" />
-              </Button>
+                {/* Capture mode */}
+                <Button
+                  variant={captureMode ? "default" : "secondary"}
+                  size="sm"
+                  className={`h-7 shrink-0 gap-1.5 @[28rem]/pv:px-2.5 px-1.5 text-xs ${
+                    captureMode
+                      ? "ring-2 ring-primary/30"
+                      : "bg-foreground text-background hover:bg-foreground/90"
+                  }`}
+                  onClick={() => setCaptureMode(!captureMode)}
+                  aria-label={`Capture & Ask (${CAPTURE_HINT})`}
+                  title={`Capture & Ask (${CAPTURE_HINT})`}
+                >
+                  <CrosshairIcon className="size-3.5 shrink-0" />
+                  <span className="@[28rem]/pv:inline hidden">
+                    Capture & Ask
+                  </span>
+                  <kbd className="pointer-events-none ml-0.5 @[46rem]/pv:inline hidden rounded border border-background/30 bg-background/20 px-1 py-0.5 font-medium text-[10px] text-background leading-none">
+                    {CAPTURE_HINT}
+                  </kbd>
+                </Button>
 
-              {/* Highlighter color picker */}
-              <Popover>
+                {/* Export */}
+                <Button
+                  variant="ghost"
+                  size="icon"
+                  className="size-7 shrink-0"
+                  onClick={handleExport}
+                  disabled={isExporting}
+                  aria-label={
+                    highlightCount > 0
+                      ? `Export PDF with ${highlightCount} ${
+                          highlightCount === 1 ? "highlight" : "highlights"
+                        }`
+                      : "Export PDF"
+                  }
+                  title={
+                    highlightCount > 0
+                      ? `Export PDF with ${highlightCount} ${
+                          highlightCount === 1 ? "highlight" : "highlights"
+                        }`
+                      : "Export PDF"
+                  }
+                >
+                  {isExporting ? (
+                    <Loader2Icon className="size-3.5 animate-spin" />
+                  ) : (
+                    <DownloadIcon className="size-3.5" />
+                  )}
+                </Button>
+
+                {/* AI summarize (page / document) */}
+                {aiSummarize && canUseAiAssist() && (
+                  <Popover
+                    open={summaryOpen}
+                    onOpenChange={(open) => {
+                      setSummaryOpen(open);
+                      if (!open) {
+                        // Cancel any in-flight summarize and clear pending state.
+                        summaryRequestRef.current++;
+                        setSummarizing(false);
+                      }
+                    }}
+                  >
+                    {isCompactToolbar ? (
+                      <PopoverAnchor asChild>
+                        <span className="sr-only" aria-hidden />
+                      </PopoverAnchor>
+                    ) : (
+                      <PopoverTrigger asChild>
+                        <Button
+                          variant="ghost"
+                          size="sm"
+                          className="h-7 shrink-0 gap-1.5 @[50rem]/pv:px-2.5 px-2 text-xs"
+                          onClick={() => {
+                            // Default to summarizing the current page on open.
+                            if (!summaryOpen) void runSummarize("page");
+                          }}
+                          title="Summarize page or document with AI"
+                          aria-label="Summarize page or document with AI"
+                        >
+                          {summarizing ? (
+                            <Loader2Icon className="size-3.5 animate-spin" />
+                          ) : (
+                            <SparklesIcon className="size-3.5" />
+                          )}
+                          <span className="@[50rem]/pv:inline hidden">
+                            Summarize
+                          </span>
+                        </Button>
+                      </PopoverTrigger>
+                    )}
+                    <PopoverContent align="end" className="w-80 p-3">
+                      <div className="mb-2 flex items-center gap-1.5 font-medium text-muted-foreground text-xs uppercase tracking-wide">
+                        <SparklesIcon className="size-3.5" />
+                        AI summary
+                      </div>
+                      <div className="mb-2 flex items-center gap-1.5">
+                        <Button
+                          variant={
+                            summaryScope === "page" ? "default" : "outline"
+                          }
+                          size="sm"
+                          className="h-7 flex-1 text-xs"
+                          disabled={summarizing}
+                          onClick={() => void runSummarize("page")}
+                        >
+                          This page
+                        </Button>
+                        <Button
+                          variant={
+                            summaryScope === "document" ? "default" : "outline"
+                          }
+                          size="sm"
+                          className="h-7 flex-1 text-xs"
+                          disabled={summarizing}
+                          onClick={() => void runSummarize("document")}
+                        >
+                          Whole document
+                        </Button>
+                      </div>
+                      <div className="max-h-72 overflow-y-auto rounded-md border border-border bg-muted/30 p-2.5 text-foreground text-sm">
+                        {summarizing ? (
+                          <div className="flex items-center gap-2 text-muted-foreground">
+                            <Loader2Icon className="size-3.5 animate-spin" />
+                            Summarizing
+                            {summaryScope === "document"
+                              ? " document…"
+                              : " page…"}
+                          </div>
+                        ) : pageSummary ? (
+                          <div className="whitespace-pre-wrap">
+                            {pageSummary}
+                          </div>
+                        ) : (
+                          <div className="text-muted-foreground">
+                            No summary yet.
+                          </div>
+                        )}
+                      </div>
+                    </PopoverContent>
+                  </Popover>
+                )}
+              </>
+            )}
+
+            <Popover open={historyOpen} onOpenChange={setHistoryOpen}>
+              {isCompactToolbar ? (
+                <PopoverAnchor asChild>
+                  <span className="sr-only" aria-hidden />
+                </PopoverAnchor>
+              ) : (
                 <PopoverTrigger asChild>
                   <Button
                     variant="ghost"
                     size="icon"
-                    className="relative size-7 shrink-0"
-                    aria-label="Highlight color"
-                    title="Highlight color (select text, then choose Highlight)"
+                    className="size-7 shrink-0"
+                    title="History"
+                    aria-label="History"
                   >
-                    <HighlighterIcon
-                      className="size-3.5"
-                      style={{ color: getHighlightColor(activeColorId).css }}
-                    />
-                    {highlightCount > 0 && (
-                      <span className="absolute -top-0.5 -right-0.5 flex h-3.5 min-w-3.5 items-center justify-center rounded-full bg-primary px-0.5 font-medium text-[9px] text-primary-foreground tabular-nums">
-                        {highlightCount}
-                      </span>
-                    )}
+                    <HistoryIcon className="size-3.5" />
                   </Button>
                 </PopoverTrigger>
-                <PopoverContent align="end" className="w-48 p-2">
-                  <div className="mb-1.5 px-1 font-medium text-muted-foreground text-xs">
-                    Highlight color
-                  </div>
-                  <div className="flex items-center gap-1.5 px-1">
-                    {HIGHLIGHT_COLORS.map((c) => (
-                      <button
-                        key={c.id}
-                        type="button"
-                        onClick={() => setActiveColor(c.id)}
-                        className={cn(
-                          "size-7 rounded-full border transition-transform hover:scale-110",
-                          activeColorId === c.id
-                            ? "border-foreground ring-2 ring-ring/40"
-                            : "border-border",
-                        )}
-                        style={{ backgroundColor: c.css }}
-                        title={c.label}
-                        aria-label={c.label}
-                        aria-pressed={activeColorId === c.id}
-                      />
-                    ))}
-                  </div>
-                  <p className="mt-2 px-1 text-[11px] text-muted-foreground leading-snug">
-                    Select text, then click{" "}
-                    <span className="font-medium">Highlight</span> or press{" "}
-                    <span className="font-medium">
-                      {IS_MAC ? "⇧⌘H" : "Ctrl+Shift+H"}
-                    </span>
-                    . Add notes per highlight; Export saves them into the PDF.
-                  </p>
-                  {highlightCount > 0 && currentRootFileId && (
-                    <button
-                      type="button"
-                      onClick={() => clearHighlights(currentRootFileId)}
-                      className="mt-2 flex w-full items-center gap-1.5 rounded-md px-2 py-1.5 text-destructive text-xs transition-colors hover:bg-destructive/10"
-                    >
-                      <Trash2Icon className="size-3.5" />
-                      Clear {highlightCount}{" "}
-                      {highlightCount === 1 ? "highlight" : "highlights"}
-                    </button>
-                  )}
-                </PopoverContent>
-              </Popover>
+              )}
+              <PopoverContent align="end" className="w-96">
+                <HistoryPanel maxHeight="max-h-[32rem]" />
+              </PopoverContent>
+            </Popover>
 
-              {/* Capture mode */}
-              <Button
-                variant={captureMode ? "default" : "secondary"}
-                size="sm"
-                className={`h-7 shrink-0 gap-1.5 @[56rem]/pv:px-2.5 px-2 text-xs ${
-                  captureMode
-                    ? "ring-2 ring-primary/30"
-                    : "bg-foreground text-background hover:bg-foreground/90"
-                }`}
-                onClick={() => setCaptureMode(!captureMode)}
-                aria-label={`Capture & Ask (${CAPTURE_HINT})`}
-                title={`Capture & Ask (${CAPTURE_HINT})`}
-              >
-                <CrosshairIcon className="size-3.5 shrink-0" />
-                <span className="@[56rem]/pv:inline hidden">Capture & Ask</span>
-                <kbd className="pointer-events-none ml-0.5 @[64rem]/pv:inline hidden rounded border border-background/30 bg-background/20 px-1 py-0.5 font-medium text-[10px] text-background leading-none">
-                  {CAPTURE_HINT}
-                </kbd>
-              </Button>
-
-              {/* Export */}
-              <Button
-                variant="ghost"
-                size="icon"
-                className="size-7 shrink-0"
-                onClick={handleExport}
-                disabled={isExporting}
-                aria-label={
-                  highlightCount > 0
-                    ? `Export PDF with ${highlightCount} ${
-                        highlightCount === 1 ? "highlight" : "highlights"
-                      }`
-                    : "Export PDF"
-                }
-                title={
-                  highlightCount > 0
-                    ? `Export PDF with ${highlightCount} ${
-                        highlightCount === 1 ? "highlight" : "highlights"
-                      }`
-                    : "Export PDF"
-                }
-              >
-                {isExporting ? (
-                  <Loader2Icon className="size-3.5 animate-spin" />
-                ) : (
-                  <DownloadIcon className="size-3.5" />
-                )}
-              </Button>
-
-              {/* AI summarize (page / document) */}
-              {aiSummarize && canUseAiAssist() && (
-                <Popover
-                  open={summaryOpen}
-                  onOpenChange={(open) => {
-                    setSummaryOpen(open);
-                    if (!open) {
-                      // Cancel any in-flight summarize and clear pending state.
-                      summaryRequestRef.current++;
-                      setSummarizing(false);
+            {isCompactToolbar && (
+              <DropdownMenu>
+                <DropdownMenuTrigger asChild>
+                  <Button
+                    variant="ghost"
+                    size="icon"
+                    className="size-7 shrink-0"
+                    title="More options"
+                    aria-label="More preview actions"
+                  >
+                    <MoreVerticalIcon className="size-3.5" />
+                  </Button>
+                </DropdownMenuTrigger>
+                <DropdownMenuContent
+                  align="end"
+                  className="w-52"
+                  onCloseAutoFocus={(e) => {
+                    if (pendingPopoverOpenRef.current) {
+                      e.preventDefault();
+                      pendingPopoverOpenRef.current = false;
                     }
                   }}
                 >
-                  <PopoverTrigger asChild>
-                    <Button
-                      variant="ghost"
-                      size="sm"
-                      className="h-7 shrink-0 gap-1.5 @[56rem]/pv:px-2.5 px-2 text-xs"
-                      onClick={() => {
-                        // Default to summarizing the current page on open.
-                        if (!summaryOpen) void runSummarize("page");
-                      }}
-                      title="Summarize page or document with AI"
-                      aria-label="Summarize page or document with AI"
-                    >
-                      {summarizing ? (
-                        <Loader2Icon className="size-3.5 animate-spin" />
-                      ) : (
-                        <SparklesIcon className="size-3.5" />
-                      )}
-                      <span className="@[56rem]/pv:inline hidden">
-                        Summarize
-                      </span>
-                    </Button>
-                  </PopoverTrigger>
-                  <PopoverContent align="end" className="w-80 p-3">
-                    <div className="mb-2 flex items-center gap-1.5 font-medium text-muted-foreground text-xs uppercase tracking-wide">
-                      <SparklesIcon className="size-3.5" />
-                      AI summary
-                    </div>
-                    <div className="mb-2 flex items-center gap-1.5">
-                      <Button
-                        variant={
-                          summaryScope === "page" ? "default" : "outline"
+                  {pdfData && (
+                    <>
+                      <DropdownMenuItem
+                        aria-label={
+                          pdfDarkMode
+                            ? "Turn off PDF dark mode"
+                            : "Turn on PDF dark mode"
                         }
-                        size="sm"
-                        className="h-7 flex-1 text-xs"
-                        disabled={summarizing}
-                        onClick={() => void runSummarize("page")}
+                        aria-pressed={pdfDarkMode}
+                        onSelect={() => setPdfDarkMode(!pdfDarkMode)}
                       >
-                        This page
-                      </Button>
-                      <Button
-                        variant={
-                          summaryScope === "document" ? "default" : "outline"
-                        }
-                        size="sm"
-                        className="h-7 flex-1 text-xs"
-                        disabled={summarizing}
-                        onClick={() => void runSummarize("document")}
-                      >
-                        Whole document
-                      </Button>
-                    </div>
-                    <div className="max-h-72 overflow-y-auto rounded-md border border-border bg-muted/30 p-2.5 text-foreground text-sm">
-                      {summarizing ? (
-                        <div className="flex items-center gap-2 text-muted-foreground">
-                          <Loader2Icon className="size-3.5 animate-spin" />
-                          Summarizing
-                          {summaryScope === "document"
-                            ? " document…"
-                            : " page…"}
-                        </div>
-                      ) : pageSummary ? (
-                        <div className="whitespace-pre-wrap">{pageSummary}</div>
-                      ) : (
-                        <div className="text-muted-foreground">
-                          No summary yet.
-                        </div>
+                        <MoonIcon className="size-3.5" />
+                        <span className="flex-1">PDF dark mode</span>
+                        {pdfDarkMode && <CheckIcon className="size-3.5" />}
+                      </DropdownMenuItem>
+
+                      <DropdownMenuSub>
+                        <DropdownMenuSubTrigger aria-label="Highlight color">
+                          <HighlighterIcon
+                            className="size-3.5"
+                            style={{
+                              color: getHighlightColor(activeColorId).css,
+                            }}
+                          />
+                          <span className="flex-1">Highlight color</span>
+                          {highlightCount > 0 && (
+                            <span className="rounded-full bg-primary px-1.5 py-0.5 font-medium text-[10px] text-primary-foreground tabular-nums leading-none">
+                              {highlightCount}
+                            </span>
+                          )}
+                        </DropdownMenuSubTrigger>
+                        <DropdownMenuSubContent className="w-44">
+                          {HIGHLIGHT_COLORS.map((c) => (
+                            <DropdownMenuItem
+                              key={c.id}
+                              aria-label={c.label}
+                              aria-pressed={activeColorId === c.id}
+                              onSelect={() => setActiveColor(c.id)}
+                            >
+                              <span
+                                className="size-3.5 shrink-0 rounded-full border border-border"
+                                style={{ backgroundColor: c.css }}
+                                aria-hidden
+                              />
+                              <span className="flex-1">{c.label}</span>
+                              {activeColorId === c.id && (
+                                <CheckIcon className="size-3.5" />
+                              )}
+                            </DropdownMenuItem>
+                          ))}
+                          {highlightCount > 0 && currentRootFileId && (
+                            <>
+                              <DropdownMenuSeparator />
+                              <DropdownMenuItem
+                                variant="destructive"
+                                onSelect={() =>
+                                  clearHighlights(currentRootFileId)
+                                }
+                              >
+                                <Trash2Icon className="size-3.5" />
+                                Clear {highlightCount}{" "}
+                                {highlightCount === 1
+                                  ? "highlight"
+                                  : "highlights"}
+                              </DropdownMenuItem>
+                            </>
+                          )}
+                        </DropdownMenuSubContent>
+                      </DropdownMenuSub>
+
+                      {aiSummarize && canUseAiAssist() && (
+                        <DropdownMenuItem
+                          aria-label="Summarize page or document with AI"
+                          onSelect={() => {
+                            pendingPopoverOpenRef.current = true;
+                            if (!summaryOpen) {
+                              void runSummarize("page");
+                            } else {
+                              setSummaryOpen(true);
+                            }
+                          }}
+                        >
+                          {summarizing ? (
+                            <Loader2Icon className="size-3.5 animate-spin" />
+                          ) : (
+                            <SparklesIcon className="size-3.5" />
+                          )}
+                          <span>Summarize with AI</span>
+                        </DropdownMenuItem>
                       )}
-                    </div>
-                  </PopoverContent>
-                </Popover>
-              )}
-            </>
-          )}
-          <Popover>
-            <PopoverTrigger asChild>
-              <Button
-                variant="ghost"
-                size="icon"
-                className="size-7 shrink-0"
-                title="History"
-                aria-label="History"
-              >
-                <HistoryIcon className="size-3.5" />
-              </Button>
-            </PopoverTrigger>
-            <PopoverContent align="end" className="w-96">
-              <HistoryPanel maxHeight="max-h-[32rem]" />
-            </PopoverContent>
-          </Popover>
+
+                      <DropdownMenuSeparator />
+                    </>
+                  )}
+                  <DropdownMenuItem
+                    aria-label="History"
+                    onSelect={() => {
+                      pendingPopoverOpenRef.current = true;
+                      setHistoryOpen(true);
+                    }}
+                  >
+                    <HistoryIcon className="size-3.5" />
+                    <span>History</span>
+                  </DropdownMenuItem>
+                </DropdownMenuContent>
+              </DropdownMenu>
+            )}
+          </div>
         </div>
         <div
           data-tauri-drag-region
@@ -2349,153 +2624,195 @@ export function PdfPreview() {
       </div>
       {renderContent()}
       {/* Page + zoom floating pill */}
-      {pdfData && !captureMode && (
-        <div className="pointer-events-none absolute inset-x-0 bottom-6 z-20 flex justify-center focus-within:pointer-events-auto">
+      {pdfData && !captureMode && !showCapturedRegionCallout && (
+        <>
           <div
+            data-testid="preview-pill-hover-zone"
+            aria-hidden
             className={cn(
-              "flex items-center gap-1.5 rounded-full border border-border/60 bg-background/90 py-1.5 pr-2 pl-1.5 shadow-lg backdrop-blur-sm transition-opacity duration-500 ease-in-out focus-within:pointer-events-auto focus-within:opacity-100",
+              "absolute inset-x-0 bottom-0 z-10 h-16",
               previewPillVisible
-                ? "pointer-events-auto opacity-100"
-                : "opacity-0",
+                ? "pointer-events-none"
+                : "pointer-events-auto",
             )}
             onMouseEnter={bumpPreviewPill}
-            onFocusCapture={bumpPreviewPill}
-          >
-            <Button
-              variant="ghost"
-              size="icon"
-              className="size-9 shrink-0 rounded-full"
-              onClick={() => {
-                goToPage(currentPage - 1);
-                bumpPreviewPill();
-              }}
-              disabled={currentPage <= 1}
-              title="Previous page"
-              aria-label="Previous page"
-            >
-              <ChevronUpIcon className="size-4" />
-            </Button>
-            <div className="flex shrink-0 items-center gap-1 px-1 text-sm tabular-nums">
-              {isEditingPage ? (
-                <input
-                  type="text"
-                  inputMode="numeric"
-                  aria-label="Page number"
-                  className="h-8 w-10 rounded-full border border-border bg-background text-center text-foreground text-sm outline-none focus:ring-1 focus:ring-ring"
-                  value={pageInputValue}
-                  onChange={(e) => setPageInputValue(e.target.value)}
-                  onBlur={handlePageInputCommit}
-                  onKeyDown={(e) => {
-                    if (e.key === "Enter") handlePageInputCommit();
-                    if (e.key === "Escape") {
-                      setIsEditingPage(false);
-                      setPageInputValue(String(currentPage));
-                    }
-                  }}
-                />
-              ) : (
-                <button
-                  type="button"
-                  className="flex h-8 min-w-8 items-center justify-center rounded-full px-2 text-foreground hover:bg-muted"
-                  onClick={() => {
-                    setIsEditingPage(true);
-                    setPageInputValue(String(currentPage));
-                    bumpPreviewPill();
-                  }}
-                  title="Click to jump to page"
-                  aria-label="Jump to page"
-                >
-                  {currentPage}
-                </button>
+            onMouseMove={bumpPreviewPill}
+          />
+          <div className="pointer-events-none absolute inset-x-0 bottom-6 z-20 flex justify-center focus-within:pointer-events-auto">
+            <div
+              data-testid="preview-floating-pill"
+              data-visible={previewPillVisible ? "true" : "false"}
+              className={cn(
+                "flex items-center gap-1.5 rounded-full border border-border/60 bg-background/90 py-1.5 pr-2 pl-1.5 shadow-lg backdrop-blur-sm transition-opacity duration-500 ease-in-out focus-within:pointer-events-auto focus-within:opacity-100",
+                previewPillVisible
+                  ? "pointer-events-auto opacity-100"
+                  : "opacity-0",
               )}
-              <span className={PDF_TOOLBAR_MUTED}>/</span>
-              <span
-                className={cn(
-                  "flex h-8 min-w-8 items-center justify-center",
-                  PDF_TOOLBAR_MUTED,
-                )}
-              >
-                {numPages}
-              </span>
-              <PaginationFidelityBadge report={buildReport} />
-            </div>
-            <Button
-              variant="ghost"
-              size="icon"
-              className="size-9 shrink-0 rounded-full"
-              onClick={() => {
-                goToPage(currentPage + 1);
+              onMouseEnter={() => {
+                setIsPillHovered(true);
                 bumpPreviewPill();
               }}
-              disabled={currentPage >= numPages}
-              title="Next page"
-              aria-label="Next page"
-            >
-              <ChevronDownIcon className="size-4" />
-            </Button>
-
-            <div className="mx-1 h-7 w-px shrink-0 bg-border/60" aria-hidden />
-
-            <Button
-              variant="ghost"
-              size="icon"
-              className="size-9 shrink-0 rounded-full"
-              onClick={zoomOut}
-              disabled={scale <= 0.25}
-              title="Zoom out"
-              aria-label="Zoom out"
-            >
-              <MinusIcon className="size-4" />
-            </Button>
-            <Select
-              value={zoomSelectValue(fitMode, scale)}
-              onValueChange={(v) => {
-                if (v === "fit-width" || v === "fit-height") {
-                  setFitMode(v);
-                } else {
-                  setFitMode(null);
-                  setScale(Number(v));
+              onMouseMove={() => {
+                if (!isPillHovered) setIsPillHovered(true);
+              }}
+              onMouseLeave={() => {
+                setIsPillHovered(false);
+              }}
+              onFocusCapture={() => {
+                setIsPillFocused(true);
+                bumpPreviewPill();
+              }}
+              onBlurCapture={(e) => {
+                if (!e.currentTarget.contains(e.relatedTarget as Node | null)) {
+                  setIsPillFocused(false);
                 }
-                bumpPreviewPill();
               }}
             >
-              <SelectTrigger
-                size="sm"
-                aria-label="Zoom level"
-                className="h-9! w-[6.25rem] shrink-0 rounded-full border-0 bg-transparent text-sm shadow-none hover:bg-accent"
+              <Button
+                variant="ghost"
+                size="icon"
+                className="size-9 shrink-0 rounded-full"
+                onClick={() => {
+                  goToPage(currentPage - 1);
+                  bumpPreviewPill();
+                }}
+                disabled={currentPage <= 1}
+                title="Previous page"
+                aria-label="Previous page"
               >
-                <SelectValue>
-                  {fitMode === "fit-width"
-                    ? "Fit width"
-                    : fitMode === "fit-height"
-                      ? "Fit height"
-                      : `${Math.round(scale * 100)}%`}
-                </SelectValue>
-              </SelectTrigger>
-              <SelectContent position="popper" align="center">
-                <SelectItem value="fit-width">Fit to width</SelectItem>
-                <SelectItem value="fit-height">Fit to height</SelectItem>
-                <SelectSeparator />
-                {ZOOM_OPTIONS.map((opt) => (
-                  <SelectItem key={opt.value} value={opt.value}>
-                    {opt.label}
-                  </SelectItem>
-                ))}
-              </SelectContent>
-            </Select>
-            <Button
-              variant="ghost"
-              size="icon"
-              className="size-9 shrink-0 rounded-full"
-              onClick={zoomIn}
-              disabled={scale >= 4}
-              title="Zoom in"
-              aria-label="Zoom in"
-            >
-              <PlusIcon className="size-4" />
-            </Button>
+                <ChevronUpIcon className="size-4" />
+              </Button>
+              <div className="flex shrink-0 items-center gap-1 px-1 text-sm tabular-nums">
+                {isEditingPage ? (
+                  <input
+                    ref={pageInputRef}
+                    type="text"
+                    inputMode="numeric"
+                    aria-label="Page number"
+                    className="h-8 w-10 rounded-full border border-border bg-background text-center text-foreground text-sm outline-none focus:ring-1 focus:ring-ring"
+                    value={pageInputValue}
+                    onChange={(e) => setPageInputValue(e.target.value)}
+                    onBlur={handlePageInputCommit}
+                    onKeyDown={(e) => {
+                      if (e.key === "Enter") handlePageInputCommit();
+                      if (e.key === "Escape") {
+                        setIsEditingPage(false);
+                        setPageInputValue(String(currentPage));
+                      }
+                    }}
+                  />
+                ) : (
+                  <button
+                    type="button"
+                    className="flex h-8 min-w-8 items-center justify-center rounded-full px-2 text-foreground hover:bg-muted"
+                    onClick={() => {
+                      setIsEditingPage(true);
+                      setPageInputValue(String(currentPage));
+                      bumpPreviewPill();
+                    }}
+                    title="Click to jump to page"
+                    aria-label="Jump to page"
+                  >
+                    {currentPage}
+                  </button>
+                )}
+                <span className={PDF_TOOLBAR_MUTED}>/</span>
+                <span
+                  className={cn(
+                    "flex h-8 min-w-8 items-center justify-center",
+                    PDF_TOOLBAR_MUTED,
+                  )}
+                >
+                  {numPages}
+                </span>
+                <PaginationFidelityBadge
+                  report={buildReport}
+                  onOpenChange={setFidelityPopoverOpen}
+                />
+              </div>
+              <Button
+                variant="ghost"
+                size="icon"
+                className="size-9 shrink-0 rounded-full"
+                onClick={() => {
+                  goToPage(currentPage + 1);
+                  bumpPreviewPill();
+                }}
+                disabled={currentPage >= numPages}
+                title="Next page"
+                aria-label="Next page"
+              >
+                <ChevronDownIcon className="size-4" />
+              </Button>
+
+              <div
+                className="mx-1 h-7 w-px shrink-0 bg-border/60"
+                aria-hidden
+              />
+
+              <Button
+                variant="ghost"
+                size="icon"
+                className="size-9 shrink-0 rounded-full"
+                onClick={zoomOut}
+                disabled={scale <= 0.25}
+                title="Zoom out"
+                aria-label="Zoom out"
+              >
+                <MinusIcon className="size-4" />
+              </Button>
+              <Select
+                open={zoomSelectOpen}
+                onOpenChange={setZoomSelectOpen}
+                value={zoomSelectValue(fitMode, scale)}
+                onValueChange={(v) => {
+                  if (v === "fit-width" || v === "fit-height") {
+                    setFitMode(v);
+                  } else {
+                    setFitMode(null);
+                    setScale(Number(v));
+                  }
+                  bumpPreviewPill();
+                }}
+              >
+                <SelectTrigger
+                  size="sm"
+                  aria-label="Zoom level"
+                  className="h-9! w-[6.25rem] shrink-0 rounded-full border-0 bg-transparent text-sm shadow-none hover:bg-accent"
+                >
+                  <SelectValue>
+                    {fitMode === "fit-width"
+                      ? "Fit width"
+                      : fitMode === "fit-height"
+                        ? "Fit height"
+                        : `${Math.round(scale * 100)}%`}
+                  </SelectValue>
+                </SelectTrigger>
+                <SelectContent position="popper" align="center">
+                  <SelectItem value="fit-width">Fit to width</SelectItem>
+                  <SelectItem value="fit-height">Fit to height</SelectItem>
+                  <SelectSeparator />
+                  {ZOOM_OPTIONS.map((opt) => (
+                    <SelectItem key={opt.value} value={opt.value}>
+                      {opt.label}
+                    </SelectItem>
+                  ))}
+                </SelectContent>
+              </Select>
+              <Button
+                variant="ghost"
+                size="icon"
+                className="size-9 shrink-0 rounded-full"
+                onClick={zoomIn}
+                disabled={scale >= 4}
+                title="Zoom in"
+                aria-label="Zoom in"
+              >
+                <PlusIcon className="size-4" />
+              </Button>
+            </div>
           </div>
-        </div>
+        </>
       )}
       {/* PDF selection toolbar */}
       {pdfToolbarPosition && pdfSelection && (
@@ -2529,7 +2846,7 @@ export function PdfPreview() {
         </div>
       )}
       {/* AI caption callout for the most recently captured region */}
-      {capturedRegion && aiVisionCaption && canUseAiAssist() && (
+      {showCapturedRegionCallout && capturedRegion && (
         <div className="pointer-events-none absolute inset-x-0 bottom-4 flex justify-center px-4">
           <div className="pointer-events-auto w-full max-w-md rounded-lg border border-border bg-background/95 p-3 shadow-lg backdrop-blur-sm">
             <div className="flex items-center gap-1.5 font-medium text-muted-foreground text-xs uppercase tracking-wide">

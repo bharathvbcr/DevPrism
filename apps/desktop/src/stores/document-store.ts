@@ -1,5 +1,6 @@
 import { create } from "zustand";
 import { invoke } from "@tauri-apps/api/core";
+import { listen, type UnlistenFn } from "@tauri-apps/api/event";
 import { isBrowserProjectPath } from "@/lib/browser-project/constants";
 import { ensureBrowserProjectAccessible } from "@/lib/browser-project/fsa-persistence";
 import { isTauri } from "@/lib/runtime/is-tauri";
@@ -16,6 +17,7 @@ import {
   createDirectory,
   join,
   LARGE_FILE_THRESHOLD,
+  getProjectFileType,
   isCompilableSource,
   isTextContent,
   type ProjectFileType,
@@ -47,8 +49,131 @@ import { createLogger } from "@/lib/debug/logger";
 
 const log = createLogger("document");
 const PROJECT_RENAME_LOCK_RETRY_DELAYS_MS = [150, 300, 600, 1000];
+const TEXT_READ_CONCURRENCY = 8;
 /** Monotonic token so a stale openProject run can never clobber a newer one. */
 let openSeq = 0;
+
+export interface ProjectFsChangeEvent {
+  rootPath: string;
+  changed: string[];
+  created: string[];
+  deleted: string[];
+  rescanFolders: boolean;
+}
+
+let watcherUnlisten: UnlistenFn | null = null;
+let watcherSubscribedRoot: string | null = null;
+
+async function readTextFilesConcurrently<T>(
+  items: T[],
+  worker: (item: T) => Promise<void>,
+  concurrency: number = TEXT_READ_CONCURRENCY,
+): Promise<void> {
+  if (items.length === 0) return;
+  let cursor = 0;
+  const run = async () => {
+    while (cursor < items.length) {
+      const item = items[cursor++];
+      if (item !== undefined) {
+        await worker(item);
+      }
+    }
+  };
+  await Promise.all(
+    Array.from({ length: Math.min(concurrency, items.length) }, () => run()),
+  );
+}
+
+function stringArraysEqual(a: string[], b: string[]): boolean {
+  if (a.length !== b.length) return false;
+  for (let i = 0; i < a.length; i++) {
+    if (a[i] !== b[i]) return false;
+  }
+  return true;
+}
+
+function normalizeRelativePath(relPath: string): string {
+  return relPath.replace(/\\/g, "/").replace(/^\/+/, "");
+}
+
+function parentFoldersOf(relPath: string): string[] {
+  const parts = relPath.split("/");
+  const parents: string[] = [];
+  for (let i = 1; i < parts.length; i++) {
+    parents.push(parts.slice(0, i).join("/"));
+  }
+  return parents;
+}
+
+async function stopProjectWatcher(forceInvoke = false): Promise<void> {
+  const hadListener =
+    watcherUnlisten !== null || watcherSubscribedRoot !== null;
+  const unlisten = watcherUnlisten;
+  watcherUnlisten = null;
+  watcherSubscribedRoot = null;
+  if (unlisten) {
+    try {
+      unlisten();
+    } catch {
+      /* ignore unlisten cleanup errors */
+    }
+  }
+  if (isTauri() && (hadListener || forceInvoke)) {
+    try {
+      await invoke("stop_project_watcher");
+    } catch (err) {
+      log.warn("Failed to stop project watcher", { error: String(err) });
+    }
+  }
+}
+
+async function startProjectWatcher(
+  rootPath: string,
+  expectedRun: number,
+  onEvent: (event: ProjectFsChangeEvent) => Promise<void>,
+): Promise<boolean> {
+  await stopProjectWatcher();
+  if (expectedRun !== openSeq) return false;
+  if (!isTauri() || isBrowserProjectPath(rootPath)) {
+    return false;
+  }
+
+  let unlisten: UnlistenFn | null = null;
+  try {
+    unlisten = await listen<ProjectFsChangeEvent>(
+      "project-fs-changed",
+      (event) => {
+        void onEvent(event.payload);
+      },
+    );
+    if (expectedRun !== openSeq) {
+      unlisten();
+      return false;
+    }
+    await invoke("start_project_watcher", { rootPath });
+    if (expectedRun !== openSeq) {
+      unlisten();
+      await invoke("stop_project_watcher").catch(() => {});
+      return false;
+    }
+    watcherUnlisten = unlisten;
+    watcherSubscribedRoot = normalizeProjectRoot(rootPath);
+    return true;
+  } catch (err) {
+    if (unlisten) {
+      try {
+        unlisten();
+      } catch {
+        /* ignore cleanup errors */
+      }
+    }
+    log.warn(
+      "Native filesystem watcher unavailable; falling back to periodic refresh",
+      { rootPath, error: String(err) },
+    );
+    return false;
+  }
+}
 
 export interface ProjectFile {
   id: string; // relativePath is the id
@@ -115,6 +240,8 @@ export interface DocumentState {
   pendingRecompile: boolean;
   isSaving: boolean;
   initialized: boolean;
+  /** True when the native Rust filesystem watcher is actively monitoring `projectRoot`. */
+  isWatcherActive: boolean;
   /** Incremented on every file content change; used to skip no-op recompiles. */
   contentGeneration: number;
   /** File id of the most recently edited document (for scoped auto-compile). */
@@ -199,6 +326,7 @@ export interface DocumentState {
     targetFolder: string | null,
   ) => Promise<void>;
   reloadFile: (relativePath: string) => Promise<void>;
+  applyFsChanges: (event: ProjectFsChangeEvent) => Promise<void>;
   refreshFiles: () => Promise<void>;
   /** Load content for a file that was skipped during project open (large file). */
   loadFileContent: (id: string) => Promise<void>;
@@ -443,6 +571,7 @@ export const useDocumentStore = create<DocumentState>()((set, get) => ({
   pendingRecompile: false,
   isSaving: false,
   initialized: false,
+  isWatcherActive: false,
   contentGeneration: 0,
   lastEditedFileId: null,
   compileErrorCache: new Map(),
@@ -453,6 +582,11 @@ export const useDocumentStore = create<DocumentState>()((set, get) => ({
   openProject: async (rootPath: string) => {
     const myRun = ++openSeq;
     log.info(`Opening project: ${rootPath}`);
+    if (get().isWatcherActive || watcherUnlisten !== null) {
+      await stopProjectWatcher();
+      if (myRun !== openSeq) return;
+      set({ isWatcherActive: false });
+    }
     if (isBrowserProjectPath(rootPath) || !isTauri()) {
       await ensureBrowserProjectAccessible(rootPath);
     } else {
@@ -479,24 +613,13 @@ export const useDocumentStore = create<DocumentState>()((set, get) => ({
         pf.type === "other" && (pf.fileSize ?? 0) > LARGE_FILE_THRESHOLD;
       return !isLargeNonEssential;
     });
-    const TEXT_READ_CONCURRENCY = 8;
-    let readCursor = 0;
-    const readWorker = async () => {
-      while (readCursor < loadableTextFiles.length) {
-        const pf = loadableTextFiles[readCursor++];
-        try {
-          pf.content = await readTexFileContent(pf.absolutePath);
-        } catch {
-          pf.content = "";
-        }
+    await readTextFilesConcurrently(loadableTextFiles, async (pf) => {
+      try {
+        pf.content = await readTexFileContent(pf.absolutePath);
+      } catch {
+        pf.content = "";
       }
-    };
-    await Promise.all(
-      Array.from(
-        { length: Math.min(TEXT_READ_CONCURRENCY, loadableTextFiles.length) },
-        () => readWorker(),
-      ),
-    );
+    });
 
     // A newer openProject superseded this run — bail before touching any state.
     if (myRun !== openSeq) return;
@@ -573,6 +696,20 @@ export const useDocumentStore = create<DocumentState>()((set, get) => ({
     attachHighlights(rootPath).catch((err) => {
       log.error("Failed to attach highlights", { error: String(err) });
     });
+
+    // Start the native Rust filesystem watcher for desktop projects.
+    // Falls back gracefully to diff-gated periodic refresh on browser projects
+    // or if OS watch limits (e.g. Linux inotify) prevent watching.
+    const watcherStarted = await startProjectWatcher(
+      rootPath,
+      myRun,
+      async (event) => {
+        await get().applyFsChanges(event);
+      },
+    );
+    if (myRun === openSeq) {
+      set({ isWatcherActive: watcherStarted });
+    }
   },
 
   renameProject: async (newName: string) => {
@@ -625,9 +762,30 @@ export const useDocumentStore = create<DocumentState>()((set, get) => ({
     }));
     await clearDocCache();
     resetMupdfClient();
+    // Release OS directory watcher handle before renaming so Windows folder
+    // lock retries do not fail.
+    if (!isBrowserProjectPath(oldRoot) && isTauri()) {
+      await stopProjectWatcher(true);
+      set({ isWatcherActive: false });
+    }
     await sleep(150);
 
-    await renameProjectRootWithRetry(oldRoot, newRoot);
+    try {
+      await renameProjectRootWithRetry(oldRoot, newRoot);
+    } catch (renameErr) {
+      // Restore watcher for the original root if rename failed.
+      if (!isBrowserProjectPath(oldRoot) && isTauri()) {
+        const restarted = await startProjectWatcher(
+          oldRoot,
+          openSeq,
+          async (event) => {
+            await get().applyFsChanges(event);
+          },
+        );
+        set({ isWatcherActive: restarted });
+      }
+      throw renameErr;
+    }
     try {
       await invoke("migrate_project_sessions", {
         oldProjectPath: oldRoot,
@@ -649,6 +807,12 @@ export const useDocumentStore = create<DocumentState>()((set, get) => ({
 
   closeProject: () => {
     log.info("Closing project");
+    openSeq++;
+    const hadDesktopProject =
+      Boolean(get().projectRoot) &&
+      !isBrowserProjectPath(get().projectRoot ?? "") &&
+      isTauri();
+    void stopProjectWatcher(hadDesktopProject);
     if (autoSaveTimer) {
       clearTimeout(autoSaveTimer);
       autoSaveTimer = null;
@@ -675,6 +839,7 @@ export const useDocumentStore = create<DocumentState>()((set, get) => ({
       compiledPageCounts: new Map(),
       forwardSyncPulse: null,
       initialized: false,
+      isWatcherActive: false,
     });
     useEditorTabsStore.getState().resetTabs();
     // Reset chat session so stale messages don't leak into the next project
@@ -1303,7 +1468,25 @@ export const useDocumentStore = create<DocumentState>()((set, get) => ({
 
     const oldAbsPath = await join(state.projectRoot, folderPath);
     const newAbsPath = await join(state.projectRoot, newFolderPath);
-    await renameFileOnDisk(oldAbsPath, newAbsPath);
+    if (!isBrowserProjectPath(state.projectRoot) && isTauri()) {
+      await stopProjectWatcher(true);
+      set({ isWatcherActive: false });
+    }
+    try {
+      await renameFileOnDisk(oldAbsPath, newAbsPath);
+    } catch (err) {
+      if (!isBrowserProjectPath(state.projectRoot) && isTauri()) {
+        const restarted = await startProjectWatcher(
+          state.projectRoot,
+          openSeq,
+          async (event) => {
+            await get().applyFsChanges(event);
+          },
+        );
+        set({ isWatcherActive: restarted });
+      }
+      throw err;
+    }
 
     // Reload project to pick up all new paths
     await state.openProject(state.projectRoot);
@@ -1316,6 +1499,7 @@ export const useDocumentStore = create<DocumentState>()((set, get) => ({
 
     if (file.type === "tex" || file.type === "typst" || file.type === "bib") {
       const content = await readTexFileContent(file.absolutePath);
+      if (content === file.content && !file.isDirty) return;
       set((s) => ({
         files: s.files.map((f) =>
           f.id === file.id ? { ...f, content, isDirty: false } : f,
@@ -1325,42 +1509,300 @@ export const useDocumentStore = create<DocumentState>()((set, get) => ({
     }
   },
 
+  applyFsChanges: async (event) => {
+    const initial = get();
+    if (!initial.projectRoot) return;
+    if (
+      normalizeProjectRoot(event.rootPath) !==
+      normalizeProjectRoot(initial.projectRoot)
+    ) {
+      return;
+    }
+
+    const deletedSet = new Set(event.deleted.map(normalizeRelativePath));
+    const upsertedPaths = new Set<string>();
+    for (const rel of [...event.created, ...event.changed]) {
+      const norm = normalizeRelativePath(rel);
+      if (norm && !deletedSet.has(norm)) {
+        upsertedPaths.add(norm);
+      }
+    }
+
+    const existingMap = new Map(initial.files.map((f) => [f.relativePath, f]));
+
+    interface QueuedRead {
+      relativePath: string;
+      absolutePath: string;
+      type: ProjectFileType;
+      isNew: boolean;
+      needsRead: boolean;
+    }
+
+    const queued: QueuedRead[] = [];
+    for (const relPath of upsertedPaths) {
+      const existing = existingMap.get(relPath);
+      if (existing) {
+        if (existing.isDirty) continue;
+        if (isTextContent(existing.type)) {
+          const isSkippedLarge =
+            existing.type === "other" &&
+            existing.content === undefined &&
+            (existing.fileSize ?? 0) > LARGE_FILE_THRESHOLD;
+          if (!isSkippedLarge) {
+            queued.push({
+              relativePath: relPath,
+              absolutePath: existing.absolutePath,
+              type: existing.type,
+              isNew: false,
+              needsRead: true,
+            });
+          }
+        }
+      } else {
+        const name = relPath.split("/").pop() || relPath;
+        const type = getProjectFileType(name);
+        if (!type) continue;
+        const absolutePath = await join(initial.projectRoot, relPath);
+        queued.push({
+          relativePath: relPath,
+          absolutePath,
+          type,
+          isNew: true,
+          needsRead: isTextContent(type),
+        });
+      }
+    }
+
+    const readResults = new Map<string, string>();
+    const filesToRead = queued.filter((q) => q.needsRead);
+    await readTextFilesConcurrently(filesToRead, async (item) => {
+      try {
+        const content = await readTexFileContent(item.absolutePath);
+        readResults.set(item.relativePath, content);
+      } catch {
+        /* keep previous content or skip unreadable file */
+      }
+    });
+
+    let scannedFolders: string[] | null = null;
+    if (event.rescanFolders) {
+      try {
+        const scan = await scanProjectFolder(initial.projectRoot);
+        scannedFolders = scan.folders;
+      } catch {
+        /* ignore folder scan failure */
+      }
+    }
+
+    const current = get();
+    if (
+      !current.projectRoot ||
+      normalizeProjectRoot(current.projectRoot) !==
+        normalizeProjectRoot(event.rootPath)
+    ) {
+      return;
+    }
+
+    const isDeletedPath = (relPath: string): boolean => {
+      if (deletedSet.has(relPath)) return true;
+      for (const del of deletedSet) {
+        if (relPath.startsWith(`${del}/`)) return true;
+      }
+      return false;
+    };
+
+    let filesChanged = false;
+    let contentOrSourceChanged = false;
+    const nextFiles: ProjectFile[] = [];
+    const seenPaths = new Set<string>();
+
+    for (const file of current.files) {
+      if (isDeletedPath(file.relativePath)) {
+        if (file.isDirty) {
+          // Keep dirty files that were deleted from disk (user hasn't saved yet)
+          nextFiles.push(file);
+          seenPaths.add(file.relativePath);
+        } else {
+          filesChanged = true;
+          if (file.type !== "pdf") {
+            contentOrSourceChanged = true;
+          }
+        }
+        continue;
+      }
+
+      seenPaths.add(file.relativePath);
+      if (!file.isDirty && readResults.has(file.relativePath)) {
+        const nextContent = readResults.get(file.relativePath)!;
+        if (nextContent !== file.content) {
+          nextFiles.push({ ...file, content: nextContent });
+          filesChanged = true;
+          contentOrSourceChanged = true;
+          continue;
+        }
+      }
+      // Preserve exact ProjectFile reference for unchanged files.
+      nextFiles.push(file);
+    }
+
+    const addedFolders = new Set<string>();
+    for (const item of queued) {
+      if (!item.isNew || seenPaths.has(item.relativePath)) continue;
+      const name = item.relativePath.split("/").pop() || item.relativePath;
+      const pf: ProjectFile = {
+        id: item.relativePath,
+        name,
+        relativePath: item.relativePath,
+        absolutePath: item.absolutePath,
+        type: item.type,
+        isDirty: false,
+        fileSize: 0,
+        ...(item.needsRead && readResults.has(item.relativePath)
+          ? { content: readResults.get(item.relativePath) }
+          : {}),
+      };
+      nextFiles.push(pf);
+      seenPaths.add(item.relativePath);
+      filesChanged = true;
+      if (item.type !== "pdf") {
+        contentOrSourceChanged = true;
+      }
+      for (const parent of parentFoldersOf(item.relativePath)) {
+        addedFolders.add(parent);
+      }
+    }
+
+    let nextFolders: string[];
+    if (scannedFolders !== null) {
+      nextFolders = scannedFolders;
+    } else {
+      const folderSet = new Set(
+        current.folders.filter((folder) => !isDeletedPath(folder)),
+      );
+      for (const folder of addedFolders) {
+        folderSet.add(folder);
+      }
+      nextFolders = Array.from(folderSet).sort();
+    }
+
+    const foldersChanged = !stringArraysEqual(current.folders, nextFolders);
+    const newActiveId = nextFiles.some((f) => f.id === current.activeFileId)
+      ? current.activeFileId
+      : (nextFiles[0]?.id ?? "");
+    const activeChanged = newActiveId !== current.activeFileId;
+
+    if (!filesChanged && !foldersChanged && !activeChanged) {
+      return;
+    }
+
+    set((s) => ({
+      ...(filesChanged ? { files: nextFiles } : {}),
+      ...(foldersChanged ? { folders: nextFolders } : {}),
+      ...(activeChanged ? { activeFileId: newActiveId } : {}),
+      ...(contentOrSourceChanged
+        ? { contentGeneration: s.contentGeneration + 1 }
+        : {}),
+    }));
+  },
+
   refreshFiles: async () => {
-    const { projectRoot, files, activeFileId } = get();
+    const { projectRoot, files } = get();
     if (!projectRoot) return;
 
     const { files: fsFiles, folders: fsFolders } =
       await scanProjectFolder(projectRoot);
     const existingMap = new Map(files.map((f) => [f.relativePath, f]));
-    const diskPaths = new Set(fsFiles.map((f) => f.relativePath));
 
-    const merged: ProjectFile[] = [];
+    interface RefreshReadTarget {
+      relativePath: string;
+      absolutePath: string;
+    }
 
+    const readTargets: RefreshReadTarget[] = [];
     for (const fsFile of fsFiles) {
       const existing = existingMap.get(fsFile.relativePath);
+      if (existing) {
+        if (existing.isDirty) continue;
+        if (isTextContent(existing.type)) {
+          const isLargeNonEssential =
+            existing.type === "other" && fsFile.fileSize > LARGE_FILE_THRESHOLD;
+          // Only reload if it was previously loaded (not a skipped large file)
+          if (!isLargeNonEssential || existing.content !== undefined) {
+            readTargets.push({
+              relativePath: fsFile.relativePath,
+              absolutePath: existing.absolutePath,
+            });
+          }
+        }
+      } else {
+        const isLargeNonEssential =
+          fsFile.type === "other" && fsFile.fileSize > LARGE_FILE_THRESHOLD;
+        if (isTextContent(fsFile.type) && !isLargeNonEssential) {
+          readTargets.push({
+            relativePath: fsFile.relativePath,
+            absolutePath: fsFile.absolutePath,
+          });
+        }
+      }
+    }
+
+    const readContents = new Map<string, string>();
+    await readTextFilesConcurrently(readTargets, async (target) => {
+      try {
+        const content = await readTexFileContent(target.absolutePath);
+        readContents.set(target.relativePath, content);
+      } catch {
+        /* keep previous content or skip unreadable */
+      }
+    });
+
+    const current = get();
+    if (
+      !current.projectRoot ||
+      normalizeProjectRoot(current.projectRoot) !==
+        normalizeProjectRoot(projectRoot)
+    ) {
+      return;
+    }
+
+    const currentMap = new Map(current.files.map((f) => [f.relativePath, f]));
+    const diskPaths = new Set(fsFiles.map((f) => f.relativePath));
+    const merged: ProjectFile[] = [];
+    let contentOrSourceChanged = false;
+
+    for (const fsFile of fsFiles) {
+      const existing = currentMap.get(fsFile.relativePath);
 
       if (existing) {
-        // Existing file — reload content from disk unless the user has unsaved edits
         if (existing.isDirty) {
           merged.push(existing);
         } else {
-          const updated = { ...existing, fileSize: fsFile.fileSize };
-          if (isTextContent(updated.type)) {
-            const isLargeNonEssential =
-              updated.type === "other" &&
-              fsFile.fileSize > LARGE_FILE_THRESHOLD;
-            // Only reload if it was previously loaded (not a skipped large file)
-            if (!isLargeNonEssential || updated.content !== undefined) {
-              try {
-                updated.content = await readTexFileContent(
-                  updated.absolutePath,
-                );
-              } catch {
-                /* keep previous content */
-              }
+          const hasNewContent = readContents.has(fsFile.relativePath);
+          const nextContent = hasNewContent
+            ? readContents.get(fsFile.relativePath)
+            : existing.content;
+          const contentDiffers =
+            hasNewContent && nextContent !== existing.content;
+          const metadataDiffers =
+            existing.fileSize !== fsFile.fileSize ||
+            existing.absolutePath !== fsFile.absolutePath ||
+            existing.type !== fsFile.type;
+
+          if (!contentDiffers && !metadataDiffers) {
+            // Preserve exact ProjectFile object reference when unchanged.
+            merged.push(existing);
+          } else {
+            merged.push({
+              ...existing,
+              absolutePath: fsFile.absolutePath,
+              type: fsFile.type,
+              fileSize: fsFile.fileSize,
+              content: nextContent,
+            });
+            if (contentDiffers) {
+              contentOrSourceChanged = true;
             }
           }
-          merged.push(updated);
         }
       } else {
         // New file on disk
@@ -1372,37 +1814,48 @@ export const useDocumentStore = create<DocumentState>()((set, get) => ({
           type: fsFile.type,
           isDirty: false,
           fileSize: fsFile.fileSize,
+          ...(readContents.has(fsFile.relativePath)
+            ? { content: readContents.get(fsFile.relativePath) }
+            : {}),
         };
-        const isLargeNonEssential =
-          pf.type === "other" && fsFile.fileSize > LARGE_FILE_THRESHOLD;
-        if (isTextContent(pf.type) && !isLargeNonEssential) {
-          try {
-            pf.content = await readTexFileContent(pf.absolutePath);
-          } catch {
-            /* skip unreadable */
-          }
-        }
-        // Images render via getAssetUrl; dataUrls load on demand (crop flow).
         merged.push(pf);
+        if (pf.type !== "pdf") {
+          contentOrSourceChanged = true;
+        }
       }
     }
 
     // Keep dirty files that were deleted from disk (user hasn't saved yet)
-    for (const f of files) {
-      if (!diskPaths.has(f.relativePath) && f.isDirty) {
-        merged.push(f);
+    for (const f of current.files) {
+      if (!diskPaths.has(f.relativePath)) {
+        if (f.isDirty) {
+          merged.push(f);
+        } else if (f.type !== "pdf") {
+          contentOrSourceChanged = true;
+        }
       }
     }
 
-    const newActiveId = merged.some((f) => f.id === activeFileId)
-      ? activeFileId
+    const filesChanged =
+      merged.length !== current.files.length ||
+      merged.some((f, idx) => f !== current.files[idx]);
+    const foldersChanged = !stringArraysEqual(current.folders, fsFolders);
+    const newActiveId = merged.some((f) => f.id === current.activeFileId)
+      ? current.activeFileId
       : (merged[0]?.id ?? "");
+    const activeChanged = newActiveId !== current.activeFileId;
+
+    if (!filesChanged && !foldersChanged && !activeChanged) {
+      return;
+    }
 
     set((s) => ({
-      files: merged,
-      folders: fsFolders,
-      activeFileId: newActiveId,
-      contentGeneration: s.contentGeneration + 1,
+      ...(filesChanged ? { files: merged } : {}),
+      ...(foldersChanged ? { folders: fsFolders } : {}),
+      ...(activeChanged ? { activeFileId: newActiveId } : {}),
+      ...(contentOrSourceChanged
+        ? { contentGeneration: s.contentGeneration + 1 }
+        : {}),
     }));
   },
 

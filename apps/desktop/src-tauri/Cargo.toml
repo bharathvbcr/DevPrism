@@ -66,6 +66,9 @@ unicode-normalization = "0.1"
 sha2 = "0.10"
 # Statically linked sqlite-vec (vec0 ANN). Registered on career.db open; brute-force fallback if load fails.
 sqlite-vec = "0.1.6"
+# Cross-platform native filesystem watcher for project sync.
+# notify 5.2.0 is already in Cargo.lock via the existing dependency graph.
+notify = "5"
 
 [lints.clippy]
 unwrap_used = "deny"

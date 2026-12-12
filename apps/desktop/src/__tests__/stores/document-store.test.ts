@@ -1,5 +1,6 @@
 import { describe, it, expect, beforeEach, vi } from "vitest";
 import { invoke } from "@tauri-apps/api/core";
+import { listen } from "@tauri-apps/api/event";
 import {
   readTextFile,
   remove,
@@ -13,7 +14,9 @@ import {
   getCurrentPdfRootId,
   clearPdfBytesCache,
   type ProjectFile,
+  type ProjectFsChangeEvent,
 } from "@/stores/document-store";
+import { createAutoCompileScheduler } from "@/lib/auto-compile";
 import { setCompileRootPreference } from "@/lib/compile-root-preference";
 import { useClaudeChatStore } from "@/stores/claude-chat-store";
 import { useProjectStore } from "@/stores/project-store";
@@ -77,6 +80,8 @@ describe("useDocumentStore", () => {
       pendingRecompile: false,
       isSaving: false,
       initialized: true,
+      isWatcherActive: false,
+      contentGeneration: 0,
     });
     useProjectStore.setState({
       recentProjects: [],
@@ -985,6 +990,388 @@ describe("useDocumentStore", () => {
       const state = useDocumentStore.getState();
       expect(state.folders).toContain("chapters");
       expect(state.files.map((f) => f.id)).toContain("chapters/intro.tex");
+    });
+  });
+
+  describe("applyFsChanges (incremental watcher sync)", () => {
+    it("reloads only reported changed non-dirty files and preserves unchanged ProjectFile references", async () => {
+      const mainFile = makeFile({
+        id: "main.tex",
+        name: "main.tex",
+        relativePath: "main.tex",
+        absolutePath: "/project/main.tex",
+        content: "original main",
+      });
+      const ch1File = makeFile({
+        id: "chapters/ch1.tex",
+        name: "ch1.tex",
+        relativePath: "chapters/ch1.tex",
+        absolutePath: "/project/chapters/ch1.tex",
+        content: "original ch1",
+      });
+      const dirtyFile = makeFile({
+        id: "chapters/dirty.tex",
+        name: "dirty.tex",
+        relativePath: "chapters/dirty.tex",
+        absolutePath: "/project/chapters/dirty.tex",
+        content: "unsaved user edits",
+        isDirty: true,
+      });
+
+      useDocumentStore.setState({
+        projectRoot: "/project",
+        files: [mainFile, ch1File, dirtyFile],
+        folders: ["chapters"],
+        activeFileId: "main.tex",
+        contentGeneration: 10,
+      });
+
+      vi.mocked(readTextFile).mockImplementation(async (path) => {
+        if (String(path) === "/project/chapters/ch1.tex") {
+          return "externally edited ch1";
+        }
+        throw new Error(`unexpected read: ${String(path)}`);
+      });
+
+      await useDocumentStore.getState().applyFsChanges({
+        rootPath: "/project",
+        changed: ["chapters/ch1.tex", "chapters/dirty.tex"],
+        created: [],
+        deleted: [],
+        rescanFolders: false,
+      });
+
+      // Only the non-dirty changed file was read over IPC.
+      expect(readTextFile).toHaveBeenCalledTimes(1);
+      expect(readTextFile).toHaveBeenCalledWith("/project/chapters/ch1.tex");
+
+      const state = useDocumentStore.getState();
+      expect(state.contentGeneration).toBe(11);
+      // Unchanged files keep exact object identity (zero unnecessary subscriber churn).
+      expect(state.files[0]).toBe(mainFile);
+      expect(state.files[2]).toBe(dirtyFile);
+      expect(state.files[2].content).toBe("unsaved user edits");
+      // Changed file has new content.
+      expect(state.files[1]).not.toBe(ch1File);
+      expect(state.files[1].content).toBe("externally edited ch1");
+    });
+
+    it("does not bump contentGeneration or replace files when disk content is identical", async () => {
+      const mainFile = makeFile({ content: "same content" });
+      const initialFiles = [mainFile];
+      useDocumentStore.setState({
+        projectRoot: "/project",
+        files: initialFiles,
+        contentGeneration: 5,
+      });
+      vi.mocked(readTextFile).mockResolvedValue("same content");
+
+      await useDocumentStore.getState().applyFsChanges({
+        rootPath: "/project",
+        changed: ["main.tex"],
+        created: [],
+        deleted: [],
+        rescanFolders: false,
+      });
+
+      const state = useDocumentStore.getState();
+      expect(state.contentGeneration).toBe(5);
+      expect(state.files).toBe(initialFiles);
+      expect(state.files[0]).toBe(mainFile);
+    });
+
+    it("handles created and deleted files without bumping contentGeneration for PDF build outputs", async () => {
+      const mainFile = makeFile({ content: "main" });
+      const oldFile = makeFile({
+        id: "old.tex",
+        name: "old.tex",
+        relativePath: "old.tex",
+        absolutePath: "/project/old.tex",
+        content: "old",
+      });
+      useDocumentStore.setState({
+        projectRoot: "/project",
+        files: [mainFile, oldFile],
+        folders: [],
+        activeFileId: "old.tex",
+        contentGeneration: 3,
+      });
+
+      // PDF build output created — updates file list without bumping contentGeneration.
+      await useDocumentStore.getState().applyFsChanges({
+        rootPath: "/project",
+        changed: [],
+        created: ["main.pdf"],
+        deleted: [],
+        rescanFolders: false,
+      });
+      expect(useDocumentStore.getState().contentGeneration).toBe(3);
+      expect(
+        useDocumentStore.getState().files.some((f) => f.id === "main.pdf"),
+      ).toBe(true);
+
+      // Source file created and old active source file deleted — bumps contentGeneration.
+      vi.mocked(readTextFile).mockResolvedValue("@article{k}");
+      await useDocumentStore.getState().applyFsChanges({
+        rootPath: "/project",
+        changed: [],
+        created: ["bib/refs.bib"],
+        deleted: ["old.tex"],
+        rescanFolders: false,
+      });
+
+      const state = useDocumentStore.getState();
+      expect(state.contentGeneration).toBe(4);
+      expect(state.files.map((f) => f.id)).toEqual([
+        "main.tex",
+        "main.pdf",
+        "bib/refs.bib",
+      ]);
+      expect(state.folders).toEqual(["bib"]);
+      expect(state.activeFileId).toBe("main.tex");
+    });
+
+    it("ignores stale watcher events for a different projectRoot", async () => {
+      useDocumentStore.setState({
+        projectRoot: "/project-b",
+        files: [makeFile({ absolutePath: "/project-b/main.tex" })],
+        contentGeneration: 2,
+      });
+
+      await useDocumentStore.getState().applyFsChanges({
+        rootPath: "/project-a",
+        changed: ["main.tex"],
+        created: [],
+        deleted: [],
+        rescanFolders: false,
+      });
+
+      expect(readTextFile).not.toHaveBeenCalled();
+      expect(useDocumentStore.getState().contentGeneration).toBe(2);
+    });
+  });
+
+  describe("refreshFiles diff-gating", () => {
+    it("is a no-op when disk contents and folder structure are unchanged", async () => {
+      const mainFile = makeFile({ content: "unchanged", fileSize: 9 });
+      const initialFiles = [mainFile];
+      const initialFolders = ["chapters"];
+      useDocumentStore.setState({
+        projectRoot: "/project",
+        files: initialFiles,
+        folders: initialFolders,
+        activeFileId: "main.tex",
+        contentGeneration: 7,
+      });
+      vi.mocked(invoke).mockImplementation(async (cmd: string) => {
+        if (cmd === "scan_project_folder") {
+          return {
+            files: [
+              {
+                relativePath: "main.tex",
+                absolutePath: "/project/main.tex",
+                type: "tex",
+                fileSize: 9,
+              },
+            ],
+            folders: ["chapters"],
+          };
+        }
+        return undefined as never;
+      });
+      vi.mocked(readTextFile).mockResolvedValue("unchanged");
+
+      await useDocumentStore.getState().refreshFiles();
+
+      const state = useDocumentStore.getState();
+      expect(state.contentGeneration).toBe(7);
+      expect(state.files).toBe(initialFiles);
+      expect(state.files[0]).toBe(mainFile);
+      expect(state.folders).toBe(initialFolders);
+    });
+  });
+
+  describe("native watcher lifecycle & idle benchmark", () => {
+    it("starts watcher on openProject, stops before renameProject, and stops on closeProject", async () => {
+      const callOrder: string[] = [];
+      vi.mocked(invoke).mockImplementation(async (cmd: string) => {
+        callOrder.push(cmd);
+        if (cmd === "scan_project_folder") {
+          return {
+            files: [
+              {
+                relativePath: "main.tex",
+                absolutePath: "/work/proj/main.tex",
+                type: "tex",
+                fileSize: 0,
+              },
+            ],
+            folders: [],
+          };
+        }
+        return undefined as never;
+      });
+      vi.mocked(readTextFile).mockResolvedValue("\\documentclass{article}");
+      vi.mocked(rename).mockImplementation(async () => {
+        callOrder.push("rename_on_disk");
+      });
+
+      await useDocumentStore.getState().openProject("/work/proj");
+      expect(useDocumentStore.getState().isWatcherActive).toBe(true);
+      expect(invoke).toHaveBeenCalledWith("start_project_watcher", {
+        rootPath: "/work/proj",
+      });
+      expect(listen).toHaveBeenCalledWith(
+        "project-fs-changed",
+        expect.any(Function),
+      );
+
+      callOrder.length = 0;
+      await useDocumentStore.getState().renameProject("proj-renamed");
+      const stopIdx = callOrder.indexOf("stop_project_watcher");
+      const renameIdx = callOrder.indexOf("rename_on_disk");
+      expect(stopIdx).toBeGreaterThanOrEqual(0);
+      expect(renameIdx).toBeGreaterThan(stopIdx);
+
+      useDocumentStore.getState().closeProject();
+      expect(useDocumentStore.getState().isWatcherActive).toBe(false);
+      expect(invoke).toHaveBeenCalledWith("stop_project_watcher");
+    });
+
+    it("falls back gracefully when start_project_watcher fails (e.g. inotify limit)", async () => {
+      vi.mocked(invoke).mockImplementation(async (cmd: string) => {
+        if (cmd === "scan_project_folder") {
+          return {
+            files: [
+              {
+                relativePath: "main.tex",
+                absolutePath: "/work/proj/main.tex",
+                type: "tex",
+                fileSize: 0,
+              },
+            ],
+            folders: [],
+          };
+        }
+        if (cmd === "start_project_watcher") {
+          throw new Error("OS file watch limit reached (ENOSPC)");
+        }
+        return undefined as never;
+      });
+      vi.mocked(readTextFile).mockResolvedValue("\\documentclass{article}");
+
+      await useDocumentStore.getState().openProject("/work/proj");
+
+      const state = useDocumentStore.getState();
+      expect(state.initialized).toBe(true);
+      expect(state.projectRoot).toBe("/work/proj");
+      expect(state.isWatcherActive).toBe(false);
+    });
+
+    it("performs zero idle scans, zero IPC reads, and zero auto-compiles over a 60s idle window", async () => {
+      vi.useFakeTimers();
+      try {
+        let watcherCallback:
+          | ((event: { payload: ProjectFsChangeEvent }) => void)
+          | null = null;
+        vi.mocked(listen).mockImplementationOnce(async (_event, cb) => {
+          watcherCallback = cb as (event: {
+            payload: ProjectFsChangeEvent;
+          }) => void;
+          return () => {
+            watcherCallback = null;
+          };
+        });
+        vi.mocked(invoke).mockImplementation(async (cmd: string) => {
+          if (cmd === "scan_project_folder") {
+            return {
+              files: [
+                {
+                  relativePath: "main.tex",
+                  absolutePath: "/project/main.tex",
+                  type: "tex",
+                  fileSize: 10,
+                },
+                {
+                  relativePath: "chapters/ch1.tex",
+                  absolutePath: "/project/chapters/ch1.tex",
+                  type: "tex",
+                  fileSize: 10,
+                },
+              ],
+              folders: ["chapters"],
+            };
+          }
+          return undefined as never;
+        });
+        vi.mocked(readTextFile).mockResolvedValue("initial content");
+
+        await useDocumentStore.getState().openProject("/project");
+        expect(useDocumentStore.getState().isWatcherActive).toBe(true);
+
+        // Reset counters after initial openProject completes.
+        let scanCalls = 0;
+        let readCalls = 0;
+        let compileCalls = 0;
+
+        vi.mocked(invoke).mockImplementation(async (cmd: string) => {
+          if (cmd === "scan_project_folder") scanCalls++;
+          return undefined as never;
+        });
+        vi.mocked(readTextFile).mockImplementation(async () => {
+          readCalls++;
+          return "externally updated content";
+        });
+
+        const scheduler = createAutoCompileScheduler(() => {
+          compileCalls++;
+        }, 120);
+        const unsubscribe = useDocumentStore.subscribe((s) => {
+          scheduler.sync({
+            enabled: true,
+            ready: s.initialized && Boolean(s.projectRoot),
+            generation: s.contentGeneration,
+            engine: "typst",
+          });
+        });
+        // Establish initial baseline (same as PdfPreview mount).
+        scheduler.sync({
+          enabled: true,
+          ready: true,
+          generation: useDocumentStore.getState().contentGeneration,
+          engine: "typst",
+        });
+
+        // Simulate 60 seconds of idle time on desktop (no interval polling when isWatcherActive === true).
+        await vi.advanceTimersByTimeAsync(60_000);
+
+        expect(scanCalls).toBe(0);
+        expect(readCalls).toBe(0);
+        expect(compileCalls).toBe(0);
+
+        // Now simulate a single external edit reported by the Rust watcher.
+        expect(watcherCallback).not.toBeNull();
+        watcherCallback!({
+          payload: {
+            rootPath: "/project",
+            changed: ["chapters/ch1.tex"],
+            created: [],
+            deleted: [],
+            rescanFolders: false,
+          },
+        });
+        await vi.advanceTimersByTimeAsync(200);
+
+        expect(scanCalls).toBe(0);
+        expect(readCalls).toBe(1);
+        expect(compileCalls).toBe(1);
+
+        unsubscribe();
+        scheduler.dispose();
+        useDocumentStore.getState().closeProject();
+      } finally {
+        vi.useRealTimers();
+      }
     });
   });
 });

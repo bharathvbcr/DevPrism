@@ -66,7 +66,8 @@ pub struct GapAnalysis {
     pub weak_count: usize,
     pub missing_count: usize,
     /// Percentage of must-haves with status `covered`, rounded.
-    pub coverage_percentage: u32,
+    /// `None` (serialized as JSON `null`) when no must-have skills were extracted.
+    pub coverage_percentage: Option<u32>,
 }
 
 /// Trim and collapse whitespace, then clip with an ellipsis. Port of `snippet`.
@@ -241,12 +242,12 @@ pub fn analyze_must_have_gaps(
         format!("Must-haves: {}.", parts.join(", "))
     };
 
-    // Denominator is the must-have count, so an empty JD yields 0 rather than
-    // a divide-by-zero or a flattering 100.
+    // Denominator is the must-have count, so an empty JD yields `None`
+    // (explicit JSON `null`) rather than a divide-by-zero or a misleading 0.
     let coverage_percentage = if must_have_skills.is_empty() {
-        0
+        None
     } else {
-        ((100.0 * covered_count as f64) / must_have_skills.len() as f64).round() as u32
+        Some(((100.0 * covered_count as f64) / must_have_skills.len() as f64).round() as u32)
     };
 
     GapAnalysis {
@@ -413,16 +414,32 @@ mod tests {
         assert_eq!(g.covered_count, 1);
         assert_eq!(g.weak_count, 1);
         assert_eq!(g.missing_count, 1);
-        assert_eq!(g.coverage_percentage, 33);
+        assert_eq!(g.coverage_percentage, Some(33));
         assert_eq!(g.summary, "Must-haves: 1 covered, 1 weak, 1 missing.");
     }
 
     #[test]
-    fn empty_must_haves_report_zero_not_one_hundred() {
+    fn empty_must_haves_report_none_and_serialize_as_null() {
         let g = analyze_must_have_gaps(&[], &[], &[]);
-        assert_eq!(g.coverage_percentage, 0);
+        assert_eq!(g.coverage_percentage, None);
         assert_eq!(g.summary, "No must-have skills extracted from the JD.");
         assert!(g.items.is_empty());
+
+        let json = serde_json::to_value(&g).unwrap_or_default();
+        assert_eq!(
+            json.get("coveragePercentage"),
+            Some(&serde_json::Value::Null)
+        );
+    }
+
+    #[test]
+    fn non_empty_must_haves_with_empty_blocks_report_some_zero() {
+        let g = analyze_must_have_gaps(&["rust".into(), "python".into()], &[], &[]);
+        assert_eq!(g.coverage_percentage, Some(0));
+        assert_eq!(g.missing_count, 2);
+
+        let json = serde_json::to_value(&g).unwrap_or_default();
+        assert_eq!(json.get("coveragePercentage"), Some(&serde_json::json!(0)));
     }
 
     #[test]

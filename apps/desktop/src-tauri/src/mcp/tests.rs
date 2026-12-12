@@ -603,6 +603,69 @@ Preferred Qualifications
         );
     }
 
+    #[tokio::test]
+    async fn gap_analysis_promotes_non_preferred_skills_on_preferred_only_posting() {
+        let server = seeded_server();
+        let jd = format!(
+            "Systems Engineer\n\n\
+             Responsibilities\n\
+             * Build distributed services in Rust and Python\n\n\
+             Preferred Qualifications\n\
+             * Kubernetes\n{}",
+            "Filler line, more context.\n".repeat(20)
+        );
+        let out = tool_payload(&ok_result(
+            call_tool(&server, "resume_gap_analysis", json!({ "jd_text": jd })).await,
+        ));
+        let must_items = out["mustHave"]["items"]
+            .as_array()
+            .cloned()
+            .unwrap_or_default();
+        assert!(
+            must_items.iter().any(|i| i["skill"] == "rust"),
+            "expected promoted rust in mustHave.items: {must_items:?}"
+        );
+        assert!(
+            !must_items.iter().any(|i| i["skill"] == "kubernetes"),
+            "preferred skill should remain out of mustHave.items: {must_items:?}"
+        );
+        assert!(
+            out["coveragePercentage"].as_u64().is_some(),
+            "expected integer coveragePercentage, got {:?}",
+            out["coveragePercentage"]
+        );
+    }
+
+    #[tokio::test]
+    async fn gap_analysis_emits_null_coverage_when_must_haves_are_empty() {
+        let server = seeded_server();
+        let jd = format!(
+            "Software Engineer\n\n\
+             Nice to have\n\
+             * Kubernetes and Docker\n{}",
+            "Filler line, more context.\n".repeat(20)
+        );
+        let out = tool_payload(&ok_result(
+            call_tool(&server, "resume_gap_analysis", json!({ "jd_text": jd })).await,
+        ));
+        assert_eq!(
+            out.get("coveragePercentage"),
+            Some(&serde_json::Value::Null),
+            "expected explicit JSON null coveragePercentage: {out:?}"
+        );
+        assert_eq!(
+            out["mustHave"].get("coveragePercentage"),
+            Some(&serde_json::Value::Null),
+            "expected explicit JSON null mustHave.coveragePercentage: {out:?}"
+        );
+        assert!(
+            out["mustHave"]["items"]
+                .as_array()
+                .is_some_and(|items| items.is_empty()),
+            "expected empty mustHave.items: {out:?}"
+        );
+    }
+
     /// #6: selection advertised knapsack + MMR but was a greedy first-fit with
     /// a one-line-per-bullet cost model.
     #[tokio::test]

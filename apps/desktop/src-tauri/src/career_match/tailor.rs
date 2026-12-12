@@ -277,7 +277,7 @@ pub async fn vani_plan_tailoring(
         gap_report: VaniGapReport {
             covered_must_haves: covered,
             uncovered_must_haves: uncovered,
-            coverage_percentage: gap_res.coverage_percentage as f64,
+            coverage_percentage: gap_res.coverage_percentage.unwrap_or(0) as f64,
             swaps_made,
         },
         budget_analysis: VaniBudgetAnalysis {

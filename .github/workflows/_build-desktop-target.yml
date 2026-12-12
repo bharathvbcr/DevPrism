@@ -1,0 +1,348 @@
+name: Build Desktop Target
+
+on:
+  workflow_call:
+    inputs:
+      platform:
+        description: "Target platform identifier (windows, macos, macos-intel, linux)"
+        required: true
+        type: string
+      runs-on:
+        description: "GitHub Actions runner label"
+        required: true
+        type: string
+      rust-target:
+        description: "Rust target triple"
+        required: true
+        type: string
+      timeout-minutes:
+        description: "Job timeout in minutes"
+        required: true
+        type: number
+      artifact-name:
+        description: "Artifact name for actions/upload-artifact"
+        required: true
+        type: string
+      artifact-paths:
+        description: "Newline-separated glob paths for actions/upload-artifact"
+        required: true
+        type: string
+      vcpkg-triplet:
+        description: "vcpkg triplet for macOS static builds (arm64-osx or x64-osx)"
+        required: false
+        type: string
+        default: ""
+      vcpkg-cache-prefix:
+        description: "vcpkg cache key prefix for macOS builds"
+        required: false
+        type: string
+        default: ""
+    secrets:
+      TAURI_SIGNING_PRIVATE_KEY:
+        required: false
+      TAURI_SIGNING_PRIVATE_KEY_PASSWORD:
+        required: false
+      ZOTERO_CONSUMER_KEY:
+        required: false
+      ZOTERO_CONSUMER_SECRET:
+        required: false
+      APPLE_CERTIFICATE:
+        required: false
+      APPLE_CERTIFICATE_PASSWORD:
+        required: false
+      APPLE_SIGNING_IDENTITY:
+        required: false
+      APPLE_ID:
+        required: false
+      APPLE_TEAM_ID:
+        required: false
+      APPLE_PASSWORD:
+        required: false
+    outputs:
+      sig:
+        description: "Updater signature collected for this platform"
+        value: ${{ jobs.build.outputs.sig }}
+      url:
+        description: "Updater artifact filename collected for this platform"
+        value: ${{ jobs.build.outputs.url }}
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    timeout-minutes: ${{ inputs.timeout-minutes }}
+    runs-on: ${{ inputs.runs-on }}
+    defaults:
+      run:
+        shell: bash
+    outputs:
+      sig: ${{ steps.collect.outputs.sig }}
+      url: ${{ steps.collect.outputs.url }}
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+
+      # ── Windows dependencies (vcpkg) ──────────────────────────────────────
+      - name: Set vcpkg path
+        if: inputs.platform == 'windows'
+        run: echo "VCPKG_INSTALLED=$VCPKG_INSTALLATION_ROOT/installed" >> "$GITHUB_ENV"
+
+      - name: Restore Windows vcpkg cache
+        id: vcpkg-cache-win
+        if: inputs.platform == 'windows'
+        uses: actions/cache/restore@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
+        with:
+          path: ${{ env.VCPKG_INSTALLED }}
+          key: vcpkg-win-v2-${{ hashFiles('.github/workflows/_build-desktop-target.yml', '.github/workflows/build-desktop.yml') }}
+          restore-keys: |
+            vcpkg-win-v2-
+
+      - name: Install Windows dependencies (vcpkg)
+        if: inputs.platform == 'windows' && steps.vcpkg-cache-win.outputs.cache-hit != 'true'
+        env:
+          VCPKG_BINARY_SOURCES: "clear"
+        run: |
+          vcpkg install "harfbuzz[graphite2]:x64-windows-static-release" \
+            fontconfig:x64-windows-static-release \
+            freetype:x64-windows-static-release \
+            icu:x64-windows-static-release
+
+      - name: Save Windows vcpkg cache
+        if: inputs.platform == 'windows' && steps.vcpkg-cache-win.outputs.cache-hit != 'true'
+        uses: actions/cache/save@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
+        with:
+          path: ${{ env.VCPKG_INSTALLED }}
+          key: vcpkg-win-v2-${{ hashFiles('.github/workflows/_build-desktop-target.yml', '.github/workflows/build-desktop.yml') }}
+
+      - name: Set Windows build environment
+        if: inputs.platform == 'windows'
+        run: |
+          {
+            echo "TECTONIC_DEP_BACKEND=vcpkg"
+            echo "VCPKG_ROOT=$VCPKG_INSTALLATION_ROOT"
+            echo "VCPKGRS_TRIPLET=x64-windows-static-release"
+            echo "VCPKG_DEFAULT_HOST_TRIPLET=x64-windows-static-release"
+            echo "RUSTFLAGS=-Ctarget-feature=+crt-static"
+            echo "CXXFLAGS=/std:c++17"
+            echo "CFLAGS="
+          } >> "$GITHUB_ENV"
+
+      # ── macOS dependencies (vcpkg + Apple certificate) ────────────────────
+      # Build tools required by vcpkg ports (autotools for gperf, fontconfig, etc.)
+      # These are compile-time only — they do NOT create runtime dylib dependencies.
+      - name: Install macOS build tools
+        if: startsWith(inputs.platform, 'macos')
+        run: brew install autoconf autoconf-archive automake libtool pkg-config
+
+      # Static linking via vcpkg — avoids runtime dependency on Homebrew dylibs.
+      # Ref: https://tectonic-typesetting.github.io/book/latest/howto/build-tectonic/
+      # Ref: https://learn.microsoft.com/en-us/vcpkg/users/triplets
+      - name: Setup vcpkg
+        if: startsWith(inputs.platform, 'macos')
+        run: |
+          git clone --depth 1 https://github.com/microsoft/vcpkg "$HOME/vcpkg"
+          "$HOME/vcpkg/bootstrap-vcpkg.sh"
+          echo "VCPKG_ROOT=$HOME/vcpkg" >> "$GITHUB_ENV"
+
+      - name: Restore macOS vcpkg cache
+        id: vcpkg-cache-macos
+        if: startsWith(inputs.platform, 'macos')
+        uses: actions/cache/restore@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
+        with:
+          path: ~/vcpkg/installed
+          key: ${{ inputs.vcpkg-cache-prefix }}-${{ hashFiles('.github/workflows/_build-desktop-target.yml', '.github/workflows/build-desktop.yml') }}
+          restore-keys: |
+            ${{ inputs.vcpkg-cache-prefix }}-
+
+      - name: Install macOS dependencies (vcpkg)
+        if: startsWith(inputs.platform, 'macos') && steps.vcpkg-cache-macos.outputs.cache-hit != 'true'
+        env:
+          VCPKG_BINARY_SOURCES: "clear"
+          VCPKG_TRIPLET: ${{ inputs.vcpkg-triplet }}
+        run: |
+          "$HOME/vcpkg/vcpkg" install \
+            "harfbuzz[graphite2]:${VCPKG_TRIPLET}" \
+            "fontconfig:${VCPKG_TRIPLET}" \
+            "freetype:${VCPKG_TRIPLET}" \
+            "icu:${VCPKG_TRIPLET}"
+
+      - name: Save macOS vcpkg cache
+        if: startsWith(inputs.platform, 'macos') && steps.vcpkg-cache-macos.outputs.cache-hit != 'true'
+        uses: actions/cache/save@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
+        with:
+          path: ~/vcpkg/installed
+          key: ${{ inputs.vcpkg-cache-prefix }}-${{ hashFiles('.github/workflows/_build-desktop-target.yml', '.github/workflows/build-desktop.yml') }}
+
+      - name: Set macOS build environment
+        if: startsWith(inputs.platform, 'macos')
+        run: |
+          {
+            echo "TECTONIC_DEP_BACKEND=vcpkg"
+            echo "CXXFLAGS=-std=c++17"
+            echo "CFLAGS="
+          } >> "$GITHUB_ENV"
+
+      - name: Import Apple certificate
+        if: startsWith(inputs.platform, 'macos')
+        env:
+          APPLE_CERTIFICATE: ${{ secrets.APPLE_CERTIFICATE }}
+          APPLE_CERTIFICATE_PASSWORD: ${{ secrets.APPLE_CERTIFICATE_PASSWORD }}
+        run: |
+          if [ -z "$APPLE_CERTIFICATE" ]; then
+            echo "No Apple certificate configured; skipping import."
+            exit 0
+          fi
+
+          KEYCHAIN_PATH="$RUNNER_TEMP/app-signing.keychain-db"
+          KEYCHAIN_PASSWORD=$(openssl rand -base64 32)
+
+          # Create temporary keychain
+          security create-keychain -p "$KEYCHAIN_PASSWORD" "$KEYCHAIN_PATH"
+          security set-keychain-settings -lut 21600 "$KEYCHAIN_PATH"
+          security unlock-keychain -p "$KEYCHAIN_PASSWORD" "$KEYCHAIN_PATH"
+
+          # Import certificate
+          echo "$APPLE_CERTIFICATE" | base64 --decode > "$RUNNER_TEMP/certificate.p12"
+          security import "$RUNNER_TEMP/certificate.p12" \
+            -k "$KEYCHAIN_PATH" \
+            -P "$APPLE_CERTIFICATE_PASSWORD" \
+            -T /usr/bin/codesign \
+            -T /usr/bin/security
+          security set-key-partition-list -S apple-tool:,apple: -k "$KEYCHAIN_PASSWORD" "$KEYCHAIN_PATH"
+          security list-keychains -d user -s "$KEYCHAIN_PATH" login.keychain-db
+
+      # ── Linux dependencies ────────────────────────────────────────────────
+      - name: Install Linux dependencies
+        if: inputs.platform == 'linux'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y \
+            libwebkit2gtk-4.1-dev libappindicator3-dev librsvg2-dev patchelf \
+            autoconf autoconf-archive automake libtool pkg-config \
+            libgraphite2-dev libicu-dev libfontconfig1-dev libharfbuzz-dev \
+            libssl-dev libfreetype-dev libpng-dev zlib1g-dev
+
+      - name: Set Linux build environment
+        if: inputs.platform == 'linux'
+        run: |
+          {
+            echo "TECTONIC_DEP_BACKEND=pkg-config"
+            echo "TECTONIC_PKGCONFIG_FORCE_SEMI_STATIC=true"
+            echo "CXXFLAGS=-std=c++17"
+            echo "CFLAGS="
+          } >> "$GITHUB_ENV"
+
+      # ── Shared toolchain, dependency install, and Tauri build ─────────────
+      - uses: dtolnay/rust-toolchain@d915a31d3cb64096b97269d1c7dd6373c82e7d31 # master
+        with:
+          toolchain: stable
+          targets: ${{ inputs.rust-target }}
+
+      - uses: swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          workspaces: apps/desktop/src-tauri -> target
+
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
+
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+        with:
+          node-version: 22
+
+      - name: Install JS dependencies
+        run: bun install --frozen-lockfile
+
+      - name: Build Tauri app
+        env:
+          RUST_TARGET: ${{ inputs.rust-target }}
+          TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
+          TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
+          ZOTERO_CONSUMER_KEY: ${{ secrets.ZOTERO_CONSUMER_KEY }}
+          ZOTERO_CONSUMER_SECRET: ${{ secrets.ZOTERO_CONSUMER_SECRET }}
+          APPLE_CERTIFICATE: ${{ secrets.APPLE_CERTIFICATE }}
+          APPLE_SIGNING_IDENTITY: ${{ secrets.APPLE_SIGNING_IDENTITY }}
+        run: bash scripts/ci-tauri-build.sh "$RUST_TARGET"
+
+      # ── macOS notarization, stapling, and updater repacking ───────────────
+      - name: Notarize DMG
+        if: startsWith(inputs.platform, 'macos')
+        env:
+          RUST_TARGET: ${{ inputs.rust-target }}
+          APPLE_CERTIFICATE: ${{ secrets.APPLE_CERTIFICATE }}
+          APPLE_ID: ${{ secrets.APPLE_ID }}
+          APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
+          APPLE_PASSWORD: ${{ secrets.APPLE_PASSWORD }}
+        run: |
+          if [ -z "$APPLE_CERTIFICATE" ] || [ -z "$APPLE_ID" ] || [ -z "$APPLE_TEAM_ID" ] || [ -z "$APPLE_PASSWORD" ]; then
+            echo "Apple notarization credentials not configured; skipping."
+            exit 0
+          fi
+
+          BUNDLE="apps/desktop/src-tauri/target/$RUST_TARGET/release/bundle"
+          DMG_PATH=$(find "$BUNDLE/dmg" -name '*.dmg' | head -1)
+          APP_PATH="$BUNDLE/macos/DevPrism.app"
+
+          if [ -z "$DMG_PATH" ]; then
+            echo "Error: DMG not found"
+            exit 1
+          fi
+
+          echo "==> Notarizing $DMG_PATH ..."
+          xcrun notarytool submit "$DMG_PATH" \
+            --apple-id "$APPLE_ID" \
+            --team-id "$APPLE_TEAM_ID" \
+            --password "$APPLE_PASSWORD" \
+            --wait --timeout 30m
+
+          echo "==> Stapling..."
+          xcrun stapler staple "$DMG_PATH"
+          xcrun stapler staple "$APP_PATH"
+
+      - name: Repack and re-sign updater artifact with stapled app
+        if: startsWith(inputs.platform, 'macos')
+        env:
+          RUST_TARGET: ${{ inputs.rust-target }}
+          TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
+          TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
+        run: |
+          if [ -z "$TAURI_SIGNING_PRIVATE_KEY" ]; then
+            echo "No Tauri signing key configured; skipping updater repack."
+            exit 0
+          fi
+
+          BUNDLE="apps/desktop/src-tauri/target/$RUST_TARGET/release/bundle"
+          TAR_PATH=$(find "$BUNDLE/macos" -maxdepth 1 -name '*.app.tar.gz' | head -1)
+          if [ -z "$TAR_PATH" ]; then
+            echo "ERROR: updater tarball not found in $BUNDLE/macos"
+            exit 1
+          fi
+          echo "==> Rebuilding $TAR_PATH from the stapled app bundle..."
+          rm -f "$TAR_PATH" "$TAR_PATH.sig"
+          tar -czf "$TAR_PATH" -C "$BUNDLE/macos" DevPrism.app
+          bun run --filter @devprism/desktop tauri signer sign \
+            -k "$TAURI_SIGNING_PRIVATE_KEY" \
+            -p "${TAURI_SIGNING_PRIVATE_KEY_PASSWORD:-}" \
+            "$TAR_PATH"
+
+      # ── Shared updater collection and artifact upload ─────────────────────
+      - name: Collect updater artifacts
+        id: collect
+        env:
+          PLATFORM: ${{ inputs.platform }}
+          RUST_TARGET: ${{ inputs.rust-target }}
+          TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
+        run: |
+          ARGS=("$PLATFORM" "$RUST_TARGET")
+          if [ -n "$TAURI_SIGNING_PRIVATE_KEY" ]; then
+            ARGS+=(--expect-signed)
+          fi
+          bash scripts/ci-collect-updater.sh "${ARGS[@]}"
+
+      - name: Upload build artifacts
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: ${{ inputs.artifact-name }}
+          path: ${{ inputs.artifact-paths }}
+          if-no-files-found: error

@@ -20,13 +20,8 @@ export function MasterVariantCard({ onTailorClick }: MasterVariantCardProps) {
 
   return (
     <div
-      onClick={() => {
-        if (!isActive) {
-          switchTo(null, { resetTabs: true });
-        }
-      }}
       className={cn(
-        "group relative flex cursor-pointer flex-col gap-2 rounded-lg border p-3 transition-all",
+        "group relative flex flex-col gap-2 rounded-lg border p-3 transition-all",
         isActive
           ? "border-primary bg-primary/5 shadow-xs"
           : "border-border bg-card hover:border-primary/50 hover:bg-muted/40",
@@ -35,9 +30,18 @@ export function MasterVariantCard({ onTailorClick }: MasterVariantCardProps) {
       <div className="flex items-start justify-between gap-2">
         <div className="min-w-0 flex-1">
           <div className="flex items-center gap-1.5">
-            <span className="font-semibold text-xs leading-none tracking-tight">
+            <button
+              type="button"
+              onClick={() => {
+                if (!isActive) {
+                  switchTo(null, { resetTabs: true });
+                }
+              }}
+              aria-current={isActive ? "true" : undefined}
+              className="cursor-pointer text-left font-semibold text-xs leading-none tracking-tight outline-none after:absolute after:inset-0 after:rounded-lg after:content-[''] focus-visible:after:ring-2 focus-visible:after:ring-ring"
+            >
               Master Resume
-            </span>
+            </button>
             <span className="rounded bg-muted px-1.5 py-0.5 font-mono text-[10px] text-muted-foreground">
               Canonical
             </span>
@@ -59,9 +63,8 @@ export function MasterVariantCard({ onTailorClick }: MasterVariantCardProps) {
           <Button
             variant="ghost"
             size="sm"
-            className="h-6 px-2 text-[11px]"
-            onClick={(e) => {
-              e.stopPropagation();
+            className="relative z-10 h-6 px-2 text-[11px]"
+            onClick={() => {
               switchTo(null, { resetTabs: true });
             }}
           >
@@ -78,9 +81,8 @@ export function MasterVariantCard({ onTailorClick }: MasterVariantCardProps) {
           <Button
             variant="outline"
             size="sm"
-            className="h-6 gap-1 px-2 text-[11px]"
-            onClick={(e) => {
-              e.stopPropagation();
+            className="relative z-10 h-6 gap-1 px-2 text-[11px]"
+            onClick={() => {
               onTailorClick();
             }}
           >

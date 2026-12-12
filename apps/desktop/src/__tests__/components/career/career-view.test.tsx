@@ -63,6 +63,10 @@ describe("CareerView", () => {
     vi.mocked(isTauri).mockReturnValue(false);
     render(<CareerView />);
 
+    expect(screen.getAllByRole("main")).toHaveLength(1);
+    expect(
+      screen.getByRole("heading", { level: 1, name: "Career" }),
+    ).toBeInTheDocument();
     expect(screen.getByText("Desktop required")).toBeInTheDocument();
     expect(
       screen.getByText(/only available in the DevPrism desktop app/i),
@@ -73,6 +77,10 @@ describe("CareerView", () => {
   it("renders career tabs in the desktop app", () => {
     render(<CareerView />);
 
+    expect(screen.getAllByRole("main")).toHaveLength(1);
+    expect(
+      screen.getByRole("heading", { level: 1, name: "Career" }),
+    ).toBeInTheDocument();
     expect(screen.getByText("Master experience database")).toBeInTheDocument();
     expect(screen.getByRole("tab", { name: /database/i })).toBeInTheDocument();
     expect(screen.getByRole("tab", { name: /knowledge/i })).toBeInTheDocument();

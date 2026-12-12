@@ -112,4 +112,40 @@ describe("App root rendering", () => {
       expect(document.body).toBeInTheDocument();
     });
   });
+
+  it("opens the Debug Panel as an accessible Radix dialog, dismisses on Escape, and restores focus", async () => {
+    render(<App />);
+    const opener = await screen.findByRole("button", { name: "All Projects" });
+    opener.focus();
+    expect(document.activeElement).toBe(opener);
+
+    window.dispatchEvent(new Event("toggle-debug-panel"));
+
+    const dialog = await screen.findByRole("dialog", { name: "Debug Panel" });
+    expect(dialog).toBeInTheDocument();
+    expect(dialog).toHaveAttribute("aria-modal", "true");
+
+    const closeButton = screen.getByRole("button", {
+      name: "Close (Ctrl+Shift+D)",
+    });
+    expect(closeButton).toBeInTheDocument();
+
+    closeButton.focus();
+    const escapeEvent = new KeyboardEvent("keydown", {
+      key: "Escape",
+      bubbles: true,
+      cancelable: true,
+    });
+    document.dispatchEvent(escapeEvent);
+
+    await waitFor(() => {
+      expect(
+        screen.queryByRole("dialog", { name: "Debug Panel" }),
+      ).not.toBeInTheDocument();
+    });
+
+    await waitFor(() => {
+      expect(document.activeElement).toBe(opener);
+    });
+  });
 });

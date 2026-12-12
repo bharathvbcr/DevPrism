@@ -217,4 +217,33 @@ describe("ResumeOrganizerPanel Component", () => {
 
     expect(screen.getByText("Create Variant from Master")).toBeInTheDocument();
   });
+
+  it("uses native button semantics without nested interactive buttons for Master and Variant cards", async () => {
+    mockVariantsToReturn = [...mockVariants];
+    const switchToSpy = vi.fn();
+    useVariantsStore.setState({
+      variants: mockVariants,
+      activeVariantId: null,
+      switchTo: switchToSpy,
+    });
+
+    const { container } = render(<ResumeOrganizerPanel />);
+
+    const stripeButton = await screen.findByRole("button", {
+      name: "Stripe Backend Lead",
+    });
+    expect(stripeButton).toHaveAttribute("type", "button");
+
+    const masterButton = screen.getByRole("button", { name: "Master Resume" });
+    expect(masterButton).toHaveAttribute("type", "button");
+
+    // Ensure no <button> is nested inside another <button>
+    expect(container.querySelectorAll("button button")).toHaveLength(0);
+
+    // Nested Switch and menu buttons sit above the stretched button overlay
+    const actionsBtn = screen.getByRole("button", {
+      name: "Actions for Stripe Backend Lead",
+    });
+    expect(actionsBtn.className).toContain("z-10");
+  });
 });

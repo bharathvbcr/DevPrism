@@ -546,105 +546,108 @@ export function WorkspaceLayout() {
         </div>
 
         {/* Main Resizable Panel Group */}
-        <PanelGroup direction="horizontal" className="min-h-0 flex-1">
-          <Panel
-            ref={sidebarPanelRef}
-            defaultSize={SIDEBAR_DEFAULT_SIZE}
-            minSize={SIDEBAR_MIN_SIZE}
-            maxSize={25}
-            collapsible
-            collapsedSize={0}
-            onCollapse={() => {
-              sidebarCollapsedRef.current = true;
-              setSidebarCollapsed(true);
-            }}
-            onExpand={() => {
-              sidebarCollapsedRef.current = false;
-              setSidebarCollapsed(false);
-            }}
-            onResize={(size) => {
-              if (!sidebarAnimatingRef.current && size >= SIDEBAR_MIN_SIZE) {
-                expandedSidebarSizeRef.current = size;
-              }
-            }}
-            className="min-w-0 overflow-hidden"
-          >
-            <Sidebar
-              collapsed={sidebarCollapsed}
-              onToggleCollapsed={toggleSidebarCollapsed}
-              section={activeSection}
-              onSectionChange={handleSectionChange}
-              layoutControls={layoutControls}
-            />
-          </Panel>
-
-          <WorkspacePanelResizeHandle onReset={resetSidebarSize} />
-
-          {codeVisible && (
+        <main className="flex min-h-0 min-w-0 flex-1">
+          <h1 className="sr-only">Workspace</h1>
+          <PanelGroup direction="horizontal" className="min-h-0 flex-1">
             <Panel
-              ref={editorPanelRef}
-              defaultSize={
-                previewVisible
-                  ? assistantOpen
-                    ? 35
-                    : EDITOR_PREVIEW_DEFAULT_SIZE
-                  : assistantOpen
-                    ? 55
-                    : 85
-              }
-              minSize={25}
-              className="min-w-0"
+              ref={sidebarPanelRef}
+              defaultSize={SIDEBAR_DEFAULT_SIZE}
+              minSize={SIDEBAR_MIN_SIZE}
+              maxSize={25}
+              collapsible
+              collapsedSize={0}
+              onCollapse={() => {
+                sidebarCollapsedRef.current = true;
+                setSidebarCollapsed(true);
+              }}
+              onExpand={() => {
+                sidebarCollapsedRef.current = false;
+                setSidebarCollapsed(false);
+              }}
+              onResize={(size) => {
+                if (!sidebarAnimatingRef.current && size >= SIDEBAR_MIN_SIZE) {
+                  expandedSidebarSizeRef.current = size;
+                }
+              }}
+              className="min-w-0 overflow-hidden"
             >
-              <div className="flex h-full min-h-0 flex-col overflow-hidden">
-                <EditorTabStrip />
-                <div className="relative min-h-0 flex-1 overflow-hidden">
-                  {editorViewMode === "rich" && activeIsTex ? (
-                    <RichLatexEditor />
-                  ) : (
-                    <LatexEditor />
-                  )}
-                </div>
-                <ProblemsDock
-                  isOpen={problemsDockOpen}
-                  onToggle={() => setProblemsDockOpen(false)}
-                />
-              </div>
+              <Sidebar
+                collapsed={sidebarCollapsed}
+                onToggleCollapsed={toggleSidebarCollapsed}
+                section={activeSection}
+                onSectionChange={handleSectionChange}
+                layoutControls={layoutControls}
+              />
             </Panel>
-          )}
 
-          {assistantOpen && (
-            <>
-              <WorkspacePanelResizeHandle />
+            <WorkspacePanelResizeHandle onReset={resetSidebarSize} />
+
+            {codeVisible && (
               <Panel
-                ref={assistantPanelRef}
-                defaultSize={30}
-                minSize={20}
-                maxSize={45}
+                ref={editorPanelRef}
+                defaultSize={
+                  previewVisible
+                    ? assistantOpen
+                      ? 35
+                      : EDITOR_PREVIEW_DEFAULT_SIZE
+                    : assistantOpen
+                      ? 55
+                      : 85
+                }
+                minSize={25}
                 className="min-w-0"
               >
-                <ClaudeChatDrawer
-                  isDocked
-                  onClose={() => setAssistantOpen(false)}
-                />
+                <div className="flex h-full min-h-0 flex-col overflow-hidden">
+                  <EditorTabStrip />
+                  <div className="relative min-h-0 flex-1 overflow-hidden">
+                    {editorViewMode === "rich" && activeIsTex ? (
+                      <RichLatexEditor />
+                    ) : (
+                      <LatexEditor />
+                    )}
+                  </div>
+                  <ProblemsDock
+                    isOpen={problemsDockOpen}
+                    onToggle={() => setProblemsDockOpen(false)}
+                  />
+                </div>
               </Panel>
-            </>
-          )}
+            )}
 
-          {codeVisible && previewVisible && (
-            <WorkspacePanelResizeHandle onReset={resetEditorPreviewSplit} />
-          )}
+            {assistantOpen && (
+              <>
+                <WorkspacePanelResizeHandle />
+                <Panel
+                  ref={assistantPanelRef}
+                  defaultSize={30}
+                  minSize={20}
+                  maxSize={45}
+                  className="min-w-0"
+                >
+                  <ClaudeChatDrawer
+                    isDocked
+                    onClose={() => setAssistantOpen(false)}
+                  />
+                </Panel>
+              </>
+            )}
 
-          {previewVisible && (
-            <Panel
-              ref={previewPanelRef}
-              defaultSize={codeVisible ? EDITOR_PREVIEW_DEFAULT_SIZE : 85}
-              minSize={25}
-              className="min-w-0"
-            >
-              <ArtifactPreview />
-            </Panel>
-          )}
-        </PanelGroup>
+            {codeVisible && previewVisible && (
+              <WorkspacePanelResizeHandle onReset={resetEditorPreviewSplit} />
+            )}
+
+            {previewVisible && (
+              <Panel
+                ref={previewPanelRef}
+                defaultSize={codeVisible ? EDITOR_PREVIEW_DEFAULT_SIZE : 85}
+                minSize={25}
+                className="min-w-0"
+              >
+                <ArtifactPreview />
+              </Panel>
+            )}
+          </PanelGroup>
+        </main>
       </div>
       <CommandPalette />
     </div>

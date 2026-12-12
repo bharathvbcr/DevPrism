@@ -184,7 +184,14 @@ describe("Diagnostics wiring (Typst registry & LaTeX parser)", () => {
     expect(screen.getByText("[4:1]")).toBeInTheDocument();
     expect(screen.getByText("[3:1]")).toBeInTheDocument();
 
-    fireEvent.click(screen.getByText("Undefined control sequence."));
+    const diagButton = screen
+      .getByText("Undefined control sequence.")
+      .closest("button");
+    expect(diagButton).not.toBeNull();
+    expect(diagButton).toHaveAttribute("type", "button");
+    expect(diagButton?.className).toContain("focus-visible:ring-2");
+
+    fireEvent.click(diagButton as HTMLButtonElement);
 
     const doc = useDocumentStore.getState();
     expect(doc.activeFileId).toBe("chapter_tex");

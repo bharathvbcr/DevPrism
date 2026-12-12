@@ -103,13 +103,8 @@ export function VariantCard({
 
   return (
     <div
-      onClick={() => {
-        if (!isActive) {
-          switchTo(variant.id, { resetTabs: true });
-        }
-      }}
       className={cn(
-        "group relative flex cursor-pointer flex-col gap-2 rounded-lg border p-3 transition-all",
+        "group relative flex flex-col gap-2 rounded-lg border p-3 transition-all",
         isActive
           ? "border-primary bg-primary/5 shadow-xs"
           : "border-border bg-card hover:border-primary/50 hover:bg-muted/40",
@@ -119,9 +114,18 @@ export function VariantCard({
       <div className="flex items-start justify-between gap-2">
         <div className="min-w-0 flex-1">
           <div className="flex flex-wrap items-center gap-1.5">
-            <span className="font-semibold text-xs leading-none tracking-tight">
+            <button
+              type="button"
+              onClick={() => {
+                if (!isActive) {
+                  switchTo(variant.id, { resetTabs: true });
+                }
+              }}
+              aria-current={isActive ? "true" : undefined}
+              className="cursor-pointer text-left font-semibold text-xs leading-none tracking-tight outline-none after:absolute after:inset-0 after:rounded-lg after:content-[''] focus-visible:after:ring-2 focus-visible:after:ring-ring"
+            >
               {variant.name}
-            </span>
+            </button>
             <span
               className={cn(
                 "rounded border px-1.5 py-0.5 font-medium text-[10px] uppercase tracking-wider",
@@ -141,7 +145,7 @@ export function VariantCard({
           </p>
         </div>
 
-        <div className="flex shrink-0 items-center gap-1">
+        <div className="relative z-10 flex shrink-0 items-center gap-1">
           {isActive ? (
             <span className="flex items-center gap-1 rounded-full bg-primary/10 px-2 py-0.5 font-medium text-[10px] text-primary">
               <CheckCircle2Icon className="size-3" />
@@ -151,9 +155,8 @@ export function VariantCard({
             <Button
               variant="ghost"
               size="sm"
-              className="h-6 px-2 text-[11px]"
-              onClick={(e) => {
-                e.stopPropagation();
+              className="relative z-10 h-6 px-2 text-[11px]"
+              onClick={() => {
                 switchTo(variant.id, { resetTabs: true });
               }}
             >
@@ -166,8 +169,8 @@ export function VariantCard({
               <Button
                 variant="ghost"
                 size="icon"
-                className="size-6 text-muted-foreground"
-                onClick={(e) => e.stopPropagation()}
+                aria-label={`Actions for ${variant.name}`}
+                className="relative z-10 size-6 text-muted-foreground"
               >
                 <MoreVerticalIcon className="size-3.5" />
               </Button>

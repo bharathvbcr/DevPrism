@@ -568,7 +568,7 @@ export function CommandPalette() {
         >
           {statusAnnouncement}
         </div>
-        <div className="flex items-center gap-2 border-border border-b px-3">
+        <div className="flex items-center gap-2 border-border border-b px-3 focus-within:ring-2 focus-within:ring-ring focus-within:ring-inset">
           <Sparkles
             aria-hidden="true"
             className="size-4 shrink-0 text-muted-foreground"

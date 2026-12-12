@@ -36,6 +36,13 @@ import { watchSemanticLayerConfigSync } from "@/lib/semantic-layer-bridge";
 import { usePersonalizationStore } from "@/stores/personalization-store";
 import { useCareerStore } from "@/stores/career-store";
 import { Skeleton } from "@/components/ui/skeleton";
+import {
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogHeader,
+  DialogTitle,
+} from "@/components/ui/dialog";
 import { OllamaPullBanner } from "@/components/ollama-pull-banner";
 
 const log = createLogger("app");
@@ -321,8 +328,18 @@ export function App({ onReady }: { onReady?: () => void }) {
   }, [projectRoot]);
 
   // Listen for debug panel toggle (Ctrl+Shift+D)
+  const debugReturnFocusRef = useRef<HTMLElement | null>(null);
   useEffect(() => {
-    const handler = () => setShowDebug((prev) => !prev);
+    const handler = () =>
+      setShowDebug((prev) => {
+        if (!prev) {
+          debugReturnFocusRef.current =
+            document.activeElement instanceof HTMLElement
+              ? document.activeElement
+              : null;
+        }
+        return !prev;
+      });
     window.addEventListener("toggle-debug-panel", handler);
     return () => window.removeEventListener("toggle-debug-panel", handler);
   }, []);
@@ -361,38 +378,50 @@ export function App({ onReady }: { onReady?: () => void }) {
             </div>
           </div>
           <EnvironmentOnboarding />
-          {showDebug && (
-            <div className="fixed inset-0 z-[9998] flex items-end justify-center">
-              <div
-                className="absolute inset-0 bg-black/20"
-                onClick={() => setShowDebug(false)}
-              />
-              <div className="relative h-[60vh] w-full border-border border-t bg-background shadow-lg">
-                <div className="flex h-8 items-center justify-between border-border border-b bg-muted/50 px-3">
-                  <span className="font-medium text-xs">Debug Panel</span>
-                  <button
-                    className="text-muted-foreground text-xs hover:text-foreground"
-                    onClick={() => setShowDebug(false)}
-                  >
-                    Close (Ctrl+Shift+D)
-                  </button>
-                </div>
-                <div className="h-[calc(60vh-2rem)] overflow-auto">
-                  <Suspense
-                    fallback={
-                      <div className="space-y-2 p-4">
-                        <Skeleton className="h-4 w-1/3" />
-                        <Skeleton className="h-3 w-full" />
-                        <Skeleton className="h-3 w-[90%]" />
-                      </div>
-                    }
-                  >
-                    <LazyDebugPage />
-                  </Suspense>
-                </div>
+          <Dialog open={showDebug} onOpenChange={setShowDebug}>
+            <DialogContent
+              aria-modal="true"
+              showCloseButton={false}
+              onCloseAutoFocus={(event) => {
+                const returnTarget = debugReturnFocusRef.current;
+                debugReturnFocusRef.current = null;
+                if (returnTarget?.isConnected) {
+                  event.preventDefault();
+                  returnTarget.focus();
+                }
+              }}
+              className="top-auto right-0 bottom-0 left-0 flex h-[60vh] max-w-none translate-x-0 translate-y-0 flex-col gap-0 rounded-none border-x-0 border-b-0 p-0 sm:max-w-none"
+            >
+              <DialogHeader className="flex h-8 shrink-0 flex-row items-center justify-between gap-0 border-border border-b bg-muted/50 px-3 text-left">
+                <DialogTitle className="font-medium text-xs leading-none">
+                  Debug Panel
+                </DialogTitle>
+                <DialogDescription className="sr-only">
+                  Application debug logs and diagnostics
+                </DialogDescription>
+                <button
+                  type="button"
+                  className="rounded px-1 text-muted-foreground text-xs outline-none hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring"
+                  onClick={() => setShowDebug(false)}
+                >
+                  Close (Ctrl+Shift+D)
+                </button>
+              </DialogHeader>
+              <div className="min-h-0 flex-1 overflow-auto">
+                <Suspense
+                  fallback={
+                    <div className="space-y-2 p-4">
+                      <Skeleton className="h-4 w-1/3" />
+                      <Skeleton className="h-3 w-full" />
+                      <Skeleton className="h-3 w-[90%]" />
+                    </div>
+                  }
+                >
+                  <LazyDebugPage />
+                </Suspense>
               </div>
-            </div>
-          )}
+            </DialogContent>
+          </Dialog>
           <Toaster />
           <Suspense fallback={null}>
             <TrackChangesPdfDialog />

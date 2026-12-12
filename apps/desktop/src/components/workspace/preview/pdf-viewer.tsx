@@ -1690,7 +1690,7 @@ export function PdfViewer({
         ref={containerRef}
         tabIndex={-1}
         {...{ [LOCAL_ZOOM_SHORTCUTS_ATTR]: "true" }}
-        className="min-h-0 flex-1 overflow-auto overscroll-contain outline-none [scrollbar-gutter:stable]"
+        className="min-h-0 flex-1 overflow-auto overscroll-contain outline-none [scrollbar-gutter:stable] focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset"
         style={{
           cursor: captureMode ? "crosshair" : undefined,
           touchAction: captureMode ? "none" : "pan-x pan-y",

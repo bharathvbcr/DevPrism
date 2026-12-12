@@ -354,4 +354,17 @@ describe("CommandPalette", () => {
     expect(list).toHaveAttribute("aria-busy", "false");
     expect(status).toHaveTextContent("No matching commands.");
   });
+
+  it("renders a focus-within ring on the Command.Input wrapper", () => {
+    render(<CommandPalette />);
+    openPaletteWithShortcut();
+
+    const input = screen.getByPlaceholderText(
+      "Type a command or ask about this project…",
+    );
+    const wrapper = input.parentElement;
+    expect(wrapper).not.toBeNull();
+    expect(wrapper?.className).toContain("focus-within:ring-2");
+    expect(wrapper?.className).toContain("focus-within:ring-ring");
+  });
 });

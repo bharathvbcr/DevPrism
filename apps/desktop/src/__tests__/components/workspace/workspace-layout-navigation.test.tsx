@@ -397,4 +397,24 @@ describe("WorkspaceLayout consolidated Activity Bar navigation", () => {
 
     expect(callsAfterRerender).toBe(callsAfterMount);
   });
+
+  it("exposes a single main landmark, an h1 heading, and aria-pressed on AI Assistant toggle", () => {
+    render(<WorkspaceLayout />);
+
+    expect(screen.getAllByRole("main")).toHaveLength(1);
+    expect(
+      screen.getByRole("heading", { level: 1, name: "Workspace" }),
+    ).toBeInTheDocument();
+
+    const assistantButton = screen.getByRole("button", {
+      name: "Toggle AI Assistant",
+    });
+    expect(assistantButton).toHaveAttribute("aria-pressed", "false");
+
+    fireEvent.click(assistantButton);
+    expect(assistantButton).toHaveAttribute("aria-pressed", "true");
+
+    fireEvent.click(assistantButton);
+    expect(assistantButton).toHaveAttribute("aria-pressed", "false");
+  });
 });

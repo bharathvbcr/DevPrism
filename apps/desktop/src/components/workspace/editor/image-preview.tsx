@@ -395,7 +395,7 @@ export function ImagePreview({
       ref={containerRef}
       tabIndex={-1}
       {...{ [LOCAL_ZOOM_SHORTCUTS_ATTR]: "true" }}
-      className="relative h-full overflow-auto bg-muted/50 p-4 outline-none"
+      className="relative h-full overflow-auto bg-muted/50 p-4 outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset"
       style={
         cropMode
           ? { cursor: cropRect && !dragStart ? "default" : "crosshair" }

@@ -293,12 +293,13 @@ export const ProblemsDock: React.FC<ProblemsDockProps> = ({
         ) : (
           <div className="divide-y divide-border/40 font-mono text-xs">
             {pagedDiagnostics.map((diag, idx) => (
-              <div
+              <button
                 key={diag.id ?? idx}
+                type="button"
                 onClick={() => handleRowClick(diag)}
-                className="flex cursor-pointer items-start gap-2.5 px-3 py-1.5 transition-colors hover:bg-muted/50"
+                className="flex w-full cursor-pointer items-start gap-2.5 px-3 py-1.5 text-left outline-none transition-colors hover:bg-muted/50 focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset"
               >
-                <div className="mt-0.5 shrink-0">
+                <span className="mt-0.5 shrink-0" aria-hidden="true">
                   {diag.severity === "error" ? (
                     <AlertCircleIcon className="size-3.5 text-red-500" />
                   ) : diag.severity === "warning" ? (
@@ -306,24 +307,24 @@ export const ProblemsDock: React.FC<ProblemsDockProps> = ({
                   ) : (
                     <InfoIcon className="size-3.5 text-blue-500" />
                   )}
-                </div>
+                </span>
 
-                <div className="flex min-w-0 flex-1 flex-col gap-1 sm:flex-row sm:items-center sm:justify-between">
+                <span className="flex min-w-0 flex-1 flex-col gap-1 sm:flex-row sm:items-center sm:justify-between">
                   <span
                     className="truncate text-foreground"
                     title={diag.message}
                   >
                     {diag.message}
                   </span>
-                  <div className="flex shrink-0 items-center gap-1 font-sans text-[11px] text-muted-foreground">
-                    <FileCodeIcon className="size-3" />
+                  <span className="flex shrink-0 items-center gap-1 font-sans text-[11px] text-muted-foreground">
+                    <FileCodeIcon className="size-3" aria-hidden="true" />
                     <span>{diag.file}</span>
                     <span>
                       [{diag.line}:{diag.column ?? 1}]
                     </span>
-                  </div>
-                </div>
-              </div>
+                  </span>
+                </span>
+              </button>
             ))}
           </div>
         )}

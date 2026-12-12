@@ -21,7 +21,9 @@
     "agents:verify": "node scripts/verify-agent-instructions.js",
     "docs:verify": "node scripts/verify-docs-contract.js",
     "agents:verify:all": "node scripts/verify-agent-instructions.js --all",
-    "ci:local": "bun run lint && bun run docs:verify && bun run agents:verify:all && bun run --filter=@devprism/desktop build && bun run --filter=@devprism/desktop test",
+    "theme:sync": "bun scripts/verify-theme-tokens.mjs --write",
+    "theme:verify": "bun scripts/verify-theme-tokens.mjs",
+    "ci:local": "bun run lint && bun run docs:verify && bun run agents:verify:all && bun run theme:verify && bun run --filter=@devprism/desktop build && bun run --filter=@devprism/desktop test",
     "release": "echo 'To release: git tag v<version> && git push origin v<version>'",
     "prepare": "husky"
   },

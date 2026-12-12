@@ -7,44 +7,68 @@
 
 @custom-variant dark (&:is(.dark *));
 
+/* BEGIN GENERATED THEME TOKENS (from apps/desktop/src/styles/tokens.ts) */
 @theme inline {
-  --color-background: var(--background);
-  --color-foreground: var(--foreground);
+  /* Lock down Tailwind v4 default palette so only semantic tokens compile. */
+  --color-*: initial;
+  --color-transparent: transparent;
+  --color-current: currentColor;
   --font-sans: "Geist", system-ui, sans-serif;
   --font-mono: "Geist Mono", ui-monospace, monospace;
-  --color-sidebar-ring: var(--sidebar-ring);
-  --color-sidebar-border: var(--sidebar-border);
-  --color-sidebar-accent-foreground: var(--sidebar-accent-foreground);
-  --color-sidebar-accent: var(--sidebar-accent);
-  --color-sidebar-primary-foreground: var(--sidebar-primary-foreground);
-  --color-sidebar-primary: var(--sidebar-primary);
-  --color-sidebar-foreground: var(--sidebar-foreground);
-  --color-sidebar: var(--sidebar);
-  --color-chart-5: var(--chart-5);
-  --color-chart-4: var(--chart-4);
-  --color-chart-3: var(--chart-3);
-  --color-chart-2: var(--chart-2);
-  --color-chart-1: var(--chart-1);
-  --color-ring: var(--ring);
-  --color-input: var(--input);
+  --color-background: var(--background);
+  --color-foreground: var(--foreground);
+  --color-card: var(--card);
+  --color-card-foreground: var(--card-foreground);
+  --color-popover: var(--popover);
+  --color-popover-foreground: var(--popover-foreground);
+  --color-primary: var(--primary);
+  --color-primary-foreground: var(--primary-foreground);
+  --color-secondary: var(--secondary);
+  --color-secondary-foreground: var(--secondary-foreground);
+  --color-muted: var(--muted);
+  --color-muted-foreground: var(--muted-foreground);
+  --color-accent: var(--accent);
+  --color-accent-foreground: var(--accent-foreground);
   --color-border: var(--border);
+  --color-input: var(--input);
+  --color-ring: var(--ring);
+  --color-sidebar: var(--sidebar);
+  --color-sidebar-foreground: var(--sidebar-foreground);
+  --color-sidebar-primary: var(--sidebar-primary);
+  --color-sidebar-primary-foreground: var(--sidebar-primary-foreground);
+  --color-sidebar-accent: var(--sidebar-accent);
+  --color-sidebar-accent-foreground: var(--sidebar-accent-foreground);
+  --color-sidebar-border: var(--sidebar-border);
+  --color-sidebar-ring: var(--sidebar-ring);
+  --color-chart-1: var(--chart-1);
+  --color-chart-2: var(--chart-2);
+  --color-chart-3: var(--chart-3);
+  --color-chart-4: var(--chart-4);
+  --color-chart-5: var(--chart-5);
   --color-destructive: var(--destructive);
+  --color-destructive-foreground: var(--destructive-foreground);
   --color-warning: var(--warning);
   --color-warning-foreground: var(--warning-foreground);
   --color-success: var(--success);
   --color-success-foreground: var(--success-foreground);
-  --color-accent-foreground: var(--accent-foreground);
-  --color-accent: var(--accent);
-  --color-muted-foreground: var(--muted-foreground);
-  --color-muted: var(--muted);
-  --color-secondary-foreground: var(--secondary-foreground);
-  --color-secondary: var(--secondary);
-  --color-primary-foreground: var(--primary-foreground);
-  --color-primary: var(--primary);
-  --color-popover-foreground: var(--popover-foreground);
-  --color-popover: var(--popover);
-  --color-card-foreground: var(--card-foreground);
-  --color-card: var(--card);
+  --color-info: var(--info);
+  --color-info-foreground: var(--info-foreground);
+  --color-ai: var(--ai);
+  --color-ai-foreground: var(--ai-foreground);
+  --color-orphan: var(--orphan);
+  --color-orphan-foreground: var(--orphan-foreground);
+  --color-diff-add: var(--diff-add);
+  --color-diff-add-bg: var(--diff-add-bg);
+  --color-diff-add-highlight: var(--diff-add-highlight);
+  --color-diff-add-foreground: var(--diff-add-foreground);
+  --color-diff-remove: var(--diff-remove);
+  --color-diff-remove-bg: var(--diff-remove-bg);
+  --color-diff-remove-highlight: var(--diff-remove-highlight);
+  --color-diff-remove-foreground: var(--diff-remove-foreground);
+  --color-diff-change: var(--diff-change);
+  --color-scrim: var(--scrim);
+  --color-overlay-frame: var(--overlay-frame);
+  --color-paper: var(--paper);
   --radius-sm: calc(var(--radius) - 4px);
   --radius-md: calc(var(--radius) - 2px);
   --radius-lg: var(--radius);
@@ -55,8 +79,6 @@
 }
 
 :root {
-  /* Render native scrollbars, form controls, and default surfaces in the light
-     variant (theme is class-driven; .dark overrides below). */
   color-scheme: light;
   --radius: 0.625rem;
   --background: oklch(1 0 0);
@@ -70,24 +92,12 @@
   --secondary: oklch(0.97 0 0);
   --secondary-foreground: oklch(0.205 0 0);
   --muted: oklch(0.97 0 0);
-  --muted-foreground: oklch(0.556 0 0);
+  --muted-foreground: oklch(0.5 0 0);
   --accent: oklch(0.97 0 0);
   --accent-foreground: oklch(0.205 0 0);
-  --destructive: oklch(0.577 0.245 27.325);
-  /* Semantic status tokens (mirrors --destructive). App is dark-forced, but
-     light values are defined for theme completeness. */
-  --warning: oklch(0.68 0.15 70);
-  --warning-foreground: oklch(0.98 0.02 80);
-  --success: oklch(0.6 0.14 160);
-  --success-foreground: oklch(0.98 0.02 160);
   --border: oklch(0.922 0 0);
   --input: oklch(0.922 0 0);
   --ring: oklch(0.708 0 0);
-  --chart-1: oklch(0.646 0.222 41.116);
-  --chart-2: oklch(0.6 0.118 184.704);
-  --chart-3: oklch(0.398 0.07 227.392);
-  --chart-4: oklch(0.828 0.189 84.429);
-  --chart-5: oklch(0.769 0.188 70.08);
   --sidebar: oklch(0.985 0 0);
   --sidebar-foreground: oklch(0.145 0 0);
   --sidebar-primary: oklch(0.205 0 0);
@@ -96,17 +106,73 @@
   --sidebar-accent-foreground: oklch(0.205 0 0);
   --sidebar-border: oklch(0.922 0 0);
   --sidebar-ring: oklch(0.708 0 0);
-  /* PDF preview overlays (search matches, SyncTeX forward-sync pulse) */
-  --pdf-synctex-pulse: rgba(14, 165, 233, 0.35);
-  --pdf-synctex-pulse-outline: #0ea5e9;
-  --pdf-search-active: rgba(249, 115, 22, 0.45);
-  --pdf-search-match: rgba(250, 204, 21, 0.4);
-  --pdf-search-active-outline: #ea580c;
-  --pdf-selection: rgba(59, 130, 246, 0.28);
+  --chart-1: oklch(0.646 0.222 41.116);
+  --chart-2: oklch(0.6 0.118 184.704);
+  --chart-3: oklch(0.398 0.07 227.392);
+  --chart-4: oklch(0.828 0.189 84.429);
+  --chart-5: oklch(0.769 0.188 70.08);
+  --destructive: oklch(0.52 0.21 25);
+  --destructive-foreground: oklch(0.99 0.01 25);
+  --warning: oklch(0.5 0.14 68);
+  --warning-foreground: oklch(0.99 0.01 80);
+  --success: oklch(0.47 0.14 155);
+  --success-foreground: oklch(0.99 0.01 155);
+  --info: oklch(0.49 0.16 245);
+  --info-foreground: oklch(0.99 0.01 245);
+  --ai: oklch(0.49 0.2 290);
+  --ai-foreground: oklch(0.99 0.01 290);
+  --orphan: oklch(0.5 0.19 355);
+  --orphan-foreground: oklch(0.99 0.01 355);
+  --diff-add: oklch(0.47 0.14 155);
+  --diff-add-bg: oklch(0.95 0.035 155);
+  --diff-add-highlight: oklch(0.89 0.08 155);
+  --diff-add-foreground: oklch(0.32 0.11 155);
+  --diff-remove: oklch(0.52 0.21 25);
+  --diff-remove-bg: oklch(0.95 0.03 22);
+  --diff-remove-highlight: oklch(0.89 0.07 22);
+  --diff-remove-foreground: oklch(0.37 0.15 22);
+  --diff-change: oklch(0.5 0.14 68);
+  --scrim: oklch(0 0 0);
+  --overlay-frame: oklch(1 0 0);
+  --paper: oklch(1 0 0);
+  --editor-selection: oklch(0.62 0.16 255 / 26%);
+  --editor-merge-change: oklch(0.65 0.18 150 / 10%);
+  --editor-merge-insert: oklch(0.65 0.18 150 / 16%);
+  --editor-merge-delete: oklch(0.6 0.2 25 / 14%);
+  --editor-merge-text: oklch(0.65 0.18 150 / 26%);
+  --editor-comment-open-bg: oklch(0.86 0.14 88 / 32%);
+  --editor-comment-open-border: oklch(0.72 0.16 72 / 85%);
+  --editor-comment-open-dot: oklch(0.72 0.16 72);
+  --editor-comment-suggestion-bg: oklch(0.74 0.14 225 / 26%);
+  --editor-comment-suggestion-border: oklch(0.65 0.16 232 / 85%);
+  --editor-comment-suggestion-dot: oklch(0.65 0.16 232);
+  --editor-comment-claude-open-bg: oklch(0.7 0.16 292 / 28%);
+  --editor-comment-claude-open-border: oklch(0.54 0.22 292 / 85%);
+  --editor-comment-claude-open-dot: oklch(0.54 0.22 292);
+  --editor-comment-claude-suggestion-bg: oklch(0.66 0.17 274 / 28%);
+  --editor-comment-claude-suggestion-border: oklch(0.5 0.21 274 / 85%);
+  --editor-comment-claude-suggestion-dot: oklch(0.5 0.21 274);
+  --editor-comment-resolved-bg: oklch(0.84 0.13 152 / 24%);
+  --editor-comment-resolved-border: oklch(0.72 0.17 152 / 65%);
+  --editor-comment-resolved-dot: oklch(0.65 0.16 152);
+  --editor-comment-orphan-bg: oklch(0.74 0.16 355 / 22%);
+  --editor-comment-orphan-border: oklch(0.62 0.21 355 / 72%);
+  --editor-comment-orphan-dot: oklch(0.62 0.21 355);
+  --editor-tooltip-shadow: 0 8px 24px oklch(0 0 0 / 16%);
+  --editor-gutter-ring: oklch(0 0 0 / 8%);
+  --pdf-synctex-pulse: oklch(0.68 0.15 232 / 35%);
+  --pdf-synctex-pulse-outline: oklch(0.65 0.16 232);
+  --pdf-synctex-pulse-ring-start: oklch(0.68 0.15 232 / 55%);
+  --pdf-synctex-pulse-ring-mid: oklch(0.68 0.15 232 / 15%);
+  --pdf-search-active: oklch(0.7 0.18 46 / 45%);
+  --pdf-search-match: oklch(0.86 0.17 92 / 40%);
+  --pdf-search-active-outline: oklch(0.62 0.19 42);
+  --pdf-selection: oklch(0.62 0.18 258 / 28%);
+  --composer-shadow: 0 4px 20px -10px oklch(0 0 0 / 12%), 0 1px 3px oklch(0 0 0 / 5%);
+  --composer-shadow-focus: 0 8px 28px -10px oklch(0 0 0 / 16%), 0 1px 3px oklch(0 0 0 / 6%);
 }
 
 .dark {
-  /* Native scrollbars/controls track the app's dark theme. */
   color-scheme: dark;
   --background: oklch(0.145 0 0);
   --foreground: oklch(0.985 0 0);
@@ -119,24 +185,12 @@
   --secondary: oklch(0.269 0 0);
   --secondary-foreground: oklch(0.985 0 0);
   --muted: oklch(0.269 0 0);
-  --muted-foreground: oklch(0.708 0 0);
+  --muted-foreground: oklch(0.74 0 0);
   --accent: oklch(0.269 0 0);
   --accent-foreground: oklch(0.985 0 0);
-  --destructive: oklch(0.704 0.191 22.216);
-  /* Status tokens tuned for the dark surface (readable as text on bg-card/0.205
-     and legible as /15 tint fills). */
-  --warning: oklch(0.82 0.15 82);
-  --warning-foreground: oklch(0.26 0.05 80);
-  --success: oklch(0.75 0.15 162);
-  --success-foreground: oklch(0.24 0.05 162);
   --border: oklch(1 0 0 / 10%);
   --input: oklch(1 0 0 / 15%);
   --ring: oklch(0.556 0 0);
-  --chart-1: oklch(0.488 0.243 264.376);
-  --chart-2: oklch(0.696 0.17 162.48);
-  --chart-3: oklch(0.769 0.188 70.08);
-  --chart-4: oklch(0.627 0.265 303.9);
-  --chart-5: oklch(0.645 0.246 16.439);
   --sidebar: oklch(0.205 0 0);
   --sidebar-foreground: oklch(0.985 0 0);
   --sidebar-primary: oklch(0.488 0.243 264.376);
@@ -145,13 +199,72 @@
   --sidebar-accent-foreground: oklch(0.985 0 0);
   --sidebar-border: oklch(1 0 0 / 10%);
   --sidebar-ring: oklch(0.556 0 0);
-  --pdf-synctex-pulse: rgba(56, 189, 248, 0.42);
-  --pdf-synctex-pulse-outline: #38bdf8;
-  --pdf-search-active: rgba(251, 146, 60, 0.5);
-  --pdf-search-match: rgba(250, 204, 21, 0.45);
-  --pdf-search-active-outline: #fb923c;
-  --pdf-selection: rgba(96, 165, 250, 0.35);
+  --chart-1: oklch(0.488 0.243 264.376);
+  --chart-2: oklch(0.696 0.17 162.48);
+  --chart-3: oklch(0.769 0.188 70.08);
+  --chart-4: oklch(0.627 0.265 303.9);
+  --chart-5: oklch(0.645 0.246 16.439);
+  --destructive: oklch(0.71 0.18 22);
+  --destructive-foreground: oklch(0.18 0.04 22);
+  --warning: oklch(0.82 0.15 82);
+  --warning-foreground: oklch(0.2 0.04 80);
+  --success: oklch(0.76 0.15 160);
+  --success-foreground: oklch(0.18 0.04 160);
+  --info: oklch(0.75 0.14 235);
+  --info-foreground: oklch(0.18 0.04 235);
+  --ai: oklch(0.75 0.16 290);
+  --ai-foreground: oklch(0.18 0.04 290);
+  --orphan: oklch(0.75 0.17 355);
+  --orphan-foreground: oklch(0.18 0.04 355);
+  --diff-add: oklch(0.76 0.15 160);
+  --diff-add-bg: oklch(0.24 0.05 158);
+  --diff-add-highlight: oklch(0.32 0.085 158);
+  --diff-add-foreground: oklch(0.89 0.11 158);
+  --diff-remove: oklch(0.71 0.18 22);
+  --diff-remove-bg: oklch(0.24 0.055 22);
+  --diff-remove-highlight: oklch(0.32 0.09 22);
+  --diff-remove-foreground: oklch(0.89 0.1 22);
+  --diff-change: oklch(0.82 0.15 82);
+  --scrim: oklch(0 0 0);
+  --overlay-frame: oklch(1 0 0);
+  --paper: oklch(1 0 0);
+  --editor-selection: oklch(0.68 0.16 255 / 32%);
+  --editor-merge-change: oklch(0.7 0.17 152 / 10%);
+  --editor-merge-insert: oklch(0.7 0.17 152 / 16%);
+  --editor-merge-delete: oklch(0.65 0.2 25 / 16%);
+  --editor-merge-text: oklch(0.7 0.17 152 / 26%);
+  --editor-comment-open-bg: oklch(0.82 0.14 86 / 26%);
+  --editor-comment-open-border: oklch(0.8 0.15 80 / 85%);
+  --editor-comment-open-dot: oklch(0.8 0.15 80);
+  --editor-comment-suggestion-bg: oklch(0.74 0.14 228 / 26%);
+  --editor-comment-suggestion-border: oklch(0.74 0.14 232 / 85%);
+  --editor-comment-suggestion-dot: oklch(0.74 0.14 232);
+  --editor-comment-claude-open-bg: oklch(0.72 0.16 292 / 28%);
+  --editor-comment-claude-open-border: oklch(0.72 0.17 292 / 85%);
+  --editor-comment-claude-open-dot: oklch(0.72 0.17 292);
+  --editor-comment-claude-suggestion-bg: oklch(0.68 0.16 274 / 28%);
+  --editor-comment-claude-suggestion-border: oklch(0.68 0.17 274 / 85%);
+  --editor-comment-claude-suggestion-dot: oklch(0.68 0.17 274);
+  --editor-comment-resolved-bg: oklch(0.78 0.14 155 / 22%);
+  --editor-comment-resolved-border: oklch(0.76 0.15 155 / 65%);
+  --editor-comment-resolved-dot: oklch(0.76 0.15 155);
+  --editor-comment-orphan-bg: oklch(0.72 0.16 355 / 22%);
+  --editor-comment-orphan-border: oklch(0.74 0.17 355 / 72%);
+  --editor-comment-orphan-dot: oklch(0.74 0.17 355);
+  --editor-tooltip-shadow: 0 8px 24px oklch(0 0 0 / 45%);
+  --editor-gutter-ring: oklch(1 0 0 / 12%);
+  --pdf-synctex-pulse: oklch(0.75 0.14 230 / 42%);
+  --pdf-synctex-pulse-outline: oklch(0.75 0.14 230);
+  --pdf-synctex-pulse-ring-start: oklch(0.75 0.14 230 / 55%);
+  --pdf-synctex-pulse-ring-mid: oklch(0.75 0.14 230 / 15%);
+  --pdf-search-active: oklch(0.75 0.16 52 / 50%);
+  --pdf-search-match: oklch(0.86 0.17 92 / 45%);
+  --pdf-search-active-outline: oklch(0.75 0.16 52);
+  --pdf-selection: oklch(0.7 0.15 255 / 35%);
+  --composer-shadow: none;
+  --composer-shadow-focus: none;
 }
+/* END GENERATED THEME TOKENS */
 
 @layer base {
   * {
@@ -246,7 +359,7 @@
 }
 
 .mupdf-text-layer text::selection {
-  fill: hsla(220, 100%, 50%, 0.3);
+  fill: var(--pdf-selection);
 }
 
 /* MuPDF link overlay layer */
@@ -299,11 +412,11 @@
     background-color: var(--muted) !important;
   }
   /* Dialog scrim stays a dimming layer; only its blur is removed above. */
-  .bg-black\/35 {
-    background-color: color-mix(in oklab, black 35%, transparent) !important;
+  .bg-scrim\/35 {
+    background-color: color-mix(in oklab, var(--scrim) 35%, transparent) !important;
   }
-  .dark\:bg-black\/45 {
-    background-color: color-mix(in oklab, black 45%, transparent) !important;
+  .dark\:bg-scrim\/45 {
+    background-color: color-mix(in oklab, var(--scrim) 45%, transparent) !important;
   }
 }
 
@@ -329,11 +442,11 @@
   0%,
   100% {
     opacity: 1;
-    box-shadow: 0 0 0 0 rgba(14, 165, 233, 0.55);
+    box-shadow: 0 0 0 0 var(--pdf-synctex-pulse-ring-start);
   }
   50% {
     opacity: 0.72;
-    box-shadow: 0 0 0 6px rgba(14, 165, 233, 0.15);
+    box-shadow: 0 0 0 6px var(--pdf-synctex-pulse-ring-mid);
   }
 }
 

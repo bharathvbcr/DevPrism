@@ -43,13 +43,13 @@ export const OllamaEmbedSetupHints: FC<{
   return (
     <div
       className={cn(
-        "rounded-lg border border-amber-500/30 bg-amber-500/5 text-left",
+        "rounded-lg border border-warning/30 bg-warning/5 text-left",
         compact ? "p-2.5" : "p-3",
         className,
       )}
     >
       <div className="flex items-start gap-2">
-        <TerminalIcon className="mt-0.5 size-3.5 shrink-0 text-amber-700 dark:text-amber-300" />
+        <TerminalIcon className="mt-0.5 size-3.5 shrink-0 text-warning" />
         <div className="min-w-0 flex-1">
           <p className="font-medium text-foreground text-xs">
             Install an embedding model

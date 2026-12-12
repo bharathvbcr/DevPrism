@@ -88,7 +88,7 @@ export function PhaseProgressRail({
           className={cn(
             "h-full transition-all duration-300 ease-out",
             status === "cancelled"
-              ? "bg-zinc-400"
+              ? "bg-muted"
               : status === "error"
                 ? "bg-destructive"
                 : "bg-primary",
@@ -121,9 +121,9 @@ export function PhaseProgressRail({
                 isCurrent
                   ? "border-primary bg-primary/5 ring-1 ring-primary/20"
                   : isCompleted
-                    ? "border-emerald-500/30 bg-emerald-500/5 text-muted-foreground"
+                    ? "border-success/30 bg-success/5 text-muted-foreground"
                     : isCancelled
-                      ? "border-zinc-400 bg-zinc-100/50 dark:bg-zinc-900/50"
+                      ? "border-border bg-muted/50"
                       : "border-border/60 bg-muted/20 text-muted-foreground/70",
               )}
             >
@@ -132,7 +132,7 @@ export function PhaseProgressRail({
                   {p.title}
                 </span>
                 {isCompleted ? (
-                  <CheckCircle2Icon className="size-3.5 text-emerald-500" />
+                  <CheckCircle2Icon className="size-3.5 text-success" />
                 ) : isCurrent ? (
                   <Loader2Icon className="size-3.5 animate-spin text-primary" />
                 ) : isCancelled ? (

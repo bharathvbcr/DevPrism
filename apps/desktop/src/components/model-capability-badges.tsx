@@ -17,7 +17,7 @@ export function ModelCapabilityBadges({
 }: ModelCapabilityBadgesProps) {
   const capabilities = getModelCapabilities({ label, baseUrl, model });
   const badgeClass =
-    "inline-flex h-5 items-center justify-center rounded-md border border-neutral-300 bg-white text-neutral-600 dark:border-neutral-600 dark:bg-neutral-950 dark:text-neutral-300";
+    "inline-flex h-5 items-center justify-center rounded-md border border-border bg-card text-muted-foreground";
 
   return (
     <span

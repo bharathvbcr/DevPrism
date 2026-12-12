@@ -14,6 +14,7 @@ import { InlineWordDiff } from "@/components/workspace/inline-word-diff";
 import { canUseAiAssist, summarizeDiff } from "@/lib/ai-assist";
 import { useSettingsStore } from "@/stores/settings-store";
 import { cn } from "@/lib/utils";
+import { tokenVar } from "@/styles/tokens";
 import {
   Dialog,
   DialogContent,
@@ -23,9 +24,9 @@ import {
 } from "@/components/ui/dialog";
 
 const STATUS_COLOR: Record<VariantFileDiff["status"], string> = {
-  added: "#10b981",
-  modified: "#f59e0b",
-  deleted: "#ef4444",
+  added: tokenVar("diff-add"),
+  modified: tokenVar("diff-change"),
+  deleted: tokenVar("diff-remove"),
 };
 
 /**
@@ -269,12 +270,12 @@ export function VersionCompare({
                       </span>
                       <span className="shrink-0 text-[10px] text-muted-foreground">
                         {stats.added > 0 && (
-                          <span className="text-emerald-400">
-                            +{stats.added}
-                          </span>
+                          <span className="text-diff-add">+{stats.added}</span>
                         )}{" "}
                         {stats.removed > 0 && (
-                          <span className="text-red-400">−{stats.removed}</span>
+                          <span className="text-diff-remove">
+                            −{stats.removed}
+                          </span>
                         )}
                       </span>
                     </button>
@@ -291,11 +292,11 @@ export function VersionCompare({
                         key={idx}
                         className={cn(
                           "flex px-2",
-                          row.kind === "word" && "bg-amber-500/10",
+                          row.kind === "word" && "bg-warning/10",
                           row.kind === "add" &&
-                            "bg-emerald-500/15 text-emerald-200",
+                            "bg-diff-add-bg text-diff-add-foreground",
                           row.kind === "del" &&
-                            "bg-red-500/15 text-red-200 line-through",
+                            "bg-diff-remove-bg text-diff-remove-foreground line-through",
                         )}
                       >
                         <span className="w-4 shrink-0 select-none text-muted-foreground">

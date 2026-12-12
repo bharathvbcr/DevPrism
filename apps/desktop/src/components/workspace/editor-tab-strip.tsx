@@ -35,13 +35,13 @@ import {
 
 function getFileIcon(path: string) {
   if (path.endsWith(".typ")) {
-    return <FileCodeIcon className="size-3.5 shrink-0 text-blue-500" />;
+    return <FileCodeIcon className="size-3.5 shrink-0 text-info" />;
   }
   if (path.endsWith(".tex")) {
-    return <FileCodeIcon className="size-3.5 shrink-0 text-emerald-500" />;
+    return <FileCodeIcon className="size-3.5 shrink-0 text-success" />;
   }
   if (path.endsWith(".bib")) {
-    return <FileTextIcon className="size-3.5 shrink-0 text-amber-500" />;
+    return <FileTextIcon className="size-3.5 shrink-0 text-warning" />;
   }
   return <FileTextIcon className="size-3.5 shrink-0 text-muted-foreground" />;
 }

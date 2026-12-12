@@ -1606,6 +1606,28 @@ export function PdfViewer({
     [onTextClick],
   );
 
+  // Keyboard equivalent for text-layer navigation
+  const handleTextLayerKeyDown = useCallback(
+    (e: React.KeyboardEvent) => {
+      if (!onTextClick || (e.key !== "Enter" && e.key !== " ")) return;
+      const target = e.target as HTMLElement;
+      if (target.tagName === "text" && target.closest(".mupdf-text-layer")) {
+        const text = target.textContent?.trim();
+        if (text && text.length > 2) {
+          e.preventDefault();
+          onTextClick(text);
+          return;
+        }
+      }
+      const selectionText = window.getSelection()?.toString().trim();
+      if (selectionText && selectionText.length > 2) {
+        e.preventDefault();
+        onTextClick(selectionText);
+      }
+    },
+    [onTextClick],
+  );
+
   const selRect =
     dragStart && dragEnd
       ? {
@@ -1689,6 +1711,7 @@ export function PdfViewer({
       )}
       <FocusableViewport
         ref={containerRef}
+        role="region"
         aria-label="PDF document preview"
         {...{ [LOCAL_ZOOM_SHORTCUTS_ATTR]: "true" }}
         className="min-h-0 flex-1 overflow-auto overscroll-contain [scrollbar-gutter:stable]"
@@ -1705,6 +1728,7 @@ export function PdfViewer({
           ref={contentRef}
           className="flex min-w-fit flex-col items-center gap-4 p-4"
           onClick={handleTextLayerClick}
+          onKeyDown={handleTextLayerKeyDown}
         >
           {loading &&
             numPages === 0 &&

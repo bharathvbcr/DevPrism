@@ -335,9 +335,7 @@ export function EditorStatusBar({ content }: { content: string }) {
           aria-live="polite"
           className={cn(
             limitStatus.over && "font-medium text-destructive",
-            limitStatus.warn &&
-              !limitStatus.over &&
-              "text-amber-600 dark:text-amber-400",
+            limitStatus.warn && !limitStatus.over && "text-warning",
           )}
           title={effectiveGoal?.label}
         >
@@ -366,7 +364,7 @@ export function EditorStatusBar({ content }: { content: string }) {
       {!selectionStats &&
         cursorBulletBlock &&
         cursorBulletBlock.itemCount > 0 && (
-          <span className="hidden text-amber-700 sm:inline dark:text-amber-400">
+          <span className="hidden text-warning sm:inline">
             {cursorBulletBlock.itemCount}{" "}
             {cursorBulletBlock.itemCount === 1 ? "bullet" : "bullets"} in role
             {cursorBulletInsights.score != null && (

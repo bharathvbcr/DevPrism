@@ -436,12 +436,12 @@ export function ImagePreview({
             {/* Dark overlay: 4 divs around the crop area */}
             {/* Top */}
             <div
-              className="pointer-events-none absolute z-10 bg-black/50"
+              className="pointer-events-none absolute z-10 bg-scrim/50"
               style={{ left: 0, top: 0, right: 0, height: cropRect.y }}
             />
             {/* Bottom */}
             <div
-              className="pointer-events-none absolute z-10 bg-black/50"
+              className="pointer-events-none absolute z-10 bg-scrim/50"
               style={{
                 left: 0,
                 top: cropRect.y + cropRect.h,
@@ -451,7 +451,7 @@ export function ImagePreview({
             />
             {/* Left */}
             <div
-              className="pointer-events-none absolute z-10 bg-black/50"
+              className="pointer-events-none absolute z-10 bg-scrim/50"
               style={{
                 left: 0,
                 top: cropRect.y,
@@ -461,7 +461,7 @@ export function ImagePreview({
             />
             {/* Right */}
             <div
-              className="pointer-events-none absolute z-10 bg-black/50"
+              className="pointer-events-none absolute z-10 bg-scrim/50"
               style={{
                 left: cropRect.x + cropRect.w,
                 top: cropRect.y,
@@ -472,7 +472,7 @@ export function ImagePreview({
 
             {/* Crop border */}
             <div
-              className="absolute z-10 border-2 border-white/90"
+              className="absolute z-10 border-2 border-overlay-frame/90"
               style={{
                 left: cropRect.x,
                 top: cropRect.y,

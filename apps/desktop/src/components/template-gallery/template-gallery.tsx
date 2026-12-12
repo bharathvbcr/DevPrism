@@ -272,7 +272,7 @@ export function TemplateGallery({
           )}
           {filteredTemplates.length === 0 ? (
             <div className="flex flex-col items-center justify-center py-16 text-center">
-              <SearchIcon className="mb-3 size-8 text-muted-foreground/60" />
+              <SearchIcon className="mb-3 size-8 text-muted-foreground" />
               <p className="font-medium text-muted-foreground text-sm">
                 No templates found
               </p>

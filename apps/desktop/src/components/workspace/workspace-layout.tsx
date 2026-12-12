@@ -31,6 +31,7 @@ import { useEditorViewModeStore } from "@/stores/editor-view-mode-store";
 import { usePreviewStore } from "@/stores/preview-store";
 import { useWorkspaceBannerStore } from "@/stores/workspace-banner-store";
 import { useCompileRequest } from "@/hooks/use-compile-request";
+import { useSpaceFeatures } from "@/hooks/use-space-features";
 import {
   buildCompileFixPrompt,
   parseCompileErrors,
@@ -110,9 +111,22 @@ export function WorkspaceLayout() {
   const sidebarCollapsedRef = useRef(false);
   const [codeVisible, setCodeVisible] = useState(true);
   const assistantPanelRef = useRef<ImperativePanelHandle>(null);
+  const { kind: spaceKind } = useSpaceFeatures();
+  const isResumeSpace = spaceKind === "resume";
+  const visibleSections = useMemo(
+    () =>
+      isResumeSpace
+        ? SIDEBAR_SECTIONS
+        : SIDEBAR_SECTIONS.filter((s) => s.id !== "resume-organizer"),
+    [isResumeSpace],
+  );
   const [activeSection, setActiveSection] = useState<SidebarSection>(
     readStoredSidebarSection,
   );
+  const effectiveActiveSection: SidebarSection =
+    !isResumeSpace && activeSection === "resume-organizer"
+      ? "files"
+      : activeSection;
   const [problemsDockOpen, setProblemsDockOpen] = useState(false);
   const [assistantOpen, setAssistantOpen] = useState(false);
   const [typstDiagCount, setTypstDiagCount] = useState(
@@ -128,12 +142,18 @@ export function WorkspaceLayout() {
   );
 
   useEffect(() => {
+    if (!isResumeSpace && activeSection === "resume-organizer") {
+      setActiveSection("files");
+    }
+  }, [activeSection, isResumeSpace]);
+
+  useEffect(() => {
     try {
-      localStorage.setItem(SIDEBAR_SECTION_STORAGE_KEY, activeSection);
+      localStorage.setItem(SIDEBAR_SECTION_STORAGE_KEY, effectiveActiveSection);
     } catch {
       // ignore persistence failures
     }
-  }, [activeSection]);
+  }, [effectiveActiveSection]);
 
   useEffect(() => {
     const updateDiags = () => {
@@ -226,7 +246,7 @@ export function WorkspaceLayout() {
 
   const handleActivitySectionClick = useCallback(
     (section: SidebarSection) => {
-      if (activeSection === section && !sidebarCollapsedRef.current) {
+      if (effectiveActiveSection === section && !sidebarCollapsedRef.current) {
         setSidebarPaneCollapsed(true);
         return;
       }
@@ -235,7 +255,7 @@ export function WorkspaceLayout() {
         setSidebarPaneCollapsed(false);
       }
     },
-    [activeSection, setSidebarPaneCollapsed],
+    [effectiveActiveSection, setSidebarPaneCollapsed],
   );
 
   const handleSectionChange = useCallback((nextSection: SidebarSection) => {
@@ -255,8 +275,12 @@ export function WorkspaceLayout() {
       if (!navKeys.includes(event.key)) return;
       event.preventDefault();
 
-      const count = SIDEBAR_SECTIONS.length;
-      const current = SIDEBAR_SECTIONS.findIndex((s) => s.id === activeSection);
+      const count = visibleSections.length;
+      if (count === 0) return;
+      const foundIndex = visibleSections.findIndex(
+        (s) => s.id === effectiveActiveSection,
+      );
+      const current = foundIndex >= 0 ? foundIndex : 0;
       let next = current;
       if (event.key === "ArrowLeft" || event.key === "ArrowUp") {
         next = (current - 1 + count) % count;
@@ -268,7 +292,7 @@ export function WorkspaceLayout() {
         next = count - 1;
       }
 
-      const nextId = SIDEBAR_SECTIONS[next].id;
+      const nextId = visibleSections[next].id;
       setActiveSection(nextId);
       if (sidebarCollapsedRef.current) {
         setSidebarPaneCollapsed(false);
@@ -277,7 +301,7 @@ export function WorkspaceLayout() {
         ?.querySelector<HTMLButtonElement>(`#sidebar-tab-${nextId}`)
         ?.focus();
     },
-    [activeSection, setSidebarPaneCollapsed],
+    [effectiveActiveSection, setSidebarPaneCollapsed, visibleSections],
   );
 
   // Open a sidebar section on request (e.g. from the command palette).
@@ -287,7 +311,11 @@ export function WorkspaceLayout() {
         | { section?: string }
         | undefined;
       const nextSection = detail?.section;
-      if (nextSection && isSidebarSection(nextSection)) {
+      if (
+        nextSection &&
+        isSidebarSection(nextSection) &&
+        (nextSection !== "resume-organizer" || isResumeSpace)
+      ) {
         setActiveSection(nextSection);
         if (sidebarCollapsedRef.current) {
           setSidebarPaneCollapsed(false);
@@ -297,7 +325,7 @@ export function WorkspaceLayout() {
     window.addEventListener(OPEN_SIDEBAR_SECTION_EVENT, handler);
     return () =>
       window.removeEventListener(OPEN_SIDEBAR_SECTION_EVENT, handler);
-  }, [setSidebarPaneCollapsed]);
+  }, [isResumeSpace, setSidebarPaneCollapsed]);
 
   const setSidebarVisible = useCallback(
     (visible: boolean) => {
@@ -463,8 +491,8 @@ export function WorkspaceLayout() {
           onKeyDown={handleActivityTabKeyDown}
           className="flex flex-col items-center gap-1.5"
         >
-          {SIDEBAR_SECTIONS.map((sectionItem) => {
-            const isSelected = activeSection === sectionItem.id;
+          {visibleSections.map((sectionItem) => {
+            const isSelected = effectiveActiveSection === sectionItem.id;
             const isActive = isSelected && !sidebarCollapsed;
             const Icon = sectionItem.icon;
             return (
@@ -517,7 +545,7 @@ export function WorkspaceLayout() {
           >
             <AlertCircleIcon className="size-4" />
             {diagnosticCount > 0 && (
-              <span className="absolute -top-1 -right-1 flex size-3.5 items-center justify-center rounded-full bg-red-500 font-bold text-[9px] text-white">
+              <span className="absolute -top-1 -right-1 flex size-3.5 items-center justify-center rounded-full bg-destructive font-bold text-[9px] text-destructive-foreground">
                 {diagnosticCount > 9 ? "9+" : diagnosticCount}
               </span>
             )}
@@ -582,13 +610,16 @@ export function WorkspaceLayout() {
           <Sidebar
             collapsed={sidebarCollapsed}
             onToggleCollapsed={toggleSidebarCollapsed}
-            section={activeSection}
+            section={effectiveActiveSection}
             onSectionChange={handleSectionChange}
             layoutControls={layoutControls}
           />
         </Panel>
 
-        <WorkspacePanelResizeHandle onReset={resetSidebarSize} />
+        <WorkspacePanelResizeHandle
+          onReset={resetSidebarSize}
+          aria-label="Resize sidebar"
+        />
 
         {codeVisible && (
           <Panel
@@ -624,7 +655,7 @@ export function WorkspaceLayout() {
 
         {assistantOpen && (
           <>
-            <WorkspacePanelResizeHandle />
+            <WorkspacePanelResizeHandle aria-label="Resize assistant panel" />
             <Panel
               ref={assistantPanelRef}
               defaultSize={30}
@@ -641,7 +672,10 @@ export function WorkspaceLayout() {
         )}
 
         {codeVisible && previewVisible && (
-          <WorkspacePanelResizeHandle onReset={resetEditorPreviewSplit} />
+          <WorkspacePanelResizeHandle
+            onReset={resetEditorPreviewSplit}
+            aria-label="Resize editor and preview"
+          />
         )}
 
         {previewVisible && (

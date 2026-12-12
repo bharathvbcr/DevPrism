@@ -220,7 +220,7 @@ describe("Accessibility primitives adoption across all nine components", () => {
     });
     expect(rowButton.tagName).toBe("BUTTON");
     expect(rowButton).toHaveAttribute("type", "button");
-    expect(rowButton.className).toContain("focus-visible:ring-[3px]");
+    expect(rowButton.className).toContain("focus-visible:ring-2");
 
     rowButton.focus();
     await user.keyboard("{Enter}");
@@ -294,7 +294,7 @@ describe("Accessibility primitives adoption across all nine components", () => {
     expect(switchTo).toHaveBeenCalledTimes(2);
 
     const menuButton = screen.getByRole("button", {
-      name: "More actions for Staff Platform Engineer",
+      name: "Actions for Staff Platform Engineer",
     });
     expect(trigger.contains(menuButton)).toBe(false);
   });

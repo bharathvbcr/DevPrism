@@ -48,6 +48,12 @@ const ASK_ACTION_ID = "ask";
 /** Dispatched to ask the sidebar to switch to a section (expanding it if collapsed). */
 export const OPEN_SIDEBAR_SECTION_EVENT = "devprism:open-sidebar-section";
 
+function dispatchOpenSidebarSection(section: string) {
+  window.dispatchEvent(
+    new CustomEvent(OPEN_SIDEBAR_SECTION_EVENT, { detail: { section } }),
+  );
+}
+
 /** Build the action registry from live store setters. Memoized per-open. */
 function buildActions(): PaletteAction[] {
   const settings = () => useSettingsStore.getState();
@@ -56,6 +62,77 @@ function buildActions(): PaletteAction[] {
   const toggleHint = (on: boolean) => (on ? "On" : "Off");
 
   const actions: PaletteAction[] = [
+    {
+      id: "open-sidebar-files",
+      label: "Open Files",
+      keywords: ["sidebar", "files", "explorer", "tree", "project"],
+      hint: "Sidebar",
+      run: () => dispatchOpenSidebarSection("files"),
+    },
+    {
+      id: "open-sidebar-outline",
+      label: "Open Outline",
+      keywords: [
+        "sidebar",
+        "outline",
+        "toc",
+        "table of contents",
+        "sections",
+        "headings",
+      ],
+      hint: "Sidebar",
+      run: () => dispatchOpenSidebarSection("outline"),
+    },
+    {
+      id: "open-sidebar-bibliography",
+      label: "Open BibTeX",
+      keywords: [
+        "sidebar",
+        "bibtex",
+        "bibliography",
+        "citations",
+        "references",
+        "bib",
+      ],
+      hint: "Sidebar",
+      run: () => dispatchOpenSidebarSection("bibliography"),
+    },
+    {
+      id: "open-sidebar-zotero",
+      label: "Open Zotero",
+      keywords: [
+        "sidebar",
+        "zotero",
+        "citations",
+        "references",
+        "library",
+        "bibliography",
+      ],
+      hint: "Sidebar",
+      run: () => dispatchOpenSidebarSection("zotero"),
+    },
+    {
+      id: "open-sidebar-comments",
+      label: "Open Comments",
+      keywords: ["sidebar", "comments", "review", "annotations", "notes"],
+      hint: "Sidebar",
+      run: () => dispatchOpenSidebarSection("comments"),
+    },
+    {
+      id: "open-sidebar-environment",
+      label: "Open Environment",
+      keywords: [
+        "sidebar",
+        "environment",
+        "python",
+        "uv",
+        "packages",
+        "runtime",
+        "compiler",
+      ],
+      hint: "Sidebar",
+      run: () => dispatchOpenSidebarSection("environment"),
+    },
     {
       id: "open-career-database",
       label: "Open Career database",

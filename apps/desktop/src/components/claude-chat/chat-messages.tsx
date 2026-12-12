@@ -49,12 +49,12 @@ import { streamPhaseLabel } from "@/lib/claude-stream-heartbeat";
 // ─── Streaming Indicator (isolated to prevent re-render storms) ───
 
 const PHASE_DOT_CLASS: Record<string, string> = {
-  thinking: "bg-violet-400/70 animate-pulse",
-  chat: "bg-sky-400/70 animate-bounce",
-  tool: "bg-amber-400/70 animate-bounce",
-  ask_user: "bg-emerald-400/70 animate-pulse",
+  thinking: "bg-ai/70 animate-pulse",
+  chat: "bg-info/70 animate-bounce",
+  tool: "bg-warning/70 animate-bounce",
+  ask_user: "bg-success/70 animate-pulse",
   prep: "bg-muted-foreground/40 animate-pulse",
-  retry: "bg-orange-400/70 animate-pulse",
+  retry: "bg-warning/80 animate-pulse",
 };
 
 const StreamingIndicator: FC<{
@@ -98,7 +98,7 @@ const StreamingIndicator: FC<{
       <span className="text-sm">
         {statusLabel}
         {elapsed >= 1 && (
-          <span className="ml-1 text-muted-foreground/60 text-xs tabular-nums">
+          <span className="ml-1 text-muted-foreground text-xs tabular-nums">
             {elapsed}s
           </span>
         )}
@@ -164,11 +164,11 @@ function ContextTruncationNotice({
       >
         <AlertTriangleIcon className="mt-0.5 size-3.5 shrink-0 text-warning-text" />
         <div className="min-w-0">
-          <p className="font-medium text-foreground">{title}</p>
-          <p className="mt-0.5 text-muted-foreground leading-snug">
-            Dropped from context:{" "}
-            <span className="text-foreground/90">{detail}</span>. Ask the agent
-            to re-read files or earlier turns if answers seem incomplete.
+          <p className="font-medium">{title}</p>
+          <p className="mt-0.5 leading-snug">
+            Dropped from context: <span className="font-medium">{detail}</span>.
+            Ask the agent to re-read files or earlier turns if answers seem
+            incomplete.
           </p>
         </div>
       </div>
@@ -322,7 +322,7 @@ const SummaryCallout: FC<{ summary: string; onDismiss: () => void }> = ({
       <button
         type="button"
         onClick={onDismiss}
-        className="rounded text-muted-foreground/70 hover:text-foreground"
+        className="rounded text-muted-foreground hover:text-foreground"
         aria-label="Dismiss summary"
       >
         <XIcon className="size-3.5" />
@@ -666,14 +666,14 @@ const UserMessage: FC<{
     <div className="fade-in slide-in-from-bottom-1 grid w-full animate-in auto-rows-auto grid-cols-[minmax(72px,1fr)_auto] content-start gap-y-2 px-2 py-3 duration-150 [&:where(>*)]:col-start-2">
       <div className="relative col-start-2 min-w-0">
         <div className="wrap-break-word rounded-xl bg-muted px-4 py-2 text-foreground text-sm empty:hidden">
-          <div className="mb-2 rounded-lg border border-red-500/20 bg-red-500/10 px-2.5 py-2">
-            <div className="mb-1.5 font-medium text-red-400 text-xs">
+          <div className="mb-2 rounded-lg border border-destructive/20 bg-destructive/10 px-2.5 py-2">
+            <div className="mb-1.5 font-medium text-destructive text-xs">
               {title}
             </div>
             <div className="space-y-1">
               {errors.map((e, i) => (
                 <div key={i} className="flex items-start gap-1.5">
-                  <AlertCircleIcon className="mt-0.5 size-3 shrink-0 text-red-400/70" />
+                  <AlertCircleIcon className="mt-0.5 size-3 shrink-0 text-destructive/80" />
                   <span className="flex-1 text-foreground/80 text-xs">
                     {e.message}
                   </span>
@@ -851,7 +851,7 @@ const PendingGuidanceMessage: FC<{ guidance: QueuedGuidance }> = ({
           )}
           {contextLabel && guidance.prompt && <br />}
           <div className="flex min-w-0 items-start gap-2">
-            <CornerDownRightIcon className="mt-0.5 size-3.5 shrink-0 text-muted-foreground/70" />
+            <CornerDownRightIcon className="mt-0.5 size-3.5 shrink-0 text-muted-foreground" />
             <MarkdownRenderer
               content={guidance.prompt}
               className="prose prose-sm dark:prose-invert min-w-0 max-w-none flex-1 break-words [&>*:first-child]:mt-0 [&>*:last-child]:mb-0"
@@ -977,7 +977,7 @@ const ResultMessage: FC<{
     <div className="fade-in slide-in-from-bottom-1 relative mx-auto w-full animate-in py-3 duration-150">
       <div className="wrap-break-word px-2 text-foreground text-sm leading-relaxed">
         {isError ? (
-          <div className="rounded-lg border border-destructive/30 bg-destructive/10 px-3 py-2 text-destructive text-sm">
+          <div className="rounded-lg border border-destructive/30 bg-destructive/10 px-3 py-2 text-destructive-tint-foreground text-sm">
             {resultText}
           </div>
         ) : (

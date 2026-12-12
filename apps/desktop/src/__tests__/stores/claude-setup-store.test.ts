@@ -477,4 +477,18 @@ describe("useClaudeSetupStore.saveApiKey", () => {
     expect(useClaudeSetupStore.getState().providerBaseUrl).toBeNull();
     expect(useClaudeSetupStore.getState().isClearingApiKey).toBe(false);
   });
+
+  it("normalizes raw runtime exceptions during checkStatus into plain-language guidance", async () => {
+    vi.mocked(invoke).mockRejectedValueOnce(
+      new TypeError("Cannot read properties of undefined (reading 'invoke')"),
+    );
+
+    await useClaudeSetupStore.getState().checkStatus();
+
+    expect(useClaudeSetupStore.getState().status).toBe("error");
+    expect(useClaudeSetupStore.getState().error).toBe(
+      "Couldn't check Claude Code — click Install or retry.",
+    );
+    expect(useClaudeSetupStore.getState().error).not.toContain("TypeError");
+  });
 });

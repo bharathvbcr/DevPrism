@@ -47,7 +47,7 @@ export function ConfirmDialog({
         <DialogHeader>
           <div className="flex items-start gap-3">
             {destructive && (
-              <div className="flex size-9 shrink-0 items-center justify-center rounded-lg bg-destructive/10 text-destructive">
+              <div className="flex size-9 shrink-0 items-center justify-center rounded-lg bg-destructive/10 text-destructive-tint-foreground">
                 <AlertTriangleIcon className="size-4" />
               </div>
             )}

@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useId, useState } from "react";
 import {
   BookMarkedIcon,
   BookOpenIcon,
@@ -100,6 +100,7 @@ export function CareerKnowledgeTab() {
   useEffect(() => {
     void refresh();
   }, [refresh]);
+  const pasteContentId = useId();
 
   // External career.db commits (e.g. MCP ingest while this tab is open).
   useEffect(() => {
@@ -463,7 +464,7 @@ export function CareerKnowledgeTab() {
 
         <div className="space-y-1.5">
           <div className="flex items-center justify-between gap-2">
-            <Label>Paste content</Label>
+            <Label htmlFor={pasteContentId}>Paste content</Label>
             <div className="flex gap-1">
               {(
                 [
@@ -486,6 +487,7 @@ export function CareerKnowledgeTab() {
             </div>
           </div>
           <Textarea
+            id={pasteContentId}
             value={pasteText}
             onChange={(e) => setPasteText(e.target.value)}
             placeholder={
@@ -523,7 +525,7 @@ export function CareerKnowledgeTab() {
           </Button>
         </div>
         {missingBySource == null && sources.length > 0 && !loading && (
-          <p className="text-[11px] text-amber-600 dark:text-amber-400">
+          <p className="text-[11px] text-warning">
             Couldn't verify embed coverage — refresh to retry.
           </p>
         )}
@@ -531,7 +533,7 @@ export function CareerKnowledgeTab() {
           <p className="text-muted-foreground text-xs">Loading…</p>
         ) : sources.length === 0 ? (
           <div className="flex flex-1 flex-col items-center justify-center gap-2 rounded-lg border border-border/60 border-dashed bg-muted/20 px-4 py-8 text-center">
-            <BookOpenIcon className="size-6 text-muted-foreground/40" />
+            <BookOpenIcon className="size-6 text-muted-foreground" />
             <p className="text-muted-foreground text-xs leading-relaxed">
               No sources yet. Ingest markdown, PDFs, mind maps, or BibTeX to
               ground synthesis rewrites.

@@ -2036,6 +2036,7 @@ export function Sidebar({
               </DialogHeader>
               <div className="space-y-2 py-4">
                 <Input
+                  aria-label="File name"
                   placeholder="filename.tex"
                   value={newFileName}
                   onChange={(e) => {
@@ -2076,6 +2077,7 @@ export function Sidebar({
               </DialogHeader>
               <div className="space-y-2 py-4">
                 <Input
+                  aria-label="Folder name"
                   placeholder="folder name"
                   value={newFolderName}
                   onChange={(e) => {
@@ -2121,6 +2123,7 @@ export function Sidebar({
               </DialogHeader>
               <div className="space-y-2 py-4">
                 <Input
+                  aria-label="Project name"
                   value={projectRenameValue}
                   onChange={(e) => {
                     setProjectRenameValue(e.target.value);
@@ -2163,6 +2166,7 @@ export function Sidebar({
               </DialogHeader>
               <div className="space-y-2 py-4">
                 <Input
+                  aria-label="New name"
                   value={renameValue}
                   onChange={(e) => {
                     setRenameValue(e.target.value);

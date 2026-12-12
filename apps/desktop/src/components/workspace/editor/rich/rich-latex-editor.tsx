@@ -624,6 +624,7 @@ export function RichLatexEditor() {
         >
           <SelectTrigger
             size="sm"
+            aria-label="Paragraph style"
             className="h-7! w-[8.5rem] border-0 bg-transparent text-xs shadow-none hover:bg-accent"
             title="Paragraph style"
           >

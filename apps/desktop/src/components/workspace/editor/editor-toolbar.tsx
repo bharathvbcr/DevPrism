@@ -470,6 +470,7 @@ export function EditorToolbar({
             >
               <SelectTrigger
                 size="sm"
+                aria-label="Image zoom level"
                 className="h-6! w-auto border-0 bg-transparent px-1.5 text-xs tabular-nums shadow-none hover:bg-accent"
               >
                 <SelectValue>{Math.round(imageScale * 100)}%</SelectValue>
@@ -788,6 +789,7 @@ export function EditorToolbar({
           >
             <SelectTrigger
               size="sm"
+              aria-label="Document class preset"
               className="h-7! w-[7.5rem] border-0 bg-transparent text-xs shadow-none hover:bg-accent"
               title="Document class preset for this space type"
             >

@@ -143,6 +143,7 @@ export function DebugPage() {
           <div className="flex h-full flex-col gap-2">
             <div className="flex gap-2">
               <select
+                aria-label="Filter logs by level"
                 value={levelFilter}
                 onChange={(e) =>
                   setLevelFilter(e.target.value as LogLevel | "all")
@@ -156,6 +157,7 @@ export function DebugPage() {
                 <option value="error">Error</option>
               </select>
               <select
+                aria-label="Filter logs by source"
                 value={sourceFilter}
                 onChange={(e) => setSourceFilter(e.target.value)}
                 className="rounded border bg-background px-2 py-1 text-xs"
@@ -169,6 +171,7 @@ export function DebugPage() {
               </select>
               <input
                 type="text"
+                aria-label="Search logs"
                 placeholder="Search..."
                 value={search}
                 onChange={(e) => setSearch(e.target.value)}

@@ -267,6 +267,7 @@ export function ResumeImportWizard({
               <input
                 ref={fileInputRef}
                 type="file"
+                aria-label="Upload resume file"
                 accept=".tex,.ltx,.zip,.pdf,.md,.markdown,.txt,text/plain,text/markdown,text/x-tex,application/pdf,application/zip,application/x-zip-compressed"
                 className="hidden"
                 onChange={(e) => void applyResumeFile(e.target.files?.[0])}
@@ -284,6 +285,7 @@ export function ResumeImportWizard({
               </p>
             )}
             <Textarea
+              aria-label="Resume source"
               value={source}
               onChange={(e) => setSource(e.target.value)}
               placeholder="\documentclass{article} …"

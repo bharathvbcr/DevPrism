@@ -1,4 +1,4 @@
-import { useState, useCallback, useEffect, useRef } from "react";
+import { useState, useCallback, useEffect, useId, useRef } from "react";
 import { pickProjectFolder, pickProjectFiles } from "@/lib/platform-dialog";
 import { isTauri } from "@/lib/runtime/is-tauri";
 import {
@@ -27,6 +27,7 @@ import { InlineBanner } from "@/components/ui/inline-banner";
 import { useSetupFlowStore } from "@/stores/setup-flow-store";
 import { Textarea } from "@/components/ui/textarea";
 import { Input } from "@/components/ui/input";
+import { Label } from "@/components/ui/label";
 import { useProjectStore } from "@/stores/project-store";
 import { useDocumentStore } from "@/stores/document-store";
 import { join } from "@/lib/tauri/fs";
@@ -190,6 +191,10 @@ function ScratchForm({
   const [isDragOver, setIsDragOver] = useState(false);
   const [refFilesOpen, setRefFilesOpen] = useState(false);
   const [locationOpen, setLocationOpen] = useState(false);
+
+  const projectNameId = useId();
+  const projectNameErrorId = `${projectNameId}-error`;
+  const purposeId = useId();
 
   const projectNameRef = useRef<HTMLInputElement>(null);
   const textareaRef = useRef<HTMLTextAreaElement>(null);
@@ -438,20 +443,28 @@ function ScratchForm({
           {/* Project name */}
           <div className="space-y-2.5">
             <div>
-              <span className="flex items-center gap-1.5 font-semibold text-sm">
+              <Label
+                htmlFor={projectNameId}
+                className="flex items-center gap-1.5 font-semibold text-sm leading-normal"
+              >
                 Project name
                 {nameSuggesting && (
                   <Loader2Icon className="size-3 animate-spin text-muted-foreground" />
                 )}
-              </span>
+              </Label>
               <p className="mt-0.5 text-muted-foreground text-xs leading-relaxed">
                 This becomes the folder name on disk.
               </p>
             </div>
             <Input
+              id={projectNameId}
               ref={projectNameRef}
               placeholder="e.g., flashvid-paper"
               value={projectName}
+              aria-invalid={projectNameError ? true : undefined}
+              aria-describedby={
+                projectNameError ? projectNameErrorId : undefined
+              }
               onChange={(e) => {
                 nameTouchedRef.current = true;
                 setProjectName(e.target.value);
@@ -463,22 +476,32 @@ function ScratchForm({
               className="rounded-xl border-border/60 bg-card/30 text-sm focus-visible:bg-card/50"
             />
             {projectNameError && (
-              <p className="text-destructive text-xs">{projectNameError}</p>
+              <p
+                id={projectNameErrorId}
+                role="alert"
+                className="text-destructive text-xs"
+              >
+                {projectNameError}
+              </p>
             )}
           </div>
 
           {/* Purpose */}
           <div className="space-y-2.5">
             <div>
-              <span className="font-semibold text-sm">
+              <Label
+                htmlFor={purposeId}
+                className="block font-semibold text-sm leading-normal"
+              >
                 What are you writing?
-              </span>
+              </Label>
               <p className="mt-0.5 text-muted-foreground text-xs leading-relaxed">
                 Describe your document and Claude will generate tailored
                 content.
               </p>
             </div>
             <Textarea
+              id={purposeId}
               ref={textareaRef}
               placeholder="e.g., A research paper on transformer architectures for protein structure prediction, targeting NeurIPS 2025..."
               value={purpose}

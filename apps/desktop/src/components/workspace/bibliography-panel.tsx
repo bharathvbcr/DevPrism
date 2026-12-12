@@ -1,4 +1,4 @@
-import { useMemo, useState } from "react";
+import { useId, useMemo, useState } from "react";
 import {
   BookOpenIcon,
   CopyIcon,
@@ -25,6 +25,7 @@ import {
 } from "@/lib/bibtex";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
+import { Label } from "@/components/ui/label";
 import { Textarea } from "@/components/ui/textarea";
 import {
   Dialog,
@@ -102,6 +103,10 @@ export function BibliographyPanel() {
     author: "",
     year: "",
   });
+  const bibFileSelectId = useId();
+  const entryTypeSelectId = useId();
+  const citeKeyInputId = useId();
+  const citeKeyErrorId = `${citeKeyInputId}-error`;
 
   const bibFiles = useMemo(
     () => files.filter((f) => f.type === "bib"),
@@ -336,6 +341,7 @@ export function BibliographyPanel() {
       <div className="flex shrink-0 items-center gap-1.5 rounded-md border-sidebar-border border-b px-2 py-1.5 focus-within:ring-1 focus-within:ring-ring">
         <SearchIcon className="size-3.5 shrink-0 text-muted-foreground" />
         <Input
+          aria-label="Search citations"
           value={query}
           onChange={(e) => setQuery(e.target.value)}
           placeholder="Search citations…"
@@ -456,6 +462,7 @@ export function BibliographyPanel() {
             {aiBibAssist && canUseAiAssist() && (
               <div className="flex gap-2 rounded-lg border border-border bg-muted/20 p-2.5">
                 <Input
+                  aria-label="DOI, URL, or citation hint"
                   className="h-8 flex-1 bg-background text-xs"
                   placeholder="DOI, URL, or citation hint"
                   value={addAiHint}
@@ -485,14 +492,19 @@ export function BibliographyPanel() {
               </div>
             )}
             <div className="grid gap-1.5">
-              <span className="text-muted-foreground text-xs">Bib file</span>
+              <Label
+                htmlFor={bibFileSelectId}
+                className="font-normal text-muted-foreground text-xs"
+              >
+                Bib file
+              </Label>
               <Select
                 value={newEntry.bibFileId || bibFiles[0]?.id}
                 onValueChange={(v) =>
                   setNewEntry((n) => ({ ...n, bibFileId: v }))
                 }
               >
-                <SelectTrigger className="h-8 text-xs">
+                <SelectTrigger id={bibFileSelectId} className="h-8 text-xs">
                   <SelectValue />
                 </SelectTrigger>
                 <SelectContent>
@@ -506,12 +518,17 @@ export function BibliographyPanel() {
             </div>
             <div className="grid grid-cols-2 gap-2">
               <div className="grid gap-1.5">
-                <span className="text-muted-foreground text-xs">Type</span>
+                <Label
+                  htmlFor={entryTypeSelectId}
+                  className="font-normal text-muted-foreground text-xs"
+                >
+                  Type
+                </Label>
                 <Select
                   value={newEntry.type}
                   onValueChange={(v) => setNewEntry((n) => ({ ...n, type: v }))}
                 >
-                  <SelectTrigger className="h-8 text-xs">
+                  <SelectTrigger id={entryTypeSelectId} className="h-8 text-xs">
                     <SelectValue />
                   </SelectTrigger>
                   <SelectContent>
@@ -524,29 +541,47 @@ export function BibliographyPanel() {
                 </Select>
               </div>
               <div className="grid gap-1.5">
-                <span className="text-muted-foreground text-xs">Cite key</span>
+                <Label
+                  htmlFor={citeKeyInputId}
+                  className="font-normal text-muted-foreground text-xs"
+                >
+                  Cite key
+                </Label>
                 <Input
+                  id={citeKeyInputId}
                   className="h-8 font-mono text-xs"
                   value={newEntry.key}
                   aria-invalid={!keyValid || keyDup}
+                  aria-describedby={
+                    !keyValid || keyDup ? citeKeyErrorId : undefined
+                  }
                   onChange={(e) =>
                     setNewEntry((n) => ({ ...n, key: e.target.value }))
                   }
                   placeholder="smith2024"
                 />
                 {!keyValid && (
-                  <span className="text-[10px] text-destructive">
+                  <span
+                    id={citeKeyErrorId}
+                    role="alert"
+                    className="text-[10px] text-destructive"
+                  >
                     Only letters, digits, _ : - allowed
                   </span>
                 )}
                 {keyValid && keyDup && (
-                  <span className="text-[10px] text-destructive">
+                  <span
+                    id={citeKeyErrorId}
+                    role="alert"
+                    className="text-[10px] text-destructive"
+                  >
                     Key already exists in this file
                   </span>
                 )}
               </div>
             </div>
             <Input
+              aria-label="Title"
               className="h-8 text-xs"
               placeholder="Title"
               value={newEntry.title}
@@ -555,6 +590,7 @@ export function BibliographyPanel() {
               }
             />
             <Input
+              aria-label="Author"
               className="h-8 text-xs"
               placeholder="Author"
               value={newEntry.author}
@@ -563,6 +599,7 @@ export function BibliographyPanel() {
               }
             />
             <Input
+              aria-label="Year"
               className="h-8 text-xs"
               placeholder="Year"
               value={newEntry.year}
@@ -619,7 +656,10 @@ export function BibliographyPanel() {
                 value={pasteTargetId || bibFiles[0]?.id}
                 onValueChange={setPasteTargetId}
               >
-                <SelectTrigger className="h-8 text-xs">
+                <SelectTrigger
+                  aria-label="Target BibTeX file"
+                  className="h-8 text-xs"
+                >
                   <SelectValue placeholder="Target .bib file" />
                 </SelectTrigger>
                 <SelectContent>
@@ -635,6 +675,7 @@ export function BibliographyPanel() {
               <div className="flex gap-2 rounded-lg border border-border bg-muted/20 p-2.5">
                 <div className="min-w-0 flex-1">
                   <Input
+                    aria-label="Paper title, description, or DOI"
                     className="h-8 bg-background text-xs"
                     placeholder="Describe paper, paste title, or enter DOI..."
                     value={aiCitation}
@@ -664,6 +705,7 @@ export function BibliographyPanel() {
               </div>
             )}
             <Textarea
+              aria-label="BibTeX entries"
               className="min-h-[200px] font-mono text-xs"
               placeholder={
                 "@article{key,\n  title = {…},\n  author = {…},\n  year = {…},\n}"
@@ -713,33 +755,42 @@ function EntryEditor({
 }) {
   const [draft, setDraft] = useState(fields);
   const [confirmDelete, setConfirmDelete] = useState(false);
+  const fieldIdPrefix = useId();
 
   return (
     <div className="space-y-2 border-sidebar-border border-t px-2 py-2">
-      {EDIT_FIELDS.map((name) => (
-        <div key={name} className="grid gap-0.5">
-          <span className="text-[10px] text-muted-foreground capitalize">
-            {name}
-          </span>
-          {name === "title" || name === "author" ? (
-            <Textarea
-              className="min-h-[52px] text-xs"
-              value={draft[name] ?? ""}
-              onChange={(e) =>
-                setDraft((d) => ({ ...d, [name]: e.target.value }))
-              }
-            />
-          ) : (
-            <Input
-              className="h-7 text-xs"
-              value={draft[name] ?? ""}
-              onChange={(e) =>
-                setDraft((d) => ({ ...d, [name]: e.target.value }))
-              }
-            />
-          )}
-        </div>
-      ))}
+      {EDIT_FIELDS.map((name) => {
+        const fieldId = `${fieldIdPrefix}-${name}`;
+        return (
+          <div key={name} className="grid gap-0.5">
+            <Label
+              htmlFor={fieldId}
+              className="font-normal text-[10px] text-muted-foreground capitalize"
+            >
+              {name}
+            </Label>
+            {name === "title" || name === "author" ? (
+              <Textarea
+                id={fieldId}
+                className="min-h-[52px] text-xs"
+                value={draft[name] ?? ""}
+                onChange={(e) =>
+                  setDraft((d) => ({ ...d, [name]: e.target.value }))
+                }
+              />
+            ) : (
+              <Input
+                id={fieldId}
+                className="h-7 text-xs"
+                value={draft[name] ?? ""}
+                onChange={(e) =>
+                  setDraft((d) => ({ ...d, [name]: e.target.value }))
+                }
+              />
+            )}
+          </div>
+        );
+      })}
       <div className="flex flex-wrap gap-1 pt-1">
         <Button size="sm" className="h-7 text-xs" onClick={() => onSave(draft)}>
           Save

@@ -115,6 +115,11 @@ export function SelectionToolbar({
         <input
           ref={inputRef}
           type="text"
+          aria-label={
+            resumeBulletAdjust
+              ? "Describe how to reshape selected bullets"
+              : "Edit selection with AI"
+          }
           value={input}
           onChange={(e) => setInput(e.target.value)}
           onKeyDown={handleKeyDown}

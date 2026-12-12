@@ -89,6 +89,7 @@ export function CompilerSelect() {
       >
         <SelectTrigger
           size="sm"
+          aria-label="TeX compiler"
           className="h-7! @[30rem]/pv:w-[6.5rem] @[44rem]/pv:w-[7.5rem] w-[6.125rem] border-0 bg-muted/40 text-xs shadow-none hover:bg-accent"
         >
           <SelectValue />
@@ -125,6 +126,7 @@ export function CompilerSelect() {
         >
           <SelectTrigger
             size="sm"
+            aria-label="TeX Live version"
             className="h-7! w-auto border-0 bg-muted/40 text-xs shadow-none hover:bg-accent"
             title={status?.version ?? undefined}
           >

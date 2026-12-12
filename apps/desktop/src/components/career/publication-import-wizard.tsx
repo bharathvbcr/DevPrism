@@ -244,6 +244,7 @@ export function PublicationImportWizard({
               <input
                 ref={fileInputRef}
                 type="file"
+                aria-label="Upload BibTeX file"
                 accept=".bib,text/plain,application/x-bibtex"
                 className="hidden"
                 onChange={(e) => void handleBrowserFile(e.target.files?.[0])}
@@ -254,6 +255,7 @@ export function PublicationImportWizard({
               </span>
             </div>
             <Textarea
+              aria-label="BibTeX source"
               value={source}
               onChange={(e) => {
                 setSource(e.target.value);

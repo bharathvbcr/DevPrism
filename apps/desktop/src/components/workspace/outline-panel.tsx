@@ -246,6 +246,7 @@ export const OutlinePanel: React.FC<{ className?: string }> = ({
         <div className="relative flex items-center">
           <SearchIcon className="pointer-events-none absolute left-2 size-3 text-muted-foreground" />
           <Input
+            aria-label="Filter headings"
             value={search}
             onChange={(e) => setSearch(e.target.value)}
             placeholder="Filter headings..."

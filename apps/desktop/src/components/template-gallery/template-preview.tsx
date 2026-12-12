@@ -1,4 +1,4 @@
-import { useState, useCallback, useEffect, useRef } from "react";
+import { useState, useCallback, useEffect, useId, useRef } from "react";
 import { open } from "@tauri-apps/plugin-dialog";
 import { mkdir } from "@tauri-apps/plugin-fs";
 import { getCurrentWebview } from "@tauri-apps/api/webview";
@@ -30,6 +30,7 @@ import {
 import { Button } from "@/components/ui/button";
 import { Textarea } from "@/components/ui/textarea";
 import { Input } from "@/components/ui/input";
+import { Label } from "@/components/ui/label";
 import { useTemplateStore } from "@/stores/template-store";
 import { useProjectStore } from "@/stores/project-store";
 import { useDocumentStore } from "@/stores/document-store";
@@ -97,6 +98,10 @@ export function TemplatePreview({
   const focusReturnRef = useRef<HTMLElement | null>(null);
   const [refFilesOpen, setRefFilesOpen] = useState(false);
   const [locationOpen, setLocationOpen] = useState(false);
+  const projectNameId = useId();
+  const projectNameErrorId = `${projectNameId}-error`;
+  const purposeId = useId();
+
   const projectNameRef = useRef<HTMLInputElement>(null);
   const textareaRef = useRef<HTMLTextAreaElement>(null);
 
@@ -571,20 +576,28 @@ export function TemplatePreview({
               <div className="space-y-4 p-5">
                 <div className="space-y-2">
                   <div>
-                    <span className="flex items-center gap-1.5 font-semibold text-sm">
+                    <Label
+                      htmlFor={projectNameId}
+                      className="flex items-center gap-1.5 font-semibold text-sm leading-normal"
+                    >
                       Project name
                       {nameSuggesting && (
                         <Loader2Icon className="size-3 animate-spin text-muted-foreground" />
                       )}
-                    </span>
+                    </Label>
                     <p className="mt-0.5 text-muted-foreground text-xs leading-relaxed">
                       This becomes the folder name on disk.
                     </p>
                   </div>
                   <Input
+                    id={projectNameId}
                     ref={projectNameRef}
                     placeholder="e.g., conference-paper"
                     value={projectName}
+                    aria-invalid={projectNameError ? true : undefined}
+                    aria-describedby={
+                      projectNameError ? projectNameErrorId : undefined
+                    }
                     onChange={(e) => {
                       nameTouchedRef.current = true;
                       setProjectName(e.target.value);
@@ -598,7 +611,11 @@ export function TemplatePreview({
                     className="text-sm"
                   />
                   {projectNameError && (
-                    <p className="text-destructive text-xs">
+                    <p
+                      id={projectNameErrorId}
+                      role="alert"
+                      className="text-destructive text-xs"
+                    >
                       {projectNameError}
                     </p>
                   )}
@@ -606,15 +623,19 @@ export function TemplatePreview({
                 {/* Purpose — hero element */}
                 <div className="space-y-2">
                   <div>
-                    <span className="font-semibold text-sm">
+                    <Label
+                      htmlFor={purposeId}
+                      className="block font-semibold text-sm leading-normal"
+                    >
                       What are you writing?
-                    </span>
+                    </Label>
                     <p className="mt-0.5 text-muted-foreground text-xs leading-relaxed">
                       Describe your document and Claude will generate tailored
                       content.
                     </p>
                   </div>
                   <Textarea
+                    id={purposeId}
                     ref={textareaRef}
                     placeholder="e.g., A research paper on transformer architectures for protein structure prediction, targeting NeurIPS 2025..."
                     value={purpose}

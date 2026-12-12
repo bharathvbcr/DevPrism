@@ -33,6 +33,7 @@ use tauri::{ipc::CallbackFn, App, WebviewWindow};
 /// makes sure this subset never drifts out of the real handler.
 const IPC_TESTED_COMMANDS: &[&str] = &[
     "career_typst_compile",
+    "career_typst_build_report",
     "career_typst_compile_project",
     "career_typst_fonts",
     "typst_compile_document",
@@ -47,8 +48,10 @@ const IPC_TESTED_COMMANDS: &[&str] = &[
 fn app() -> App<MockRuntime> {
     mock_builder()
         .manage(claude_prism_desktop_lib::latex::LatexCompilerState::default())
+        .manage(claude_prism_desktop_lib::career_typst::TypstReportState::default())
         .invoke_handler(tauri::generate_handler![
             claude_prism_desktop_lib::career_typst::career_typst_compile,
+            claude_prism_desktop_lib::career_typst::career_typst_build_report,
             claude_prism_desktop_lib::career_typst::career_typst_compile_project,
             claude_prism_desktop_lib::career_typst::career_typst_fonts,
             claude_prism_desktop_lib::career_typst::typst_compile_document,
@@ -121,30 +124,132 @@ fn career_typst_compile_round_trips_through_ipc() {
     let wv = webview(&app);
 
     // Exactly what `typstCompile()` sends.
-    let res = invoke(
+    let res = invoke_raw(
         &wv,
         "career_typst_compile",
         json!({
-            "source": "#set page(paper: \"us-letter\")\n= Hello\nBody.\n"
+            "source": "#set page(paper: \"us-letter\")\n= Hello\nBody.\n",
+            "compileId": "ipc-round-trip-1"
         }),
     )
     .expect("command should succeed");
 
-    assert_eq!(res["success"], json!(true), "got {res}");
-    assert_eq!(res["page_count"], json!(1));
-    assert!(res["duration_ms"].is_number());
-    assert!(res["errors"].is_array());
-    assert!(res["warnings"].is_array());
+    match res {
+        tauri::ipc::InvokeResponseBody::Raw(bytes) => {
+            assert!(bytes.len() > 1000, "suspiciously small pdf");
+            assert!(bytes.starts_with(b"%PDF-"), "response is not a PDF");
+        }
+        tauri::ipc::InvokeResponseBody::Json(body) => {
+            panic!(
+                "expected raw binary PDF response, got JSON payload: {}",
+                &body[..body.len().min(120)]
+            );
+        }
+    }
 
-    // The frontend reads `pdf_bytes` as number[] and rebuilds a Uint8Array.
-    let bytes = res["pdf_bytes"].as_array().expect("pdf_bytes array");
-    assert!(bytes.len() > 1000, "suspiciously small pdf");
-    let header: Vec<u8> = bytes
-        .iter()
-        .take(5)
-        .map(|v| v.as_u64().unwrap() as u8)
-        .collect();
-    assert_eq!(&header, b"%PDF-", "pdf_bytes is not a PDF");
+    let report = invoke(
+        &wv,
+        "career_typst_build_report",
+        json!({ "compileId": "ipc-round-trip-1" }),
+    )
+    .expect("report query should succeed");
+
+    assert_eq!(report["page_count"], json!(1), "got {report}");
+    assert!(report["duration_ms"].is_number(), "got {report}");
+    assert!(report["warnings"].is_array(), "got {report}");
+
+    // Report is removed on read so stale metadata cannot leak.
+    let second = invoke(
+        &wv,
+        "career_typst_build_report",
+        json!({ "compileId": "ipc-round-trip-1" }),
+    )
+    .expect("second report query should succeed");
+    assert!(second.is_null(), "expected consumed report to return null");
+}
+
+#[test]
+fn career_typst_compile_never_reverts_to_json_number_array_encoding() {
+    let app = app();
+    let wv = webview(&app);
+
+    let res = invoke_raw(
+        &wv,
+        "career_typst_compile",
+        json!({
+            "source": "#set page(paper: \"us-letter\")\n= Regression Check\n",
+            "compileId": "regression-raw-ipc"
+        }),
+    )
+    .expect("compile should succeed");
+
+    let tauri::ipc::InvokeResponseBody::Raw(bytes) = res else {
+        panic!("regression: career_typst_compile returned JSON instead of raw binary IPC");
+    };
+    assert!(
+        bytes.starts_with(b"%PDF-"),
+        "raw response must begin with %PDF- header"
+    );
+}
+
+#[test]
+fn career_typst_compile_concurrent_compiles_isolate_reports_by_compile_id() {
+    let app = app();
+    let wv = webview(&app);
+    let wv1 = wv.clone();
+    let wv2 = wv.clone();
+
+    let one_page = "#set page(paper: \"us-letter\")\n= One Page\n";
+    let two_pages = "#set page(paper: \"us-letter\")\n= Page 1\n#pagebreak()\n= Page 2\n";
+
+    let (res1, res2) = std::thread::scope(|s| {
+        let t1 = s.spawn(move || {
+            invoke_raw(
+                &wv1,
+                "career_typst_compile",
+                json!({
+                    "source": one_page,
+                    "compileId": "concurrent-a"
+                }),
+            )
+        });
+        let t2 = s.spawn(move || {
+            invoke_raw(
+                &wv2,
+                "career_typst_compile",
+                json!({
+                    "source": two_pages,
+                    "compileId": "concurrent-b"
+                }),
+            )
+        });
+        (t1.join().unwrap(), t2.join().unwrap())
+    });
+
+    assert!(matches!(
+        res1.expect("first compile should succeed"),
+        tauri::ipc::InvokeResponseBody::Raw(ref b) if b.starts_with(b"%PDF-")
+    ));
+    assert!(matches!(
+        res2.expect("second compile should succeed"),
+        tauri::ipc::InvokeResponseBody::Raw(ref b) if b.starts_with(b"%PDF-")
+    ));
+
+    let report_b = invoke(
+        &wv,
+        "career_typst_build_report",
+        json!({ "compileId": "concurrent-b" }),
+    )
+    .expect("report B should succeed");
+    let report_a = invoke(
+        &wv,
+        "career_typst_build_report",
+        json!({ "compileId": "concurrent-a" }),
+    )
+    .expect("report A should succeed");
+
+    assert_eq!(report_a["page_count"], json!(1), "got {report_a}");
+    assert_eq!(report_b["page_count"], json!(2), "got {report_b}");
 }
 
 #[test]
@@ -152,15 +257,17 @@ fn career_typst_compile_reports_errors_in_the_shape_the_ui_reads() {
     let app = app();
     let wv = webview(&app);
 
-    let res = invoke(
+    let err = invoke_raw(
         &wv,
         "career_typst_compile",
         json!({ "source": "#set page(paper: \"us-letter\")\n#strong(\n" }),
     )
-    .expect("command itself should not fail");
+    .expect_err("syntax error should return structured TypstCompileErrorResponse");
 
-    assert_eq!(res["success"], json!(false));
-    let errors = res["errors"].as_array().expect("errors array");
+    assert!(err["message"].is_string(), "missing message: {err}");
+    assert!(err["duration_ms"].is_number(), "missing duration_ms: {err}");
+    assert!(err["warnings"].is_array(), "missing warnings: {err}");
+    let errors = err["errors"].as_array().expect("errors array");
     assert!(!errors.is_empty(), "expected a diagnostic");
     // `TypstDiagnostic` in typst-compile.ts.
     let first = &errors[0];
@@ -169,7 +276,6 @@ fn career_typst_compile_reports_errors_in_the_shape_the_ui_reads() {
     assert!(first.get("file").is_some(), "missing `file` key");
     assert!(first.get("line").is_some(), "missing `line` key");
     assert!(first["hints"].is_array());
-    assert!(res["pdf_bytes"].is_null(), "no PDF on failure");
 }
 
 #[test]

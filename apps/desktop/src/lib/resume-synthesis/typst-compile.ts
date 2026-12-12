@@ -11,6 +11,21 @@ export interface TypstDiagnostic {
   hints: string[];
 }
 
+/** Mirrors Rust `TypstBuildReport`. */
+export interface TypstBuildReport {
+  page_count: number;
+  duration_ms: number;
+  warnings: TypstDiagnostic[];
+}
+
+/** Mirrors Rust `TypstCompileErrorResponse`. */
+export interface TypstCompileErrorResponse {
+  message: string;
+  errors: TypstDiagnostic[];
+  warnings: TypstDiagnostic[];
+  duration_ms: number;
+}
+
 /** Mirrors Rust `TypstCompileResult`. */
 export interface TypstCompileResult {
   success: boolean;
@@ -18,14 +33,104 @@ export interface TypstCompileResult {
   errors: TypstDiagnostic[];
   warnings: TypstDiagnostic[];
   duration_ms: number;
-  pdf_bytes?: number[] | null;
+  pdf_bytes?: Uint8Array | number[] | null;
 }
 
-/** Compile Typst source in-process via the Tauri host. */
+let nextCompileSeq = 0;
+
+function createCompileId(): string {
+  if (
+    typeof crypto !== "undefined" &&
+    typeof crypto.randomUUID === "function"
+  ) {
+    return crypto.randomUUID();
+  }
+  nextCompileSeq += 1;
+  return `typst-${Date.now()}-${nextCompileSeq}`;
+}
+
+export function isTypstCompileErrorResponse(
+  value: unknown,
+): value is TypstCompileErrorResponse {
+  return (
+    typeof value === "object" &&
+    value !== null &&
+    "errors" in value &&
+    Array.isArray((value as { errors?: unknown }).errors)
+  );
+}
+
+/**
+ * Compile Typst source in-process via the Tauri host.
+ *
+ * Receives raw PDF bytes as an `ArrayBuffer` (zero JSON number-array overhead)
+ * and fetches keyed compile metadata via `career_typst_build_report`.
+ */
 export async function typstCompile(
   source: string,
 ): Promise<TypstCompileResult> {
-  return invoke<TypstCompileResult>("career_typst_compile", { source });
+  const compileId = createCompileId();
+  const started = performance.now();
+  try {
+    const buffer = await invoke<ArrayBuffer>("career_typst_compile", {
+      source,
+      compileId,
+    });
+    const pdfBytes = new Uint8Array(buffer);
+    let report: TypstBuildReport | null = null;
+    try {
+      report = await invoke<TypstBuildReport | null>(
+        "career_typst_build_report",
+        { compileId },
+      );
+    } catch {
+      // Missing or failed report lookup must never break a successful PDF render.
+      report = null;
+    }
+    return {
+      success: true,
+      page_count: report?.page_count ?? 0,
+      errors: [],
+      warnings: report?.warnings ?? [],
+      duration_ms:
+        report?.duration_ms ?? Math.round(performance.now() - started),
+      pdf_bytes: pdfBytes,
+    };
+  } catch (err) {
+    if (isTypstCompileErrorResponse(err)) {
+      return {
+        success: false,
+        page_count: 0,
+        errors: err.errors,
+        warnings: err.warnings ?? [],
+        duration_ms: err.duration_ms ?? 0,
+        pdf_bytes: null,
+      };
+    }
+    const message =
+      err instanceof Error
+        ? err.message
+        : typeof err === "string"
+          ? err
+          : String(err);
+    return {
+      success: false,
+      page_count: 0,
+      errors: [
+        {
+          severity: "error",
+          message,
+          file: null,
+          line: null,
+          column: null,
+          hints: [],
+        },
+      ],
+      warnings: [],
+      duration_ms: Math.round(performance.now() - started),
+      pdf_bytes: null,
+    };
+  }
 }
 
 /** Font families the Typst engine can resolve on this machine. */
@@ -35,6 +140,9 @@ export async function typstFontFamilies(): Promise<string[]> {
 
 export function typstPdfBytes(result: TypstCompileResult): Uint8Array | null {
   if (!result.pdf_bytes || result.pdf_bytes.length === 0) return null;
+  if (result.pdf_bytes instanceof Uint8Array) {
+    return result.pdf_bytes;
+  }
   return Uint8Array.from(result.pdf_bytes);
 }
 

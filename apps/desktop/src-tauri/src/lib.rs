@@ -923,6 +923,7 @@ pub fn command_handler() -> impl Fn(tauri::ipc::Invoke<tauri::Wry>) -> bool + Se
         latex::detect_texlive,
         latex::latex_build_report,
         career_typst::career_typst_compile,
+        career_typst::career_typst_build_report,
         career_typst::career_typst_compile_project,
         career_typst::career_typst_fonts,
         career_typst::typst_compile_document,
@@ -1053,6 +1054,7 @@ pub fn run() {
         .plugin(tauri_plugin_process::init())
         .manage(claude::ClaudeProcessState::default())
         .manage(latex::LatexCompilerState::default())
+        .manage(career_typst::TypstReportState::default())
         .manage(history::HistoryState::default())
         .manage(zotero::ZoteroOAuthState::default())
         .manage(comments::CommentsWatcherState::default())

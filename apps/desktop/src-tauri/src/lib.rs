@@ -1059,6 +1059,7 @@ pub fn run() {
         .manage(latex::LatexCompilerState::default())
         .manage(career_typst::TypstReportState::default())
         .manage(history::HistoryState::default())
+        .manage(skills::SkillsIoState::default())
         .manage(zotero::ZoteroOAuthState::default())
         .manage(comments::CommentsWatcherState::default())
         .manage(project_watcher::ProjectWatcherState::default())

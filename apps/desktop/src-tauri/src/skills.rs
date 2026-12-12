@@ -1,7 +1,11 @@
 use serde::{Deserialize, Serialize};
+use std::collections::HashMap;
 use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::Arc;
 use std::time::Duration;
 use tauri::{Emitter, Manager, WebviewWindow};
+use tokio::sync::{Mutex, OwnedSemaphorePermit, Semaphore};
 
 /// Pinned 2026-11-02 (`git ls-remote` HEAD `a25cf9ec00e2745d03f8704acf6f6919694ccd9a`).
 /// No `refs/heads/main` or `/main/` fallback. The legacy
@@ -25,6 +29,119 @@ const MAX_TARBALL_ENTRIES: usize = 12_000;
 /// Sum of regular-file sizes declared by tar headers. The pinned archive is ~278 MiB.
 const MAX_TARBALL_UNCOMPRESSED_BYTES: u64 = 640 * 1024 * 1024;
 const SKILLS_SUBFOLDERS: &[&str] = &["skills", "scientific-skills"];
+/// Maximum number of concurrent blocking filesystem/archive tasks from the skills module.
+const MAX_CONCURRENT_SKILLS_IO: usize = 4;
+/// Prune idle per-target mutation locks once the map exceeds this many entries.
+const TARGET_LOCK_PRUNE_AT: usize = 64;
+const SKILLS_CANCELLED_MESSAGE: &str = "Skills installation cancelled.";
+
+// ─── Managed I/O State ───
+
+/// Lexically normalize a target skills directory path for lock-key deduplication
+/// without performing synchronous filesystem I/O (works even when the directory
+/// does not exist yet).
+fn normalize_lock_key(path: &Path) -> PathBuf {
+    let mut out = PathBuf::new();
+    for component in path.components() {
+        match component {
+            std::path::Component::CurDir => {}
+            std::path::Component::ParentDir => match out.components().next_back() {
+                Some(std::path::Component::Normal(_)) => {
+                    out.pop();
+                }
+                Some(std::path::Component::RootDir) | Some(std::path::Component::Prefix(_)) => {}
+                _ => out.push(component.as_os_str()),
+            },
+            other => out.push(other.as_os_str()),
+        }
+    }
+    if out.as_os_str().is_empty() {
+        PathBuf::from(".")
+    } else {
+        out
+    }
+}
+
+/// Managed coordination state for async skills I/O commands.
+///
+/// - Bounds concurrent `spawn_blocking` filesystem/archive tasks via a semaphore
+///   so heavy scans, copies, and ~278 MiB tarball extractions never stall Tokio
+///   worker threads or saturate disk I/O.
+/// - Serializes mutating commands per normalized target directory while keeping
+///   read commands (`check_skills_installed`, `list_installed_skills`,
+///   `get_skill_content`) lock-free.
+#[derive(Clone)]
+pub struct SkillsIoState {
+    semaphore: Arc<Semaphore>,
+    target_locks: Arc<Mutex<HashMap<PathBuf, Arc<Mutex<()>>>>>,
+}
+
+impl Default for SkillsIoState {
+    fn default() -> Self {
+        Self::with_max_concurrent(MAX_CONCURRENT_SKILLS_IO)
+    }
+}
+
+impl SkillsIoState {
+    fn with_max_concurrent(max_concurrent: usize) -> Self {
+        Self {
+            semaphore: Arc::new(Semaphore::new(max_concurrent.max(1))),
+            target_locks: Arc::new(Mutex::new(HashMap::new())),
+        }
+    }
+
+    async fn lock_for(&self, target: &Path) -> Arc<Mutex<()>> {
+        let key = normalize_lock_key(target);
+        let mut locks = self.target_locks.lock().await;
+        if locks.len() > TARGET_LOCK_PRUNE_AT {
+            locks.retain(|existing, lock| existing == &key || Arc::strong_count(lock) > 1);
+        }
+        locks
+            .entry(key)
+            .or_insert_with(|| Arc::new(Mutex::new(())))
+            .clone()
+    }
+
+    async fn acquire_permit(&self) -> Result<OwnedSemaphorePermit, String> {
+        self.semaphore
+            .clone()
+            .acquire_owned()
+            .await
+            .map_err(|_| "Skills I/O semaphore closed".to_string())
+    }
+
+    async fn run_blocking<T, F>(&self, op_name: &'static str, work: F) -> Result<T, String>
+    where
+        T: Send + 'static,
+        F: FnOnce() -> Result<T, String> + Send + 'static,
+    {
+        let permit = self.acquire_permit().await?;
+        let join_res = tokio::task::spawn_blocking(move || {
+            let _permit = permit;
+            work()
+        })
+        .await;
+        match join_res {
+            Ok(res) => res,
+            Err(e) => Err(format!("{} task failed: {}", op_name, e)),
+        }
+    }
+
+    async fn run_mutating_blocking<T, F>(
+        &self,
+        target: &Path,
+        op_name: &'static str,
+        work: F,
+    ) -> Result<T, String>
+    where
+        T: Send + 'static,
+        F: FnOnce() -> Result<T, String> + Send + 'static,
+    {
+        let lock = self.lock_for(target).await;
+        let _guard = lock.lock().await;
+        self.run_blocking(op_name, work).await
+    }
+}
 
 // ─── Data Types ───
 
@@ -834,7 +951,20 @@ fn find_extracted_repo_dir(raw_dir: &Path) -> Option<PathBuf> {
     candidates.into_iter().next()
 }
 
+#[cfg(test)]
 fn unpack_tarball(bytes: &[u8], tmp_dir: &Path) -> Result<(), String> {
+    let cancel = AtomicBool::new(false);
+    unpack_tarball_cancellable(bytes, tmp_dir, &cancel)
+}
+
+fn unpack_tarball_cancellable(
+    bytes: &[u8],
+    tmp_dir: &Path,
+    cancel: &AtomicBool,
+) -> Result<(), String> {
+    if cancel.load(Ordering::Relaxed) {
+        return Err(SKILLS_CANCELLED_MESSAGE.to_string());
+    }
     if bytes.len() as u64 > MAX_TARBALL_COMPRESSED_BYTES {
         return Err(format!(
             "Tarball compressed size {} exceeds cap of {MAX_TARBALL_COMPRESSED_BYTES} bytes",
@@ -850,7 +980,11 @@ fn unpack_tarball(bytes: &[u8], tmp_dir: &Path) -> Result<(), String> {
 
     let decoder = flate2::read::GzDecoder::new(bytes);
     let mut archive = tar::Archive::new(decoder);
-    extract_archive_capped(&mut archive, &raw_dir)?;
+    extract_archive_capped(&mut archive, &raw_dir, cancel)?;
+
+    if cancel.load(Ordering::Relaxed) {
+        return Err(SKILLS_CANCELLED_MESSAGE.to_string());
+    }
 
     let repo_source = find_extracted_repo_dir(&raw_dir)
         .ok_or_else(|| "Downloaded tarball did not contain a repository directory".to_string())?;
@@ -931,7 +1065,11 @@ fn open_extracted_file(path: &Path) -> Result<std::fs::File, String> {
 fn extract_archive_capped<R: std::io::Read>(
     archive: &mut tar::Archive<R>,
     raw_dir: &Path,
+    cancel: &AtomicBool,
 ) -> Result<(), String> {
+    if cancel.load(Ordering::Relaxed) {
+        return Err(SKILLS_CANCELLED_MESSAGE.to_string());
+    }
     let entries = archive
         .entries()
         .map_err(|e| format!("Failed to read tarball: {e}"))?;
@@ -939,6 +1077,9 @@ fn extract_archive_capped<R: std::io::Read>(
     let mut uncompressed: u64 = 0;
 
     for entry in entries {
+        if cancel.load(Ordering::Relaxed) {
+            return Err(SKILLS_CANCELLED_MESSAGE.to_string());
+        }
         let mut entry = entry.map_err(|e| format!("Failed to read tar entry: {e}"))?;
         entry_count += 1;
         if entry_count > MAX_TARBALL_ENTRIES {
@@ -1014,12 +1155,20 @@ fn extract_archive_capped<R: std::io::Read>(
 }
 
 async fn download_tarball_once(
+    state: &SkillsIoState,
     client: &reqwest::Client,
     window: &WebviewWindow,
     tmp_dir: &Path,
     url: &str,
+    cancel: &Arc<AtomicBool>,
 ) -> Result<(), String> {
-    reset_download_workspace(tmp_dir);
+    let reset_dir = tmp_dir.to_path_buf();
+    state
+        .run_blocking("reset_download_workspace", move || {
+            reset_download_workspace(&reset_dir);
+            Ok(())
+        })
+        .await?;
 
     let source_label = tarball_source_label(url);
     emit_log(window, &format!("Downloading from {}...", source_label));
@@ -1056,6 +1205,9 @@ async fn download_tarball_once(
         .await
         .map_err(|e| format!("Failed to read download bytes: {}", e))?
     {
+        if cancel.load(Ordering::Relaxed) {
+            return Err(SKILLS_CANCELLED_MESSAGE.to_string());
+        }
         let next = downloaded.saturating_add(chunk.len() as u64);
         if next > MAX_TARBALL_COMPRESSED_BYTES {
             return Err(format!(
@@ -1079,16 +1231,34 @@ async fn download_tarball_once(
         }
     }
 
-    unpack_tarball(&bytes, tmp_dir)
+    let unpack_dir = tmp_dir.to_path_buf();
+    let cancel_flag = Arc::clone(cancel);
+    state
+        .run_blocking("unpack_tarball", move || {
+            let res = unpack_tarball_cancellable(&bytes, &unpack_dir, &cancel_flag);
+            if cancel_flag.load(Ordering::Relaxed) {
+                let _ = std::fs::remove_dir_all(&unpack_dir);
+            }
+            res
+        })
+        .await
 }
 
 /// Download and extract tarball.
-async fn download_tarball(window: &WebviewWindow, tmp_dir: &Path) -> Result<(), String> {
+async fn download_tarball(
+    state: &SkillsIoState,
+    window: &WebviewWindow,
+    tmp_dir: &Path,
+    cancel: &Arc<AtomicBool>,
+) -> Result<(), String> {
     let client = build_skills_http_client(SKILLS_DOWNLOAD_TIMEOUT_SECS, Some(window))?;
 
     let mut last_error = None;
     for attempt in 1..=SKILLS_DOWNLOAD_ATTEMPTS {
         for url in TARBALL_URLS {
+            if cancel.load(Ordering::Relaxed) {
+                return Err(SKILLS_CANCELLED_MESSAGE.to_string());
+            }
             let label = tarball_source_label(url);
             emit_log(
                 window,
@@ -1098,13 +1268,22 @@ async fn download_tarball(window: &WebviewWindow, tmp_dir: &Path) -> Result<(), 
                 ),
             );
 
-            match download_tarball_once(&client, window, tmp_dir, url).await {
+            match download_tarball_once(state, &client, window, tmp_dir, url, cancel).await {
                 Ok(()) => return Ok(()),
                 Err(e) => {
+                    if cancel.load(Ordering::Relaxed) {
+                        return Err(e);
+                    }
                     let message = format!("{} failed: {}", label, e);
                     emit_log(window, &message);
                     last_error = Some(message);
-                    reset_download_workspace(tmp_dir);
+                    let reset_dir = tmp_dir.to_path_buf();
+                    let _ = state
+                        .run_blocking("reset_download_workspace", move || {
+                            reset_download_workspace(&reset_dir);
+                            Ok(())
+                        })
+                        .await;
                 }
             }
         }
@@ -1228,7 +1407,14 @@ fn replace_dir_from_staging(staged: &Path, target: &Path) -> Result<(), String> 
 }
 
 /// Copy the skills directory from the downloaded repo to the target.
-fn copy_skills(repo_dir: &Path, target_dir: &Path) -> Result<usize, String> {
+fn copy_skills_cancellable(
+    repo_dir: &Path,
+    target_dir: &Path,
+    cancel: &AtomicBool,
+) -> Result<usize, String> {
+    if cancel.load(Ordering::Relaxed) {
+        return Err(SKILLS_CANCELLED_MESSAGE.to_string());
+    }
     let src = find_skills_source(repo_dir).ok_or_else(|| {
         format!(
             "skills directory not found in downloaded repo at {}",
@@ -1255,12 +1441,15 @@ fn copy_skills(repo_dir: &Path, target_dir: &Path) -> Result<usize, String> {
     let mut staged_names = Vec::new();
     let stage_result = (|| -> Result<(), String> {
         for entry_path in &skill_dirs {
+            if cancel.load(Ordering::Relaxed) {
+                return Err(SKILLS_CANCELLED_MESSAGE.to_string());
+            }
             let Some(skill_name) = entry_path.file_name().and_then(|name| name.to_str()) else {
                 continue;
             };
 
             let staged_skill = staging_dir.join(skill_name);
-            copy_dir_recursive(entry_path, &staged_skill)?;
+            copy_dir_recursive_cancellable(entry_path, &staged_skill, cancel)?;
             staged_names.push(skill_name.to_string());
         }
 
@@ -1275,6 +1464,9 @@ fn copy_skills(repo_dir: &Path, target_dir: &Path) -> Result<usize, String> {
     let replace_result = (|| -> Result<usize, String> {
         let mut count = 0;
         for skill_name in staged_names {
+            if cancel.load(Ordering::Relaxed) {
+                return Err(SKILLS_CANCELLED_MESSAGE.to_string());
+            }
             let staged_skill = staging_dir.join(&skill_name);
             let target_skill = target_dir.join(&skill_name);
 
@@ -1355,6 +1547,18 @@ fn copy_regular_file_nofollow(src: &Path, dst: &Path) -> Result<(), String> {
 /// links, which would copy a link target into `~/.claude/skills` or write
 /// through a symlink already planted at the destination.
 fn copy_dir_recursive(src: &Path, dst: &Path) -> Result<(), String> {
+    let cancel = AtomicBool::new(false);
+    copy_dir_recursive_cancellable(src, dst, &cancel)
+}
+
+fn copy_dir_recursive_cancellable(
+    src: &Path,
+    dst: &Path,
+    cancel: &AtomicBool,
+) -> Result<(), String> {
+    if cancel.load(Ordering::Relaxed) {
+        return Err(SKILLS_CANCELLED_MESSAGE.to_string());
+    }
     let src_meta = std::fs::symlink_metadata(src)
         .map_err(|e| format!("Failed to stat {}: {}", src.display(), e))?;
     let src_type = src_meta.file_type();
@@ -1379,6 +1583,9 @@ fn copy_dir_recursive(src: &Path, dst: &Path) -> Result<(), String> {
         .map_err(|e| format!("Failed to read dir {}: {}", src.display(), e))?;
 
     for entry in entries.flatten() {
+        if cancel.load(Ordering::Relaxed) {
+            return Err(SKILLS_CANCELLED_MESSAGE.to_string());
+        }
         let entry_path = entry.path();
         let target = dst.join(entry.file_name());
         let meta = std::fs::symlink_metadata(&entry_path)
@@ -1389,7 +1596,7 @@ fn copy_dir_recursive(src: &Path, dst: &Path) -> Result<(), String> {
             continue;
         }
         if file_type.is_dir() {
-            copy_dir_recursive(&entry_path, &target)?;
+            copy_dir_recursive_cancellable(&entry_path, &target, cancel)?;
         } else if file_type.is_file() {
             copy_regular_file_nofollow(&entry_path, &target)?;
         }
@@ -1490,97 +1697,118 @@ pub(crate) fn parse_skill_md(skill_dir: &Path) -> Option<SkillInfo> {
 #[tauri::command]
 pub async fn install_scientific_skills(
     window: WebviewWindow,
+    state: tauri::State<'_, SkillsIoState>,
     project_path: String,
 ) -> Result<InstallResult, String> {
     let target = skills_dir(Some(&project_path));
-    install_skills_with_timeout(&window, &target, Some(&project_path)).await
+    let lock = state.lock_for(&target).await;
+    let _guard = lock.lock().await;
+    install_skills_with_timeout(&state, &window, &target, Some(&project_path)).await
 }
 
 #[tauri::command]
 pub async fn install_scientific_skills_global(
     window: WebviewWindow,
+    state: tauri::State<'_, SkillsIoState>,
 ) -> Result<InstallResult, String> {
     let target = skills_dir(None);
-    install_skills_with_timeout(&window, &target, None).await
+    let lock = state.lock_for(&target).await;
+    let _guard = lock.lock().await;
+    install_skills_with_timeout(&state, &window, &target, None).await
 }
 
-#[tauri::command]
-pub async fn import_skill_from_folder(source_path: String) -> Result<Vec<SkillInfo>, String> {
-    let source = PathBuf::from(&source_path);
-    if !source.is_dir() {
-        return Err("Selected path is not a folder".into());
-    }
-
-    let mut skill_dirs = Vec::new();
-    collect_skill_dirs(&source, &mut skill_dirs);
-    skill_dirs.sort();
-
-    if skill_dirs.is_empty() {
-        return Err(
-            "Selected folder does not contain any Claude skills. A skill must contain SKILL.md."
-                .into(),
-        );
-    }
-
+async fn import_skill_from_folder_with_state(
+    state: &SkillsIoState,
+    source_path: String,
+) -> Result<Vec<SkillInfo>, String> {
     let target_root = skills_dir(None);
-    std::fs::create_dir_all(&target_root).map_err(|e| {
-        format!(
-            "Failed to create skills dir {}: {}",
-            target_root.display(),
-            e
-        )
-    })?;
-
-    let mut imported = Vec::new();
-    for skill_dir in skill_dirs {
-        let raw_folder_name = skill_dir
-            .file_name()
-            .and_then(|name| name.to_str())
-            .ok_or_else(|| "Selected skill folder has an invalid name".to_string())?;
-        let folder_name = sanitize_skill_folder_name(raw_folder_name);
-        if folder_name.is_empty() {
-            return Err("Selected skill folder has an invalid name".into());
-        }
-
-        let target = target_root.join(folder_name);
-        let source_canon = skill_dir
-            .canonicalize()
-            .map_err(|e| format!("Failed to resolve selected skill folder: {}", e))?;
-
-        if target.exists() {
-            let target_canon = target
-                .canonicalize()
-                .map_err(|e| format!("Failed to resolve existing skill folder: {}", e))?;
-            if target_canon == source_canon {
-                let info = parse_skill_md(&target).ok_or_else(|| {
-                    "Selected skill folder has an unreadable SKILL.md".to_string()
-                })?;
-                imported.push(info);
-                continue;
+    let target_for_work = target_root.clone();
+    state
+        .run_mutating_blocking(&target_root, "import_skill_from_folder", move || {
+            let source = PathBuf::from(&source_path);
+            if !source.is_dir() {
+                return Err("Selected path is not a folder".into());
             }
 
-            std::fs::remove_dir_all(&target).map_err(|e| {
+            let mut skill_dirs = Vec::new();
+            collect_skill_dirs(&source, &mut skill_dirs);
+            skill_dirs.sort();
+
+            if skill_dirs.is_empty() {
+                return Err(
+                    "Selected folder does not contain any Claude skills. A skill must contain SKILL.md."
+                        .into(),
+                );
+            }
+
+            std::fs::create_dir_all(&target_for_work).map_err(|e| {
                 format!(
-                    "Failed to replace existing skill {}: {}",
-                    target.display(),
+                    "Failed to create skills dir {}: {}",
+                    target_for_work.display(),
                     e
                 )
             })?;
-        }
 
-        copy_dir_recursive(&skill_dir, &target)?;
-        let info = parse_skill_md(&target)
-            .ok_or_else(|| "Imported skill has an unreadable SKILL.md".to_string())?;
-        imported.push(info);
-    }
+            let mut imported = Vec::new();
+            for skill_dir in skill_dirs {
+                let raw_folder_name = skill_dir
+                    .file_name()
+                    .and_then(|name| name.to_str())
+                    .ok_or_else(|| "Selected skill folder has an invalid name".to_string())?;
+                let folder_name = sanitize_skill_folder_name(raw_folder_name);
+                if folder_name.is_empty() {
+                    return Err("Selected skill folder has an invalid name".into());
+                }
 
-    Ok(imported)
+                let target = target_for_work.join(folder_name);
+                let source_canon = skill_dir
+                    .canonicalize()
+                    .map_err(|e| format!("Failed to resolve selected skill folder: {}", e))?;
+
+                if target.exists() {
+                    let target_canon = target
+                        .canonicalize()
+                        .map_err(|e| format!("Failed to resolve existing skill folder: {}", e))?;
+                    if target_canon == source_canon {
+                        let info = parse_skill_md(&target).ok_or_else(|| {
+                            "Selected skill folder has an unreadable SKILL.md".to_string()
+                        })?;
+                        imported.push(info);
+                        continue;
+                    }
+
+                    std::fs::remove_dir_all(&target).map_err(|e| {
+                        format!(
+                            "Failed to replace existing skill {}: {}",
+                            target.display(),
+                            e
+                        )
+                    })?;
+                }
+
+                copy_dir_recursive(&skill_dir, &target)?;
+                let info = parse_skill_md(&target)
+                    .ok_or_else(|| "Imported skill has an unreadable SKILL.md".to_string())?;
+                imported.push(info);
+            }
+
+            Ok(imported)
+        })
+        .await
 }
 
-/// Resolve the directory containing DevPrism's bundled custom skill packages.
+#[tauri::command]
+pub async fn import_skill_from_folder(
+    state: tauri::State<'_, SkillsIoState>,
+    source_path: String,
+) -> Result<Vec<SkillInfo>, String> {
+    import_skill_from_folder_with_state(&state, source_path).await
+}
+
+/// Candidate directories containing DevPrism's bundled custom skill packages.
 /// Tries the packaged app resource locations first, then falls back to the
 /// in-repo path so it also works in `tauri dev` / `cargo` runs.
-fn bundled_skills_dir(app: &tauri::AppHandle) -> Option<PathBuf> {
+fn bundled_skills_candidates(app: &tauri::AppHandle) -> Vec<PathBuf> {
     let mut candidates: Vec<PathBuf> = Vec::new();
     if let Ok(resource_dir) = app.path().resource_dir() {
         candidates.push(resource_dir.join("devprism-skills"));
@@ -1592,7 +1820,7 @@ fn bundled_skills_dir(app: &tauri::AppHandle) -> Option<PathBuf> {
             .join("resources")
             .join("devprism-skills"),
     );
-    candidates.into_iter().find(|p| p.is_dir())
+    candidates
 }
 
 /// Install DevPrism's bundled, offline custom skill packages (resume-cv,
@@ -1601,90 +1829,96 @@ fn bundled_skills_dir(app: &tauri::AppHandle) -> Option<PathBuf> {
 #[tauri::command]
 pub async fn install_bundled_skills(
     app: tauri::AppHandle,
+    state: tauri::State<'_, SkillsIoState>,
     project_path: String,
     only: Option<Vec<String>>,
 ) -> Result<Vec<SkillInfo>, String> {
-    let source_root = bundled_skills_dir(&app).ok_or_else(|| {
-        "Bundled DevPrism skills were not found in the app resources.".to_string()
-    })?;
-
-    let mut skill_dirs = Vec::new();
-    collect_skill_dirs(&source_root, &mut skill_dirs);
-    skill_dirs.sort();
-    if skill_dirs.is_empty() {
-        return Err("No bundled skills with a SKILL.md were found.".into());
-    }
-
+    let candidates = bundled_skills_candidates(&app);
     let target_root = skills_dir(Some(&project_path));
-    std::fs::create_dir_all(&target_root).map_err(|e| {
-        format!(
-            "Failed to create skills dir {}: {}",
-            target_root.display(),
-            e
-        )
-    })?;
+    let target_for_work = target_root.clone();
 
-    // Install each skill independently so one bad skill doesn't abort the rest.
-    let mut installed = Vec::new();
-    let mut errors: Vec<String> = Vec::new();
-    for skill_dir in skill_dirs {
-        let raw = match skill_dir.file_name().and_then(|n| n.to_str()) {
-            Some(r) => r,
-            None => continue,
-        };
-        let folder = sanitize_skill_folder_name(raw);
-        if folder.is_empty() {
-            continue;
-        }
-        if let Some(ref filter) = only {
-            let matches = filter
-                .iter()
-                .any(|name| name.eq_ignore_ascii_case(raw) || name.eq_ignore_ascii_case(&folder));
-            if !matches {
-                continue;
+    state
+        .run_mutating_blocking(&target_root, "install_bundled_skills", move || {
+            let source_root = candidates.into_iter().find(|p| p.is_dir()).ok_or_else(|| {
+                "Bundled DevPrism skills were not found in the app resources.".to_string()
+            })?;
+
+            let mut skill_dirs = Vec::new();
+            collect_skill_dirs(&source_root, &mut skill_dirs);
+            skill_dirs.sort();
+            if skill_dirs.is_empty() {
+                return Err("No bundled skills with a SKILL.md were found.".into());
             }
-        }
-        let target = target_root.join(&folder);
-        let result = (|| -> Result<(), String> {
-            if target.exists() {
-                std::fs::remove_dir_all(&target)
-                    .map_err(|e| format!("replace {}: {}", folder, e))?;
-            }
-            copy_dir_recursive(&skill_dir, &target)
-        })();
-        match result {
-            Ok(()) => {
-                if let Some(info) = parse_skill_md(&target) {
-                    installed.push(info);
+
+            std::fs::create_dir_all(&target_for_work).map_err(|e| {
+                format!(
+                    "Failed to create skills dir {}: {}",
+                    target_for_work.display(),
+                    e
+                )
+            })?;
+
+            // Install each skill independently so one bad skill doesn't abort the rest.
+            let mut installed = Vec::new();
+            let mut errors: Vec<String> = Vec::new();
+            for skill_dir in skill_dirs {
+                let raw = match skill_dir.file_name().and_then(|n| n.to_str()) {
+                    Some(r) => r,
+                    None => continue,
+                };
+                let folder = sanitize_skill_folder_name(raw);
+                if folder.is_empty() {
+                    continue;
+                }
+                if let Some(ref filter) = only {
+                    let matches = filter.iter().any(|name| {
+                        name.eq_ignore_ascii_case(raw) || name.eq_ignore_ascii_case(&folder)
+                    });
+                    if !matches {
+                        continue;
+                    }
+                }
+                let target = target_for_work.join(&folder);
+                let result = (|| -> Result<(), String> {
+                    if target.exists() {
+                        std::fs::remove_dir_all(&target)
+                            .map_err(|e| format!("replace {}: {}", folder, e))?;
+                    }
+                    copy_dir_recursive(&skill_dir, &target)
+                })();
+                match result {
+                    Ok(()) => {
+                        if let Some(info) = parse_skill_md(&target) {
+                            installed.push(info);
+                        }
+                    }
+                    Err(e) => errors.push(e),
                 }
             }
-            Err(e) => errors.push(e),
-        }
-    }
 
-    // If nothing installed and we hit errors, surface them; otherwise return the
-    // skills that did install (partial success is better than an all-or-nothing fail).
-    if installed.is_empty() && !errors.is_empty() {
-        return Err(format!("Failed to install skills: {}", errors.join("; ")));
-    }
-    Ok(installed)
+            // If nothing installed and we hit errors, surface them; otherwise return the
+            // skills that did install (partial success is better than an all-or-nothing fail).
+            if installed.is_empty() && !errors.is_empty() {
+                return Err(format!("Failed to install skills: {}", errors.join("; ")));
+            }
+            Ok(installed)
+        })
+        .await
 }
 
-/// Create a brand-new custom skill "on the go" from user-supplied fields and
-/// install it into the project's `.claude/skills/` directory. Writes a valid
-/// SKILL.md (YAML frontmatter + body) so the agent can use it immediately.
-#[tauri::command]
-pub async fn create_custom_skill(
+async fn create_custom_skill_with_state(
+    state: &SkillsIoState,
     project_path: String,
     name: String,
     description: String,
     instructions: String,
 ) -> Result<SkillInfo, String> {
-    let folder = sanitize_skill_folder_name(name.trim());
+    let trimmed_name = name.trim().to_string();
+    let folder = sanitize_skill_folder_name(&trimmed_name);
     if folder.is_empty() {
         return Err("Skill name must contain letters or numbers.".into());
     }
-    let description = description.trim();
+    let description = description.trim().to_string();
     if description.is_empty() {
         return Err(
             "Please provide a short description so the agent knows when to use this skill.".into(),
@@ -1692,39 +1926,62 @@ pub async fn create_custom_skill(
     }
 
     let target_root = skills_dir(Some(&project_path));
-    let target = target_root.join(&folder);
-    if target.exists() {
-        return Err(format!(
-            "A skill named '{}' already exists in this project.",
-            folder
-        ));
-    }
-    std::fs::create_dir_all(&target)
-        .map_err(|e| format!("Failed to create skill folder {}: {}", target.display(), e))?;
+    let target_for_work = target_root.clone();
 
-    // Escape the description for the single-line YAML double-quoted scalar.
-    // Collapse control characters (newlines/tabs) to spaces so the frontmatter
-    // stays a valid single-line scalar even if the user pasted multiple lines.
-    let yaml_desc = description
-        .replace('\\', "\\\\")
-        .replace('"', "\\\"")
-        .replace(['\n', '\r', '\t'], " ");
-    let body = if instructions.trim().is_empty() {
-        "## Workflow\n\nDescribe the steps the agent should follow for this skill.\n".to_string()
-    } else {
-        format!("## Workflow\n\n{}\n", instructions.trim())
-    };
-    let contents = format!(
-        "---\nname: {folder}\ndescription: \"{yaml_desc}\"\n---\n\n# {name}\n\n{body}",
-        folder = folder,
-        yaml_desc = yaml_desc,
-        name = name.trim(),
-        body = body,
-    );
-    std::fs::write(target.join("SKILL.md"), contents)
-        .map_err(|e| format!("Failed to write SKILL.md: {}", e))?;
+    state
+        .run_mutating_blocking(&target_root, "create_custom_skill", move || {
+            let target = target_for_work.join(&folder);
+            if target.exists() {
+                return Err(format!(
+                    "A skill named '{}' already exists in this project.",
+                    folder
+                ));
+            }
+            std::fs::create_dir_all(&target).map_err(|e| {
+                format!("Failed to create skill folder {}: {}", target.display(), e)
+            })?;
 
-    parse_skill_md(&target).ok_or_else(|| "Created skill but its SKILL.md is unreadable.".into())
+            // Escape the description for the single-line YAML double-quoted scalar.
+            // Collapse control characters (newlines/tabs) to spaces so the frontmatter
+            // stays a valid single-line scalar even if the user pasted multiple lines.
+            let yaml_desc = description
+                .replace('\\', "\\\\")
+                .replace('"', "\\\"")
+                .replace(['\n', '\r', '\t'], " ");
+            let body = if instructions.trim().is_empty() {
+                "## Workflow\n\nDescribe the steps the agent should follow for this skill.\n"
+                    .to_string()
+            } else {
+                format!("## Workflow\n\n{}\n", instructions.trim())
+            };
+            let contents = format!(
+                "---\nname: {folder}\ndescription: \"{yaml_desc}\"\n---\n\n# {name}\n\n{body}",
+                folder = folder,
+                yaml_desc = yaml_desc,
+                name = trimmed_name,
+                body = body,
+            );
+            std::fs::write(target.join("SKILL.md"), contents)
+                .map_err(|e| format!("Failed to write SKILL.md: {}", e))?;
+
+            parse_skill_md(&target)
+                .ok_or_else(|| "Created skill but its SKILL.md is unreadable.".into())
+        })
+        .await
+}
+
+/// Create a brand-new custom skill "on the go" from user-supplied fields and
+/// install it into the project's `.claude/skills/` directory. Writes a valid
+/// SKILL.md (YAML frontmatter + body) so the agent can use it immediately.
+#[tauri::command]
+pub async fn create_custom_skill(
+    state: tauri::State<'_, SkillsIoState>,
+    project_path: String,
+    name: String,
+    description: String,
+    instructions: String,
+) -> Result<SkillInfo, String> {
+    create_custom_skill_with_state(&state, project_path, name, description, instructions).await
 }
 
 /// Split leading `--- ... ---` YAML frontmatter off a markdown document.
@@ -1779,13 +2036,8 @@ fn first_markdown_paragraph(body: &str) -> Option<String> {
     }
 }
 
-/// Register an existing Markdown document as a custom skill. The file's contents
-/// become the SKILL.md body; a fresh YAML frontmatter (name + description) is
-/// written on top. The description falls back to the file's own frontmatter or
-/// first paragraph when the caller doesn't supply one, so registering a plain
-/// `.md` file is one click. Installs into the project's `.claude/skills/`.
-#[tauri::command]
-pub async fn create_skill_from_markdown(
+async fn create_skill_from_markdown_with_state(
+    state: &SkillsIoState,
     project_path: String,
     name: String,
     description: String,
@@ -1821,38 +2073,68 @@ pub async fn create_skill_from_markdown(
     };
 
     let target_root = skills_dir(Some(&project_path));
-    let target = target_root.join(&folder);
-    if target.exists() {
-        return Err(format!(
-            "A skill named '{}' already exists in this project.",
-            folder
-        ));
-    }
-    std::fs::create_dir_all(&target)
-        .map_err(|e| format!("Failed to create skill folder {}: {}", target.display(), e))?;
+    let target_for_work = target_root.clone();
 
-    // Escape the description for the single-line YAML double-quoted scalar.
-    let yaml_desc = description
-        .replace('\\', "\\\\")
-        .replace('"', "\\\"")
-        .replace(['\n', '\r', '\t'], " ");
-    let contents = format!(
-        "---\nname: {folder}\ndescription: \"{yaml_desc}\"\n---\n\n{body}\n",
-        folder = folder,
-        yaml_desc = yaml_desc,
-        body = body.trim_end(),
-    );
-    std::fs::write(target.join("SKILL.md"), contents)
-        .map_err(|e| format!("Failed to write SKILL.md: {}", e))?;
+    state
+        .run_mutating_blocking(&target_root, "create_skill_from_markdown", move || {
+            let target = target_for_work.join(&folder);
+            if target.exists() {
+                return Err(format!(
+                    "A skill named '{}' already exists in this project.",
+                    folder
+                ));
+            }
+            std::fs::create_dir_all(&target).map_err(|e| {
+                format!("Failed to create skill folder {}: {}", target.display(), e)
+            })?;
 
-    parse_skill_md(&target).ok_or_else(|| "Created skill but its SKILL.md is unreadable.".into())
+            // Escape the description for the single-line YAML double-quoted scalar.
+            let yaml_desc = description
+                .replace('\\', "\\\\")
+                .replace('"', "\\\"")
+                .replace(['\n', '\r', '\t'], " ");
+            let contents = format!(
+                "---\nname: {folder}\ndescription: \"{yaml_desc}\"\n---\n\n{body}\n",
+                folder = folder,
+                yaml_desc = yaml_desc,
+                body = body.trim_end(),
+            );
+            std::fs::write(target.join("SKILL.md"), contents)
+                .map_err(|e| format!("Failed to write SKILL.md: {}", e))?;
+
+            parse_skill_md(&target)
+                .ok_or_else(|| "Created skill but its SKILL.md is unreadable.".into())
+        })
+        .await
+}
+
+/// Register an existing Markdown document as a custom skill. The file's contents
+/// become the SKILL.md body; a fresh YAML frontmatter (name + description) is
+/// written on top. The description falls back to the file's own frontmatter or
+/// first paragraph when the caller doesn't supply one, so registering a plain
+/// `.md` file is one click. Installs into the project's `.claude/skills/`.
+#[tauri::command]
+pub async fn create_skill_from_markdown(
+    state: tauri::State<'_, SkillsIoState>,
+    project_path: String,
+    name: String,
+    description: String,
+    content: String,
+) -> Result<SkillInfo, String> {
+    create_skill_from_markdown_with_state(&state, project_path, name, description, content).await
 }
 
 /// Ensure the target directory is creatable and writable.
 /// If creation fails (e.g. ~/.claude is owned by root), prompt for admin password via osascript.
-async fn ensure_target_writable(target: &Path) -> Result<(), String> {
+async fn ensure_target_writable(state: &SkillsIoState, target: &Path) -> Result<(), String> {
     // Try without elevation first
-    if std::fs::create_dir_all(target).is_ok() {
+    let target_clone = target.to_path_buf();
+    let created = state
+        .run_blocking("ensure_target_writable", move || {
+            std::fs::create_dir_all(&target_clone).map_err(|e| e.to_string())
+        })
+        .await;
+    if created.is_ok() {
         return Ok(());
     }
 
@@ -1884,24 +2166,29 @@ async fn ensure_target_writable(target: &Path) -> Result<(), String> {
             })?;
 
         // Verify writable
-        let test_file = target.join(".prism_write_test");
-        std::fs::write(&test_file, "test").map_err(|e| {
-            format!(
-                "Directory {} still not writable after elevation: {}",
-                target.display(),
-                e
-            )
-        })?;
-        let _ = std::fs::remove_file(&test_file);
-        Ok(())
+        let target_verify = target.to_path_buf();
+        state
+            .run_blocking("verify_target_writable", move || {
+                let test_file = target_verify.join(".prism_write_test");
+                std::fs::write(&test_file, "test").map_err(|e| {
+                    format!(
+                        "Directory {} still not writable after elevation: {}",
+                        target_verify.display(),
+                        e
+                    )
+                })?;
+                let _ = std::fs::remove_file(&test_file);
+                Ok(())
+            })
+            .await
     }
 
     #[cfg(target_os = "windows")]
     {
-        return Err(format!(
+        Err(format!(
             "Failed to create directory {}. Please check permissions.",
             target.display()
-        ));
+        ))
     }
 }
 
@@ -1913,19 +2200,42 @@ fn emit_log(window: &WebviewWindow, msg: &str) {
         .emit("skills-install-log", msg.to_string());
 }
 
+fn new_install_tmp_dir() -> PathBuf {
+    std::env::temp_dir().join(format!(
+        "scientific-agent-skills-{}-{}",
+        std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .unwrap_or_default()
+            .as_millis(),
+        uuid::Uuid::new_v4().simple()
+    ))
+}
+
 async fn install_skills_with_timeout(
+    state: &SkillsIoState,
     window: &WebviewWindow,
     target: &Path,
     project_path: Option<&str>,
 ) -> Result<InstallResult, String> {
+    let cancel = Arc::new(AtomicBool::new(false));
+    let tmp_dir = new_install_tmp_dir();
+
     match tokio::time::timeout(
         std::time::Duration::from_secs(SKILLS_INSTALL_TIMEOUT_SECS),
-        install_skills_to(window, target, project_path),
+        install_skills_to(state, window, target, project_path, &tmp_dir, &cancel),
     )
     .await
     {
         Ok(result) => result,
         Err(_) => {
+            cancel.store(true, Ordering::Relaxed);
+            // If timeout fired during an async HTTP wait (no blocking worker active),
+            // remove tmp_dir on a blocking thread; active blocking workers also clean
+            // up tmp_dir on cancellation before exiting.
+            let cleanup_dir = tmp_dir.clone();
+            drop(tokio::task::spawn_blocking(move || {
+                let _ = std::fs::remove_dir_all(&cleanup_dir);
+            }));
             let message = format!(
                 "Skills installation timed out after {} seconds. Check your network or try again later.",
                 SKILLS_INSTALL_TIMEOUT_SECS
@@ -1938,51 +2248,66 @@ async fn install_skills_with_timeout(
 
 /// Core installation logic.
 async fn install_skills_to(
+    state: &SkillsIoState,
     window: &WebviewWindow,
     target: &Path,
     _project_path: Option<&str>,
+    tmp_dir: &Path,
+    cancel: &Arc<AtomicBool>,
 ) -> Result<InstallResult, String> {
     emit_log(window, &format!("Target directory: {}", target.display()));
 
     // Ensure target directory is writable before proceeding
     emit_log(window, "Checking directory permissions...");
-    ensure_target_writable(target).await.map_err(|e| {
+    ensure_target_writable(state, target).await.map_err(|e| {
         emit_log(window, &format!("Permission error: {}", e));
         e
     })?;
     emit_log(window, "Directory permissions OK");
 
-    // Create a temporary directory for the clone/download
-    let tmp_dir = std::env::temp_dir().join(format!(
-        "scientific-agent-skills-{}",
-        std::time::SystemTime::now()
-            .duration_since(std::time::UNIX_EPOCH)
-            .unwrap_or_default()
-            .as_millis()
-    ));
-    std::fs::create_dir_all(&tmp_dir).map_err(|e| {
-        let msg = format!("Failed to create temp dir: {}", e);
-        emit_log(window, &msg);
-        msg
-    })?;
+    // Create the temporary directory for the download/extraction
+    let tmp_create = tmp_dir.to_path_buf();
+    state
+        .run_blocking("create_install_tmp_dir", move || {
+            std::fs::create_dir_all(&tmp_create)
+                .map_err(|e| format!("Failed to create temp dir: {}", e))
+        })
+        .await
+        .inspect_err(|msg| {
+            emit_log(window, msg);
+        })?;
 
     let result = async {
         // Download via tarball (faster, no git/git-lfs dependency)
         emit_log(window, "Downloading skills...");
-        download_tarball(window, &tmp_dir).await.map_err(|e| {
-            emit_log(window, &format!("Download failed: {}", e));
-            e
-        })?;
+        download_tarball(state, window, tmp_dir, cancel)
+            .await
+            .map_err(|e| {
+                emit_log(window, &format!("Download failed: {}", e));
+                e
+            })?;
         emit_log(window, "Download complete");
 
         let repo_dir = tmp_dir.join("repo");
+        let target_copy = target.to_path_buf();
+        let cleanup_dir = tmp_dir.to_path_buf();
+        let cancel_flag = Arc::clone(cancel);
 
         // Copy skills to target directory
         emit_log(window, "Copying skills...");
-        let count = copy_skills(&repo_dir, target).map_err(|e| {
-            emit_log(window, &format!("Copy failed: {}", e));
-            e
-        })?;
+        let count = state
+            .run_blocking("copy_skills", move || {
+                let res = copy_skills_cancellable(&repo_dir, &target_copy, &cancel_flag);
+                if cancel_flag.load(Ordering::Relaxed) {
+                    let _ = std::fs::remove_dir_all(&cleanup_dir);
+                }
+                res
+            })
+            .await
+            .map_err(|e| {
+                emit_log(window, &format!("Copy failed: {}", e));
+                e
+            })?;
         emit_log(window, &format!("Copied {} skills", count));
 
         let target_str = target.to_string_lossy().to_string();
@@ -1996,109 +2321,175 @@ async fn install_skills_to(
     }
     .await;
 
-    match std::fs::remove_dir_all(&tmp_dir) {
-        Ok(_) => emit_log(window, "Cleanup complete"),
-        Err(e) if tmp_dir.exists() => emit_log(window, &format!("Cleanup failed: {}", e)),
-        Err(_) => {}
+    let tmp_cleanup = tmp_dir.to_path_buf();
+    let cleanup_res = state
+        .run_blocking(
+            "cleanup_install_tmp_dir",
+            move || match std::fs::remove_dir_all(&tmp_cleanup) {
+                Ok(()) => Ok(true),
+                Err(e) if tmp_cleanup.exists() => Err(e.to_string()),
+                Err(_) => Ok(false),
+            },
+        )
+        .await;
+    match cleanup_res {
+        Ok(true) => emit_log(window, "Cleanup complete"),
+        Ok(false) => {}
+        Err(e) => emit_log(window, &format!("Cleanup failed: {}", e)),
     }
 
     result
 }
 
-#[tauri::command]
-pub async fn check_skills_installed(project_path: Option<String>) -> Result<SkillsStatus, String> {
+async fn check_skills_installed_with_state(
+    state: &SkillsIoState,
+    project_path: Option<String>,
+) -> Result<SkillsStatus, String> {
     let target = skills_dir(project_path.as_deref());
+    state
+        .run_blocking("check_skills_installed", move || {
+            if !target.exists() {
+                return Ok(SkillsStatus {
+                    installed: false,
+                    skill_count: 0,
+                    location: target.to_string_lossy().to_string(),
+                });
+            }
 
-    if !target.exists() {
-        return Ok(SkillsStatus {
-            installed: false,
-            skill_count: 0,
-            location: target.to_string_lossy().to_string(),
-        });
-    }
+            let mut skill_dirs = Vec::new();
+            collect_skill_dirs(&target, &mut skill_dirs);
+            let count = skill_dirs.len();
 
-    let mut skill_dirs = Vec::new();
-    collect_skill_dirs(&target, &mut skill_dirs);
-    let count = skill_dirs.len();
-
-    Ok(SkillsStatus {
-        installed: count > 0,
-        skill_count: count,
-        location: target.to_string_lossy().to_string(),
-    })
+            Ok(SkillsStatus {
+                installed: count > 0,
+                skill_count: count,
+                location: target.to_string_lossy().to_string(),
+            })
+        })
+        .await
 }
 
 #[tauri::command]
-pub async fn list_installed_skills(project_path: Option<String>) -> Result<Vec<SkillInfo>, String> {
+pub async fn check_skills_installed(
+    state: tauri::State<'_, SkillsIoState>,
+    project_path: Option<String>,
+) -> Result<SkillsStatus, String> {
+    check_skills_installed_with_state(&state, project_path).await
+}
+
+async fn list_installed_skills_with_state(
+    state: &SkillsIoState,
+    project_path: Option<String>,
+) -> Result<Vec<SkillInfo>, String> {
     let target = skills_dir(project_path.as_deref());
+    state
+        .run_blocking("list_installed_skills", move || {
+            if !target.exists() {
+                return Ok(Vec::new());
+            }
 
-    if !target.exists() {
-        return Ok(Vec::new());
-    }
+            let mut skills = Vec::new();
+            let mut skill_dirs = Vec::new();
+            collect_skill_dirs(&target, &mut skill_dirs);
+            skill_dirs.sort();
 
-    let mut skills = Vec::new();
-    let mut skill_dirs = Vec::new();
-    collect_skill_dirs(&target, &mut skill_dirs);
-    skill_dirs.sort();
+            for skill_dir in skill_dirs {
+                if let Some(info) = parse_skill_md(&skill_dir) {
+                    skills.push(info);
+                }
+            }
 
-    for skill_dir in skill_dirs {
-        if let Some(info) = parse_skill_md(&skill_dir) {
-            skills.push(info);
-        }
-    }
-
-    skills.sort_by(|a, b| a.name.cmp(&b.name));
-    Ok(skills)
+            skills.sort_by(|a, b| a.name.cmp(&b.name));
+            Ok(skills)
+        })
+        .await
 }
 
 #[tauri::command]
-pub async fn delete_installed_skill(skill_folder: String) -> Result<(), String> {
+pub async fn list_installed_skills(
+    state: tauri::State<'_, SkillsIoState>,
+    project_path: Option<String>,
+) -> Result<Vec<SkillInfo>, String> {
+    list_installed_skills_with_state(&state, project_path).await
+}
+
+async fn delete_installed_skill_with_state(
+    state: &SkillsIoState,
+    skill_folder: String,
+) -> Result<(), String> {
     if skill_folder.trim().is_empty() {
         return Err("Skill folder cannot be empty".into());
     }
 
     let target = skills_dir(None);
-    if !target.exists() {
-        return Err("No global skills directory found".into());
-    }
+    let target_for_work = target.clone();
+    state
+        .run_mutating_blocking(&target, "delete_installed_skill", move || {
+            if !target_for_work.exists() {
+                return Err("No global skills directory found".into());
+            }
 
-    let target_canon = target
-        .canonicalize()
-        .map_err(|e| format!("Failed to resolve global skills directory: {}", e))?;
+            let target_canon = target_for_work
+                .canonicalize()
+                .map_err(|e| format!("Failed to resolve global skills directory: {}", e))?;
 
-    let mut skill_dirs = Vec::new();
-    collect_skill_dirs(&target, &mut skill_dirs);
-    let skill_dir = skill_dirs
-        .into_iter()
-        .find(|dir| {
-            dir.file_name()
-                .and_then(|name| name.to_str())
-                .is_some_and(|name| name == skill_folder)
+            let mut skill_dirs = Vec::new();
+            collect_skill_dirs(&target_for_work, &mut skill_dirs);
+            let skill_dir = skill_dirs
+                .into_iter()
+                .find(|dir| {
+                    dir.file_name()
+                        .and_then(|name| name.to_str())
+                        .is_some_and(|name| name == skill_folder)
+                })
+                .ok_or_else(|| format!("Skill '{}' is not installed", skill_folder))?;
+
+            let skill_canon = skill_dir
+                .canonicalize()
+                .map_err(|e| format!("Failed to resolve skill folder: {}", e))?;
+            if !skill_canon.starts_with(&target_canon) {
+                return Err("Refusing to delete a skill outside ~/.claude/skills".into());
+            }
+
+            std::fs::remove_dir_all(&skill_canon)
+                .map_err(|e| format!("Failed to delete skill {}: {}", skill_folder, e))?;
+
+            Ok(())
         })
-        .ok_or_else(|| format!("Skill '{}' is not installed", skill_folder))?;
-
-    let skill_canon = skill_dir
-        .canonicalize()
-        .map_err(|e| format!("Failed to resolve skill folder: {}", e))?;
-    if !skill_canon.starts_with(&target_canon) {
-        return Err("Refusing to delete a skill outside ~/.claude/skills".into());
-    }
-
-    std::fs::remove_dir_all(&skill_canon)
-        .map_err(|e| format!("Failed to delete skill {}: {}", skill_folder, e))?;
-
-    Ok(())
+        .await
 }
 
 #[tauri::command]
-pub async fn uninstall_scientific_skills(project_path: Option<String>) -> Result<(), String> {
+pub async fn delete_installed_skill(
+    state: tauri::State<'_, SkillsIoState>,
+    skill_folder: String,
+) -> Result<(), String> {
+    delete_installed_skill_with_state(&state, skill_folder).await
+}
+
+async fn uninstall_scientific_skills_with_state(
+    state: &SkillsIoState,
+    project_path: Option<String>,
+) -> Result<(), String> {
     let target = skills_dir(project_path.as_deref());
+    let target_for_work = target.clone();
+    state
+        .run_mutating_blocking(&target, "uninstall_scientific_skills", move || {
+            if target_for_work.exists() {
+                std::fs::remove_dir_all(&target_for_work)
+                    .map_err(|e| format!("Failed to remove skills: {}", e))?;
+            }
+            Ok(())
+        })
+        .await
+}
 
-    if target.exists() {
-        std::fs::remove_dir_all(&target).map_err(|e| format!("Failed to remove skills: {}", e))?;
-    }
-
-    Ok(())
+#[tauri::command]
+pub async fn uninstall_scientific_skills(
+    state: tauri::State<'_, SkillsIoState>,
+    project_path: Option<String>,
+) -> Result<(), String> {
+    uninstall_scientific_skills_with_state(&state, project_path).await
 }
 
 #[tauri::command]
@@ -2106,10 +2497,8 @@ pub fn get_skill_categories() -> Vec<SkillCategory> {
     skill_categories()
 }
 
-/// Read the raw SKILL.md content for a specific skill folder.
-/// Tries local install first, then fetches from GitHub.
-#[tauri::command]
-pub async fn get_skill_content(
+async fn get_skill_content_with_state(
+    state: &SkillsIoState,
     skill_folder: String,
     project_path: Option<String>,
 ) -> Result<String, String> {
@@ -2117,33 +2506,45 @@ pub async fn get_skill_content(
     // or interpolated into a GitHub raw URL.
     let skill_folder = validated_skill_folder(&skill_folder)?;
 
-    // Try local (project-level first, then global)
+    // Try local (project-level first, then global) inside bounded blocking pool,
+    // releasing the semaphore permit before any HTTP fallback.
     let locations: Vec<PathBuf> = match project_path.as_deref() {
         Some(pp) => vec![skills_dir(Some(pp)), skills_dir(None)],
         None => vec![skills_dir(None)],
     };
-
-    for base in &locations {
-        let skill_dir = base.join(&skill_folder);
-        if let Some(skill_md) = find_skill_md(&skill_dir) {
-            return std::fs::read_to_string(&skill_md)
-                .map_err(|e| format!("Failed to read SKILL.md: {}", e));
-        }
-
-        let mut skill_dirs = Vec::new();
-        collect_skill_dirs(base, &mut skill_dirs);
-        for skill_dir in skill_dirs {
-            if skill_dir
-                .file_name()
-                .and_then(|name| name.to_str())
-                .is_some_and(|name| name == skill_folder)
-            {
+    let folder_for_local = skill_folder.clone();
+    let local_content = state
+        .run_blocking("get_skill_content_local", move || {
+            for base in &locations {
+                let skill_dir = base.join(&folder_for_local);
                 if let Some(skill_md) = find_skill_md(&skill_dir) {
                     return std::fs::read_to_string(&skill_md)
+                        .map(Some)
                         .map_err(|e| format!("Failed to read SKILL.md: {}", e));
                 }
+
+                let mut skill_dirs = Vec::new();
+                collect_skill_dirs(base, &mut skill_dirs);
+                for skill_dir in skill_dirs {
+                    if skill_dir
+                        .file_name()
+                        .and_then(|name| name.to_str())
+                        .is_some_and(|name| name == folder_for_local)
+                    {
+                        if let Some(skill_md) = find_skill_md(&skill_dir) {
+                            return std::fs::read_to_string(&skill_md)
+                                .map(Some)
+                                .map_err(|e| format!("Failed to read SKILL.md: {}", e));
+                        }
+                    }
+                }
             }
-        }
+            Ok(None)
+        })
+        .await?;
+
+    if let Some(content) = local_content {
+        return Ok(content);
     }
 
     // Fallback: fetch SKILL.md from the pinned scientific-agent-skills commit.
@@ -2188,6 +2589,17 @@ pub async fn get_skill_content(
         skill_folder,
         last_error.unwrap_or_else(|| "unknown".to_string())
     ))
+}
+
+/// Read the raw SKILL.md content for a specific skill folder.
+/// Tries local install first, then fetches from GitHub.
+#[tauri::command]
+pub async fn get_skill_content(
+    state: tauri::State<'_, SkillsIoState>,
+    skill_folder: String,
+    project_path: Option<String>,
+) -> Result<String, String> {
+    get_skill_content_with_state(&state, skill_folder, project_path).await
 }
 
 // ─── Tests ───
@@ -3213,5 +3625,530 @@ mod tests {
             let got = std::fs::read(tmp.path().join("repo").join("after-global.bin")).unwrap();
             assert_eq!(got, payload);
         }
+    }
+
+    #[test]
+    fn test_normalize_lock_key_deduplicates_equivalent_paths() {
+        let canonical = normalize_lock_key(Path::new("/tmp/project/.claude/skills"));
+        assert_eq!(
+            normalize_lock_key(Path::new("/tmp/project/.claude/skills/")),
+            canonical
+        );
+        assert_eq!(
+            normalize_lock_key(Path::new("/tmp/project/./.claude/skills")),
+            canonical
+        );
+        assert_eq!(
+            normalize_lock_key(Path::new("/tmp/project/sub/../.claude/skills")),
+            canonical
+        );
+    }
+
+    #[test]
+    fn test_skills_io_state_prunes_idle_locks_above_threshold() {
+        let rt = tokio::runtime::Builder::new_multi_thread()
+            .worker_threads(1)
+            .enable_all()
+            .build()
+            .unwrap();
+
+        rt.block_on(async {
+            let state = SkillsIoState::default();
+            // Keep one lock actively held while creating > TARGET_LOCK_PRUNE_AT idle entries.
+            let active_path = PathBuf::from("/tmp/skills-prune-active");
+            let active_lock = state.lock_for(&active_path).await;
+
+            for i in 0..TARGET_LOCK_PRUNE_AT {
+                let p = PathBuf::from(format!("/tmp/skills-prune-idle-{i}"));
+                let _ = state.lock_for(&p).await;
+            }
+            // Map now has active_lock + TARGET_LOCK_PRUNE_AT idle locks (= 65 > 64).
+            // The next lock_for triggers pruning of all idle entries.
+            let latest_path = PathBuf::from("/tmp/skills-prune-latest");
+            let _latest = state.lock_for(&latest_path).await;
+
+            let map_len = state.target_locks.lock().await.len();
+            assert_eq!(
+                map_len, 2,
+                "expected idle locks to be pruned down to active + latest (2), got {map_len}"
+            );
+            drop(active_lock);
+        });
+    }
+
+    #[test]
+    fn test_skills_io_state_heartbeat_no_stall_on_single_worker_runtime() {
+        let rt = tokio::runtime::Builder::new_multi_thread()
+            .worker_threads(1)
+            .enable_all()
+            .build()
+            .unwrap();
+
+        let project = tempfile::tempdir().unwrap();
+        let skills_root = skills_dir(Some(&project.path().to_string_lossy()));
+        std::fs::create_dir_all(&skills_root).unwrap();
+        for i in 0..80 {
+            let dir = skills_root.join(format!("skill-{i:03}"));
+            std::fs::create_dir_all(&dir).unwrap();
+            std::fs::write(
+                dir.join("SKILL.md"),
+                format!(
+                    "---\nname: skill-{i:03}\ndescription: \"Skill {i}\"\n---\n\n# Skill {i}\n"
+                ),
+            )
+            .unwrap();
+        }
+
+        let tarball_bytes = gzip_tar_with(|builder| {
+            let payload = vec![b'x'; 8 * 1024];
+            for i in 0..80 {
+                append_bytes(builder, &format!("repo/skills/s{i:03}/SKILL.md"), &payload);
+            }
+        });
+        let unpack_tmp = tempfile::tempdir().unwrap();
+
+        rt.block_on(async {
+            let state = SkillsIoState::default();
+            let stop_heartbeat = Arc::new(AtomicBool::new(false));
+            let stop_hb_clone = Arc::clone(&stop_heartbeat);
+
+            let heartbeat = tokio::spawn(async move {
+                let mut ticks = 0usize;
+                let mut max_gap = Duration::ZERO;
+                let mut last = std::time::Instant::now();
+                let mut interval = tokio::time::interval(Duration::from_millis(5));
+                interval.tick().await; // first immediate tick
+                while !stop_hb_clone.load(Ordering::Relaxed) {
+                    interval.tick().await;
+                    let now = std::time::Instant::now();
+                    let gap = now.saturating_duration_since(last);
+                    if gap > max_gap {
+                        max_gap = gap;
+                    }
+                    last = now;
+                    ticks += 1;
+                }
+                (ticks, max_gap)
+            });
+
+            let project_str = project.path().to_string_lossy().to_string();
+            let unpack_dir = unpack_tmp.path().to_path_buf();
+            let cancel = Arc::new(AtomicBool::new(false));
+            let state_clone = state.clone();
+
+            let (status_res, list_res, content_res, unpack_res) = tokio::spawn(async move {
+                tokio::join!(
+                    check_skills_installed_with_state(&state_clone, Some(project_str.clone())),
+                    list_installed_skills_with_state(&state_clone, Some(project_str.clone())),
+                    get_skill_content_with_state(
+                        &state_clone,
+                        "skill-000".to_string(),
+                        Some(project_str),
+                    ),
+                    state_clone.run_blocking("unpack_tarball_test", move || {
+                        unpack_tarball_cancellable(&tarball_bytes, &unpack_dir, &cancel)
+                    })
+                )
+            })
+            .await
+            .unwrap();
+
+            // Give the heartbeat a brief window to record ticks.
+            tokio::time::sleep(Duration::from_millis(25)).await;
+            stop_heartbeat.store(true, Ordering::Relaxed);
+            let (ticks, max_gap) = heartbeat.await.unwrap();
+
+            let status = status_res.unwrap();
+            assert!(status.installed);
+            assert_eq!(status.skill_count, 80);
+            assert_eq!(list_res.unwrap().len(), 80);
+            assert!(content_res.unwrap().contains("# Skill 0"));
+            unpack_res.unwrap();
+            assert!(ticks >= 2, "heartbeat should tick while skills I/O runs");
+            assert!(
+                max_gap < Duration::from_millis(100),
+                "1-worker Tokio runtime stalled for {:?} during offloaded skills I/O",
+                max_gap
+            );
+        });
+    }
+
+    #[test]
+    fn test_skills_io_state_serializes_same_target_mutations_and_keeps_reads_lock_free() {
+        use std::sync::atomic::AtomicUsize;
+
+        let rt = tokio::runtime::Builder::new_multi_thread()
+            .worker_threads(1)
+            .enable_all()
+            .build()
+            .unwrap();
+
+        let project = tempfile::tempdir().unwrap();
+        let skills_root = skills_dir(Some(&project.path().to_string_lossy()));
+        std::fs::create_dir_all(skills_root.join("alpha")).unwrap();
+        std::fs::write(
+            skills_root.join("alpha").join("SKILL.md"),
+            "# Alpha\n\nAlpha skill.\n",
+        )
+        .unwrap();
+
+        rt.block_on(async {
+            let state = SkillsIoState::default();
+            let active_writers = Arc::new(AtomicUsize::new(0));
+            let max_concurrent_writers = Arc::new(AtomicUsize::new(0));
+            let writer_started = Arc::new(tokio::sync::Notify::new());
+
+            // Target the same directory via two differently-spelled equivalent paths.
+            let target_a = skills_root.clone();
+            let target_b = project
+                .path()
+                .join(".")
+                .join(".claude")
+                .join("skills")
+                .join("");
+
+            let state_a = state.clone();
+            let active_a = Arc::clone(&active_writers);
+            let max_a = Arc::clone(&max_concurrent_writers);
+            let started_a = Arc::clone(&writer_started);
+            let writer_a = tokio::spawn(async move {
+                state_a
+                    .run_mutating_blocking(&target_a, "mut_a", move || {
+                        let cur = active_a.fetch_add(1, Ordering::SeqCst) + 1;
+                        max_a.fetch_max(cur, Ordering::SeqCst);
+                        started_a.notify_one();
+                        std::thread::sleep(Duration::from_millis(80));
+                        active_a.fetch_sub(1, Ordering::SeqCst);
+                        Ok(())
+                    })
+                    .await
+            });
+
+            // Wait until writer_a is inside its critical section.
+            writer_started.notified().await;
+
+            let state_b = state.clone();
+            let active_b = Arc::clone(&active_writers);
+            let max_b = Arc::clone(&max_concurrent_writers);
+            let writer_b = tokio::spawn(async move {
+                state_b
+                    .run_mutating_blocking(&target_b, "mut_b", move || {
+                        let cur = active_b.fetch_add(1, Ordering::SeqCst) + 1;
+                        max_b.fetch_max(cur, Ordering::SeqCst);
+                        std::thread::sleep(Duration::from_millis(20));
+                        active_b.fetch_sub(1, Ordering::SeqCst);
+                        Ok(())
+                    })
+                    .await
+            });
+
+            // While writer_a holds the per-target mutation lock, reads must remain lock-free
+            // and finish before writer_a's 80ms sleep completes.
+            let read_start = std::time::Instant::now();
+            let project_str = project.path().to_string_lossy().to_string();
+            let (check_res, list_res) = tokio::join!(
+                check_skills_installed_with_state(&state, Some(project_str.clone())),
+                list_installed_skills_with_state(&state, Some(project_str)),
+            );
+            let read_elapsed = read_start.elapsed();
+            assert!(check_res.unwrap().installed);
+            assert_eq!(list_res.unwrap().len(), 1);
+            assert!(
+                read_elapsed < Duration::from_millis(60),
+                "read commands waited on mutation lock ({:?})",
+                read_elapsed
+            );
+
+            writer_a.await.unwrap().unwrap();
+            writer_b.await.unwrap().unwrap();
+            assert_eq!(
+                max_concurrent_writers.load(Ordering::SeqCst),
+                1,
+                "concurrent mutations on the same normalized target must serialize"
+            );
+        });
+    }
+
+    #[test]
+    fn test_skills_io_state_semaphore_bounds_concurrency() {
+        use std::sync::atomic::AtomicUsize;
+
+        let rt = tokio::runtime::Builder::new_multi_thread()
+            .worker_threads(1)
+            .enable_all()
+            .build()
+            .unwrap();
+
+        rt.block_on(async {
+            let state = SkillsIoState::with_max_concurrent(2);
+            let active = Arc::new(AtomicUsize::new(0));
+            let peak = Arc::new(AtomicUsize::new(0));
+
+            let mut handles = Vec::new();
+            for _ in 0..6 {
+                let s = state.clone();
+                let a = Arc::clone(&active);
+                let p = Arc::clone(&peak);
+                handles.push(tokio::spawn(async move {
+                    s.run_blocking("bounded_op", move || {
+                        let cur = a.fetch_add(1, Ordering::SeqCst) + 1;
+                        p.fetch_max(cur, Ordering::SeqCst);
+                        std::thread::sleep(Duration::from_millis(25));
+                        a.fetch_sub(1, Ordering::SeqCst);
+                        Ok(())
+                    })
+                    .await
+                }));
+            }
+
+            for handle in handles {
+                handle.await.unwrap().unwrap();
+            }
+            assert!(
+                peak.load(Ordering::SeqCst) <= 2,
+                "semaphore failed to cap concurrent blocking tasks at 2 (peak={})",
+                peak.load(Ordering::SeqCst)
+            );
+        });
+    }
+
+    #[test]
+    fn test_extract_archive_capped_aborts_when_cancel_flag_is_set() {
+        let bytes = gzip_tar_with(|builder| {
+            let payload = vec![b'a'; 1024];
+            for i in 0..40 {
+                append_bytes(builder, &format!("repo/f{i:03}.txt"), &payload);
+            }
+        });
+
+        struct CancelAfterBytesReader<R> {
+            inner: R,
+            read_total: usize,
+            cancel_after: usize,
+            cancel: Arc<AtomicBool>,
+        }
+
+        impl<R: std::io::Read> std::io::Read for CancelAfterBytesReader<R> {
+            fn read(&mut self, buf: &mut [u8]) -> std::io::Result<usize> {
+                let n = self.inner.read(buf)?;
+                self.read_total += n;
+                if self.read_total >= self.cancel_after {
+                    self.cancel.store(true, Ordering::Relaxed);
+                }
+                Ok(n)
+            }
+        }
+
+        let cancel = Arc::new(AtomicBool::new(false));
+        let decoder = flate2::read::GzDecoder::new(bytes.as_slice());
+        let reader = CancelAfterBytesReader {
+            inner: decoder,
+            read_total: 0,
+            cancel_after: 4096,
+            cancel: Arc::clone(&cancel),
+        };
+        let mut archive = tar::Archive::new(reader);
+        let tmp = tempfile::tempdir().unwrap();
+
+        let err = extract_archive_capped(&mut archive, tmp.path(), &cancel)
+            .expect_err("extract_archive_capped must abort when cancel flag flips");
+        assert!(
+            err.to_lowercase().contains("cancel"),
+            "expected cancellation error, got: {err}"
+        );
+
+        let extracted_count = tmp
+            .path()
+            .join("repo")
+            .read_dir()
+            .map(|d| d.count())
+            .unwrap_or(0);
+        assert!(
+            extracted_count < 40,
+            "extract_archive_capped did not abort early (extracted {extracted_count}/40)"
+        );
+    }
+
+    #[test]
+    fn test_copy_dir_recursive_cancellable_aborts_and_cleans_up() {
+        let tmp = tempfile::tempdir().unwrap();
+        let src = tmp.path().join("src");
+        std::fs::create_dir_all(&src).unwrap();
+        for i in 0..30 {
+            std::fs::write(src.join(format!("file-{i:03}.txt")), b"payload").unwrap();
+        }
+
+        // Pre-set cancel flag aborts immediately before copying any files.
+        let dst = tmp.path().join("dst-immediate");
+        let cancel = AtomicBool::new(true);
+        let err = copy_dir_recursive_cancellable(&src, &dst, &cancel)
+            .expect_err("copy_dir_recursive_cancellable must abort when cancel is set");
+        assert!(
+            err.to_lowercase().contains("cancel"),
+            "expected cancellation error, got: {err}"
+        );
+        assert!(!dst.exists(), "cancelled copy must not create destination");
+
+        // Timeout-driven cancellation inside a blocking worker cleans up tmp_dir.
+        let rt = tokio::runtime::Builder::new_multi_thread()
+            .worker_threads(1)
+            .enable_all()
+            .build()
+            .unwrap();
+        rt.block_on(async {
+            let state = SkillsIoState::default();
+            let work_tmp = tmp.path().join("install-tmp-cancel");
+            let repo_dir = work_tmp.join("repo");
+            let skill_src = repo_dir.join("skills").join("big-skill");
+            std::fs::create_dir_all(&skill_src).unwrap();
+            std::fs::write(skill_src.join("SKILL.md"), "# Big Skill\n").unwrap();
+            for i in 0..200 {
+                std::fs::write(skill_src.join(format!("data-{i:03}.bin")), vec![b'z'; 4096])
+                    .unwrap();
+            }
+            let target_dir = tmp.path().join("target-skills");
+            let cancel = Arc::new(AtomicBool::new(false));
+            let cancel_worker = Arc::clone(&cancel);
+            let cleanup_dir = work_tmp.clone();
+
+            let worker_done = Arc::new(tokio::sync::Notify::new());
+            let worker_done_clone = Arc::clone(&worker_done);
+
+            let fut = state.run_blocking("copy_skills_cancel_test", move || {
+                // Ensure the timeout has a chance to fire mid-copy.
+                let res = copy_skills_cancellable(&repo_dir, &target_dir, &cancel_worker);
+                if cancel_worker.load(Ordering::Relaxed) {
+                    let _ = std::fs::remove_dir_all(&cleanup_dir);
+                }
+                worker_done_clone.notify_one();
+                res
+            });
+
+            // Force immediate cancellation via a 1ms timeout.
+            if tokio::time::timeout(Duration::from_millis(1), fut)
+                .await
+                .is_err()
+            {
+                cancel.store(true, Ordering::Relaxed);
+                let _ = tokio::time::timeout(Duration::from_secs(5), worker_done.notified()).await;
+                assert!(
+                    !work_tmp.exists(),
+                    "blocking worker must clean up tmp_dir after cancellation"
+                );
+            }
+        });
+    }
+
+    #[test]
+    fn test_before_after_tokio_worker_stall_benchmark() {
+        let project = tempfile::tempdir().unwrap();
+        let skills_root = skills_dir(Some(&project.path().to_string_lossy()));
+        std::fs::create_dir_all(&skills_root).unwrap();
+        let body = format!(
+            "---\nname: bench-skill\ndescription: \"Benchmark skill\"\n---\n\n# Bench\n\n{}\n",
+            "word ".repeat(500)
+        );
+        for i in 0..150 {
+            let dir = skills_root.join(format!("bench-{i:03}"));
+            std::fs::create_dir_all(&dir).unwrap();
+            std::fs::write(dir.join("SKILL.md"), &body).unwrap();
+        }
+        let tarball_bytes = gzip_tar_with(|builder| {
+            let payload = vec![b'B'; 16 * 1024];
+            for i in 0..150 {
+                append_bytes(builder, &format!("repo/skills/b{i:03}/SKILL.md"), &payload);
+            }
+        });
+
+        let measure_stall = |offload: bool| -> Duration {
+            let rt = tokio::runtime::Builder::new_multi_thread()
+                .worker_threads(1)
+                .enable_all()
+                .build()
+                .unwrap();
+            let project_str = project.path().to_string_lossy().to_string();
+            let tar_clone = tarball_bytes.clone();
+            let unpack_tmp = tempfile::tempdir().unwrap();
+
+            rt.block_on(async {
+                let stop = Arc::new(AtomicBool::new(false));
+                let stop_hb = Arc::clone(&stop);
+                let hb = tokio::spawn(async move {
+                    let mut max_gap = Duration::ZERO;
+                    let mut last = std::time::Instant::now();
+                    let mut interval = tokio::time::interval(Duration::from_millis(2));
+                    interval.tick().await;
+                    while !stop_hb.load(Ordering::Relaxed) {
+                        interval.tick().await;
+                        let now = std::time::Instant::now();
+                        let gap = now.saturating_duration_since(last);
+                        if gap > max_gap {
+                            max_gap = gap;
+                        }
+                        last = now;
+                    }
+                    max_gap
+                });
+
+                // Yield once so the heartbeat starts ticking before the workload.
+                tokio::time::sleep(Duration::from_millis(6)).await;
+
+                // Spawn the workload onto the same 1-worker Tokio runtime that runs the
+                // heartbeat task so synchronous work genuinely stalls that worker thread.
+                let workload = tokio::spawn(async move {
+                    if offload {
+                        let state = SkillsIoState::default();
+                        let _ =
+                            check_skills_installed_with_state(&state, Some(project_str.clone()))
+                                .await
+                                .unwrap();
+                        let _ = list_installed_skills_with_state(&state, Some(project_str))
+                            .await
+                            .unwrap();
+                        let unpack_dir = unpack_tmp.path().to_path_buf();
+                        let cancel = Arc::new(AtomicBool::new(false));
+                        state
+                            .run_blocking("bench_unpack", move || {
+                                unpack_tarball_cancellable(&tar_clone, &unpack_dir, &cancel)
+                            })
+                            .await
+                            .unwrap();
+                    } else {
+                        // Baseline: run the exact same synchronous filesystem/tarball work
+                        // directly on the single Tokio worker thread.
+                        let target = skills_dir(Some(&project_str));
+                        let mut dirs = Vec::new();
+                        collect_skill_dirs(&target, &mut dirs);
+                        dirs.sort();
+                        let mut infos = Vec::new();
+                        for d in &dirs {
+                            if let Some(info) = parse_skill_md(d) {
+                                infos.push(info);
+                            }
+                        }
+                        assert_eq!(infos.len(), 150);
+                        unpack_tarball(&tar_clone, unpack_tmp.path()).unwrap();
+                    }
+                });
+                workload.await.unwrap();
+
+                tokio::time::sleep(Duration::from_millis(10)).await;
+                stop.store(true, Ordering::Relaxed);
+                hb.await.unwrap()
+            })
+        };
+
+        let before_max_gap = measure_stall(false);
+        let after_max_gap = measure_stall(true);
+        eprintln!(
+            "[skills-bench] 1-worker Tokio heartbeat max gap: before={:?}, after={:?}",
+            before_max_gap, after_max_gap
+        );
+        assert!(
+            after_max_gap < before_max_gap,
+            "expected offloaded max heartbeat gap ({:?}) < baseline sync gap ({:?})",
+            after_max_gap,
+            before_max_gap
+        );
     }
 }

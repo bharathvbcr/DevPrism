@@ -1,14 +1,19 @@
-import { useCallback, useRef, useEffect } from "react";
+import { memo, useCallback, useRef, useEffect } from "react";
 import { PlusIcon, XIcon } from "lucide-react";
+import { useShallow } from "zustand/react/shallow";
 import { useChatLabels } from "@/lib/chat-labels";
 import { streamPhaseShortLabel } from "@/lib/claude-stream-heartbeat";
-import { useClaudeChatStore, type TabState } from "@/stores/claude-chat-store";
+import { useClaudeChatStore } from "@/stores/claude-chat-store";
 import { SessionSelector } from "./session-selector";
 import { cn } from "@/lib/utils";
 
-export function ChatTabBar({ enabled = true }: { enabled?: boolean }) {
+export const ChatTabBar = memo(function ChatTabBar({
+  enabled = true,
+}: {
+  enabled?: boolean;
+}) {
   const chatLabels = useChatLabels();
-  const tabs = useClaudeChatStore((s) => s.tabs);
+  const tabIds = useClaudeChatStore(useShallow((s) => s.tabs.map((t) => t.id)));
   const activeTabId = useClaudeChatStore((s) => s.activeTabId);
   const setActiveTab = useClaudeChatStore((s) => s.setActiveTab);
   const createTab = useClaudeChatStore((s) => s.createTab);
@@ -87,14 +92,14 @@ export function ChatTabBar({ enabled = true }: { enabled?: boolean }) {
         ref={scrollRef}
         className="scrollbar-none flex min-w-0 flex-1 items-center overflow-x-auto"
       >
-        {tabs.map((tab) => (
+        {tabIds.map((tabId) => (
           <TabButton
-            key={tab.id}
-            tab={tab}
-            isActive={tab.id === activeTabId}
-            isLastTab={tabs.length <= 1}
-            onClick={() => setActiveTab(tab.id)}
-            onClose={(e) => handleClose(e, tab.id)}
+            key={tabId}
+            tabId={tabId}
+            isActive={tabId === activeTabId}
+            isLastTab={tabIds.length <= 1}
+            onSelect={setActiveTab}
+            onClose={handleClose}
           />
         ))}
       </div>
@@ -111,26 +116,43 @@ export function ChatTabBar({ enabled = true }: { enabled?: boolean }) {
       </div>
     </div>
   );
-}
+});
 
-function TabButton({
-  tab,
+const TabButton = memo(function TabButton({
+  tabId,
   isActive,
   isLastTab,
-  onClick,
+  onSelect,
   onClose,
 }: {
-  tab: TabState;
+  tabId: string;
   isActive: boolean;
   isLastTab: boolean;
-  onClick: () => void;
-  onClose: (e: React.MouseEvent) => void;
+  onSelect: (tabId: string) => void;
+  onClose: (e: React.MouseEvent, tabId: string) => void;
 }) {
-  const isStreaming = tab.isStreaming;
+  const tabMeta = useClaudeChatStore(
+    useShallow((s) => {
+      const tab = s.tabs.find((t) => t.id === tabId);
+      return tab
+        ? {
+            title: tab.title,
+            isStreaming: tab.isStreaming,
+            streamingPhase: tab.streamingPhase,
+          }
+        : null;
+    }),
+  );
+
+  if (!tabMeta) return null;
+
+  const isStreaming = tabMeta.isStreaming;
   const phaseHint = isStreaming
-    ? streamPhaseShortLabel(tab.streamingPhase)
+    ? streamPhaseShortLabel(tabMeta.streamingPhase)
     : null;
-  const tabTitle = phaseHint ? `${tab.title} — ${phaseHint}` : tab.title;
+  const tabTitle = phaseHint
+    ? `${tabMeta.title} — ${phaseHint}`
+    : tabMeta.title;
 
   return (
     <div
@@ -143,8 +165,8 @@ function TabButton({
     >
       <button
         type="button"
-        data-tab-id={tab.id}
-        onClick={onClick}
+        data-tab-id={tabId}
+        onClick={() => onSelect(tabId)}
         title={tabTitle}
         className="flex min-w-0 flex-1 items-center gap-1.5"
       >
@@ -155,7 +177,7 @@ function TabButton({
             <span className="relative inline-flex size-2 rounded-full bg-primary" />
           </span>
         )}
-        <span className="truncate">{tab.title}</span>
+        <span className="truncate">{tabMeta.title}</span>
         {phaseHint && !isActive && (
           <span className="shrink-0 text-[10px] text-muted-foreground">
             {phaseHint}
@@ -169,7 +191,7 @@ function TabButton({
           aria-label="Close tab"
           onClick={(e) => {
             e.stopPropagation();
-            onClose(e);
+            onClose(e, tabId);
           }}
           className="ml-auto flex size-6 shrink-0 items-center justify-center rounded-sm opacity-0 transition-opacity hover:bg-muted-foreground/20 focus-visible:opacity-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring group-hover:opacity-100"
         >
@@ -178,4 +200,4 @@ function TabButton({
       )}
     </div>
   );
-}
+});

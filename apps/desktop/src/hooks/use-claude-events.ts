@@ -7,6 +7,7 @@ import {
   claudeCliOwnsTurn,
   useClaudeChatStore,
   type ClaudeStreamMessage,
+  type TabState,
 } from "@/stores/claude-chat-store";
 import { useDocumentStore } from "@/stores/document-store";
 import { useHistoryStore } from "@/stores/history-store";
@@ -85,34 +86,52 @@ export function useClaudeEvents() {
   const streamStartTimeRef = useRef(new Map<string, number>());
   const lastMsgTimeRef = useRef(new Map<string, number>());
 
-  // Reset per-tab state whenever any tab starts streaming
-  const tabs = useClaudeChatStore((s) => s.tabs);
-  useEffect(() => {
-    for (const tab of tabs) {
-      if (tab.isStreaming && !msgCountRef.current.has(tab.id)) {
-        // New stream detected for this tab — initialize state
-        pendingToolUsesRef.current.set(tab.id, new Map());
-        cancelledForAskRef.current.set(tab.id, false);
-        lastErrorRef.current.delete(tab.id);
-        const providerKey = tab.sessionProviderKey ?? tab.providerKey;
-        directProviderTabRef.current.set(
-          tab.id,
-          !!providerKey && providerKey !== CLAUDE_CODE_PROVIDER_ID,
-        );
-        msgCountRef.current.set(tab.id, 0);
-        streamStartTimeRef.current.delete(tab.id);
-        lastMsgTimeRef.current.delete(tab.id);
-      } else if (!tab.isStreaming) {
-        // Clean up finished tab state
-        msgCountRef.current.delete(tab.id);
-        streamStartTimeRef.current.delete(tab.id);
-        lastMsgTimeRef.current.delete(tab.id);
-      }
-    }
-  }, [tabs]);
-
   // ── One-time listener setup (mount only) ──
   useEffect(() => {
+    function syncStreamingTabs(tabs: TabState[]) {
+      for (const tab of tabs) {
+        if (tab.isStreaming && !msgCountRef.current.has(tab.id)) {
+          // New stream detected for this tab — initialize state
+          pendingToolUsesRef.current.set(tab.id, new Map());
+          cancelledForAskRef.current.set(tab.id, false);
+          lastErrorRef.current.delete(tab.id);
+          const providerKey = tab.sessionProviderKey ?? tab.providerKey;
+          directProviderTabRef.current.set(
+            tab.id,
+            !!providerKey && providerKey !== CLAUDE_CODE_PROVIDER_ID,
+          );
+          msgCountRef.current.set(tab.id, 0);
+          streamStartTimeRef.current.delete(tab.id);
+          lastMsgTimeRef.current.delete(tab.id);
+        } else if (!tab.isStreaming) {
+          // Clean up finished tab state
+          msgCountRef.current.delete(tab.id);
+          streamStartTimeRef.current.delete(tab.id);
+          lastMsgTimeRef.current.delete(tab.id);
+        }
+      }
+      if (msgCountRef.current.size > 0) {
+        const activeTabIds = new Set(tabs.map((t) => t.id));
+        for (const tabId of msgCountRef.current.keys()) {
+          if (!activeTabIds.has(tabId)) {
+            msgCountRef.current.delete(tabId);
+            streamStartTimeRef.current.delete(tabId);
+            lastMsgTimeRef.current.delete(tabId);
+            pendingToolUsesRef.current.delete(tabId);
+            cancelledForAskRef.current.delete(tabId);
+            lastErrorRef.current.delete(tabId);
+            directProviderTabRef.current.delete(tabId);
+          }
+        }
+      }
+    }
+
+    syncStreamingTabs(useClaudeChatStore.getState().tabs);
+    const unsubscribeTabs = useClaudeChatStore.subscribe((state, prevState) => {
+      if (state.tabs !== prevState.tabs) {
+        syncStreamingTabs(state.tabs);
+      }
+    });
     function setUserVisibleError(tabId: string, message: string) {
       lastErrorRef.current.set(tabId, message);
       useClaudeChatStore.getState()._setError(tabId, message);
@@ -658,6 +677,7 @@ export function useClaudeEvents() {
 
     return () => {
       cancelled = true;
+      unsubscribeTabs();
       for (const unlisten of listenersRef.current) {
         unlisten();
       }

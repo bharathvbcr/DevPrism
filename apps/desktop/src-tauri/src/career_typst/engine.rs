@@ -197,6 +197,20 @@ impl std::fmt::Display for TypstCompileErrorResponse {
 
 impl std::error::Error for TypstCompileErrorResponse {}
 
+fn serialize_pdf_bytes_base64<S>(bytes: &Option<Vec<u8>>, serializer: S) -> Result<S::Ok, S::Error>
+where
+    S: serde::Serializer,
+{
+    match bytes {
+        Some(raw) => {
+            use base64::Engine as _;
+            let encoded = base64::engine::general_purpose::STANDARD.encode(raw);
+            serializer.serialize_str(&encoded)
+        }
+        None => serializer.serialize_none(),
+    }
+}
+
 #[derive(Debug, serde::Serialize)]
 pub struct TypstCompileResult {
     pub success: bool,
@@ -204,8 +218,12 @@ pub struct TypstCompileResult {
     pub errors: Vec<TypstDiagnostic>,
     pub warnings: Vec<TypstDiagnostic>,
     pub duration_ms: u64,
-    /// Present only on success.
-    #[serde(skip_serializing_if = "Option::is_none")]
+    /// Present only on success. Serialized as Base64 over JSON IPC while
+    /// remaining raw bytes for in-process Rust callers.
+    #[serde(
+        skip_serializing_if = "Option::is_none",
+        serialize_with = "serialize_pdf_bytes_base64"
+    )]
     pub pdf_bytes: Option<Vec<u8>>,
 }
 

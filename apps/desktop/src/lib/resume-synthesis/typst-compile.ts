@@ -33,7 +33,8 @@ export interface TypstCompileResult {
   errors: TypstDiagnostic[];
   warnings: TypstDiagnostic[];
   duration_ms: number;
-  pdf_bytes?: Uint8Array | number[] | null;
+  /** Raw PDF bytes (from binary IPC) or Base64 string / number[] in legacy or test fixtures. */
+  pdf_bytes?: string | Uint8Array | number[] | null;
 }
 
 let nextCompileSeq = 0;
@@ -138,12 +139,34 @@ export async function typstFontFamilies(): Promise<string[]> {
   return invoke<string[]>("career_typst_fonts");
 }
 
-export function typstPdfBytes(result: TypstCompileResult): Uint8Array | null {
-  if (!result.pdf_bytes || result.pdf_bytes.length === 0) return null;
-  if (result.pdf_bytes instanceof Uint8Array) {
-    return result.pdf_bytes;
+function decodeBase64ToUint8Array(base64: string): Uint8Array {
+  const uint8WithFromBase64 = Uint8Array as Uint8ArrayConstructor & {
+    fromBase64?: (input: string) => Uint8Array;
+  };
+  if (typeof uint8WithFromBase64.fromBase64 === "function") {
+    return uint8WithFromBase64.fromBase64(base64);
   }
-  return Uint8Array.from(result.pdf_bytes);
+  const binary = atob(base64);
+  const bytes = new Uint8Array(binary.length);
+  for (let i = 0; i < binary.length; i++) {
+    bytes[i] = binary.charCodeAt(i);
+  }
+  return bytes;
+}
+
+export function typstPdfBytes(result: TypstCompileResult): Uint8Array | null {
+  const raw = result.pdf_bytes;
+  if (!raw) return null;
+  if (typeof raw === "string") {
+    if (raw.length === 0) return null;
+    const decoded = decodeBase64ToUint8Array(raw);
+    return decoded.length > 0 ? decoded : null;
+  }
+  if (raw instanceof Uint8Array) {
+    return raw.length > 0 ? raw : null;
+  }
+  if (raw.length === 0) return null;
+  return Uint8Array.from(raw);
 }
 
 /**

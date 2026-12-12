@@ -1101,7 +1101,7 @@ export function ProjectPicker() {
           {!isSidebarCollapsed && (
             <div className="mt-2 flex flex-col gap-0.5">
               <div className="flex items-center justify-between px-2 py-1">
-                <span className="font-medium text-[10px] text-muted-foreground/70 uppercase tracking-wider">
+                <span className="font-medium text-[10px] text-muted-foreground uppercase tracking-wider">
                   Spaces
                 </span>
                 <button
@@ -1115,7 +1115,7 @@ export function ProjectPicker() {
                 </button>
               </div>
               {spaces.length === 0 ? (
-                <p className="px-2 pb-1 text-[11px] text-muted-foreground/60 leading-snug">
+                <p className="px-2 pb-1 text-[11px] text-muted-foreground leading-snug">
                   Group related projects into a space.
                 </p>
               ) : (
@@ -1424,7 +1424,7 @@ export function ProjectPicker() {
                 <div className="flex min-h-80 flex-1 flex-col items-center justify-center rounded-xl border border-border border-dashed bg-muted/10 px-6 text-center">
                   {normalizedSearch ? (
                     <>
-                      <SearchIcon className="mb-4 size-10 text-muted-foreground/70" />
+                      <SearchIcon className="mb-4 size-10 text-muted-foreground" />
                       <h2 className="font-semibold text-lg">
                         No projects match “{searchQuery}”
                       </h2>
@@ -1440,7 +1440,7 @@ export function ProjectPicker() {
                     </>
                   ) : activeSpace ? (
                     <>
-                      <LayersIcon className="mb-4 size-10 text-muted-foreground/70" />
+                      <LayersIcon className="mb-4 size-10 text-muted-foreground" />
                       <h2 className="font-semibold text-lg">
                         No projects in {activeSpace.name}
                       </h2>
@@ -1460,7 +1460,7 @@ export function ProjectPicker() {
                     </>
                   ) : (
                     <>
-                      <FileTextIcon className="mb-4 size-10 text-muted-foreground/70" />
+                      <FileTextIcon className="mb-4 size-10 text-muted-foreground" />
                       <h2 className="font-semibold text-lg">No projects</h2>
                       <p className="mt-1.5 max-w-md text-muted-foreground text-sm">
                         Create a new LaTeX project or open an existing folder to
@@ -1747,7 +1747,7 @@ export function ProjectPicker() {
                 className="font-medium text-muted-foreground text-xs"
               >
                 Description{" "}
-                <span className="font-normal text-muted-foreground/60">
+                <span className="font-normal text-muted-foreground">
                   (optional)
                 </span>
               </label>
@@ -2503,7 +2503,7 @@ function ProjectPreviewSurface({
       <img
         src={preview.data.url}
         alt={`${projectName} preview`}
-        className="h-full w-full bg-white object-cover object-top"
+        className="h-full w-full bg-paper object-cover object-top"
       />
     );
   }
@@ -2595,7 +2595,7 @@ function SpaceNavButton({
           </span>
         )}
         {count > 0 && (
-          <span className="ml-auto shrink-0 text-[10px] text-muted-foreground/70">
+          <span className="ml-auto shrink-0 text-[10px] text-muted-foreground">
             {count}
           </span>
         )}

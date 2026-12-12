@@ -1,4 +1,12 @@
-import { useEffect, useMemo, useState, type ReactNode } from "react";
+import {
+  cloneElement,
+  isValidElement,
+  useEffect,
+  useId,
+  useMemo,
+  useState,
+  type ReactNode,
+} from "react";
 import {
   BookOpenIcon,
   Loader2Icon,
@@ -90,6 +98,10 @@ export function BlockEditor({
   const [kbLoadFailed, setKbLoadFailed] = useState(false);
   const [distilling, setDistilling] = useState(false);
   const [factPreview, setFactPreview] = useState<BlockFact[] | null>(null);
+  const skillsLabelId = useId();
+  const personasLabelId = useId();
+  const bulletsLabelId = useId();
+  const factsLabelId = useId();
 
   useEffect(() => {
     let cancelled = false;
@@ -263,38 +275,44 @@ export function BlockEditor({
           />
         </Field>
         <Field label="Kind">
-          <Select
-            value={draft.kind}
-            onValueChange={(v) => update("kind", v as BlockKind)}
-          >
-            <SelectTrigger className="w-full">
-              <SelectValue />
-            </SelectTrigger>
-            <SelectContent>
-              {BLOCK_KINDS.map((k) => (
-                <SelectItem key={k} value={k}>
-                  {BLOCK_KIND_LABELS[k]}
-                </SelectItem>
-              ))}
-            </SelectContent>
-          </Select>
+          {(id) => (
+            <Select
+              value={draft.kind}
+              onValueChange={(v) => update("kind", v as BlockKind)}
+            >
+              <SelectTrigger id={id} className="w-full">
+                <SelectValue />
+              </SelectTrigger>
+              <SelectContent>
+                {BLOCK_KINDS.map((k) => (
+                  <SelectItem key={k} value={k}>
+                    {BLOCK_KIND_LABELS[k]}
+                  </SelectItem>
+                ))}
+              </SelectContent>
+            </Select>
+          )}
         </Field>
         <Field label="Seniority">
-          <Select
-            value={draft.seniorityLevel}
-            onValueChange={(v) => update("seniorityLevel", v as SeniorityLevel)}
-          >
-            <SelectTrigger className="w-full">
-              <SelectValue />
-            </SelectTrigger>
-            <SelectContent>
-              {SENIORITY_LEVELS.map((level) => (
-                <SelectItem key={level} value={level}>
-                  {level}
-                </SelectItem>
-              ))}
-            </SelectContent>
-          </Select>
+          {(id) => (
+            <Select
+              value={draft.seniorityLevel}
+              onValueChange={(v) =>
+                update("seniorityLevel", v as SeniorityLevel)
+              }
+            >
+              <SelectTrigger id={id} className="w-full">
+                <SelectValue />
+              </SelectTrigger>
+              <SelectContent>
+                {SENIORITY_LEVELS.map((level) => (
+                  <SelectItem key={level} value={level}>
+                    {level}
+                  </SelectItem>
+                ))}
+              </SelectContent>
+            </Select>
+          )}
         </Field>
         <Field label="Start (YYYY-MM)">
           <Input
@@ -330,9 +348,9 @@ export function BlockEditor({
         />
       </Field>
 
-      <div className="space-y-2">
+      <div role="group" aria-labelledby={skillsLabelId} className="space-y-2">
         <div className="flex items-center justify-between">
-          <Label>Skills</Label>
+          <Label id={skillsLabelId}>Skills</Label>
           <Button
             type="button"
             size="sm"
@@ -367,25 +385,27 @@ export function BlockEditor({
                   />
                 </Field>
                 <Field label={index === 0 ? "Level" : undefined}>
-                  <Select
-                    value={String(skill.level)}
-                    onValueChange={(v) =>
-                      updateSkill(index, {
-                        level: clampSkillLevel(Number(v)),
-                      })
-                    }
-                  >
-                    <SelectTrigger className="w-full">
-                      <SelectValue />
-                    </SelectTrigger>
-                    <SelectContent>
-                      {SKILL_LEVELS.map((level) => (
-                        <SelectItem key={level} value={String(level)}>
-                          {level}
-                        </SelectItem>
-                      ))}
-                    </SelectContent>
-                  </Select>
+                  {(id) => (
+                    <Select
+                      value={String(skill.level)}
+                      onValueChange={(v) =>
+                        updateSkill(index, {
+                          level: clampSkillLevel(Number(v)),
+                        })
+                      }
+                    >
+                      <SelectTrigger id={id} className="w-full">
+                        <SelectValue />
+                      </SelectTrigger>
+                      <SelectContent>
+                        {SKILL_LEVELS.map((level) => (
+                          <SelectItem key={level} value={String(level)}>
+                            {level}
+                          </SelectItem>
+                        ))}
+                      </SelectContent>
+                    </Select>
+                  )}
                 </Field>
                 <Field label={index === 0 ? "Years" : undefined}>
                   <Input
@@ -411,6 +431,11 @@ export function BlockEditor({
                   type="button"
                   size="icon"
                   variant="ghost"
+                  aria-label={
+                    skill.name
+                      ? `Remove skill ${skill.name}`
+                      : `Remove skill ${index + 1}`
+                  }
                   className="mb-0.5 size-8 text-destructive"
                   onClick={() =>
                     update(
@@ -427,8 +452,8 @@ export function BlockEditor({
         )}
       </div>
 
-      <div className="space-y-2">
-        <Label>Personas</Label>
+      <div role="group" aria-labelledby={personasLabelId} className="space-y-2">
+        <Label id={personasLabelId}>Personas</Label>
         <div className="flex flex-wrap gap-3">
           {personas.length === 0 ? (
             <p className="text-muted-foreground text-xs">No personas loaded.</p>
@@ -460,9 +485,9 @@ export function BlockEditor({
         </div>
       </div>
 
-      <div className="space-y-2">
+      <div role="group" aria-labelledby={bulletsLabelId} className="space-y-2">
         <div className="flex items-center justify-between">
-          <Label>Bullets</Label>
+          <Label id={bulletsLabelId}>Bullets</Label>
           <Button
             type="button"
             size="sm"
@@ -499,6 +524,7 @@ export function BlockEditor({
                     type="button"
                     size="icon"
                     variant="ghost"
+                    aria-label={`Remove bullet ${index + 1}`}
                     className="size-7 text-destructive"
                     disabled={draft.bullets.length <= 1}
                     onClick={() =>
@@ -532,8 +558,15 @@ export function BlockEditor({
               />
 
               {personas.length > 0 && (
-                <div className="space-y-2 border-border/40 border-t pt-2">
-                  <Label className="text-muted-foreground text-xs">
+                <div
+                  role="group"
+                  aria-labelledby={`persona-variants-${bullet.id}`}
+                  className="space-y-2 border-border/40 border-t pt-2"
+                >
+                  <Label
+                    id={`persona-variants-${bullet.id}`}
+                    className="text-muted-foreground text-xs"
+                  >
                     Persona variants
                   </Label>
                   <p className="text-[11px] text-muted-foreground">
@@ -575,10 +608,14 @@ export function BlockEditor({
         </div>
       </div>
 
-      <div className="space-y-3 rounded-md border border-border/50 bg-muted/10 p-3">
+      <div
+        role="group"
+        aria-labelledby={factsLabelId}
+        className="space-y-3 rounded-md border border-border/50 bg-muted/10 p-3"
+      >
         <div className="flex items-center justify-between gap-2">
           <div>
-            <Label>Knowledge / raw points</Label>
+            <Label id={factsLabelId}>Knowledge / raw points</Label>
             <p className="mt-0.5 text-[11px] text-muted-foreground">
               Fact pool for synthesis — dump raw details here; AI distills them
               into tailored bullets per JD.
@@ -709,6 +746,7 @@ export function BlockEditor({
                     type="button"
                     size="icon"
                     variant="ghost"
+                    aria-label={`Remove fact ${index + 1}`}
                     className="size-7 text-destructive"
                     onClick={() =>
                       update(
@@ -783,6 +821,7 @@ function EvidenceRefsEditor({
 }) {
   const [open, setOpen] = useState(false);
   const [query, setQuery] = useState("");
+  const evidenceLabelId = useId();
 
   const filtered = useMemo(() => {
     const q = query.trim().toLowerCase();
@@ -805,9 +844,15 @@ function EvidenceRefsEditor({
   };
 
   return (
-    <div className="space-y-2 border-border/40 border-t pt-2">
+    <div
+      role="group"
+      aria-labelledby={evidenceLabelId}
+      className="space-y-2 border-border/40 border-t pt-2"
+    >
       <div className="flex items-center justify-between gap-2">
-        <Label className="text-muted-foreground text-xs">Evidence (KB)</Label>
+        <Label id={evidenceLabelId} className="text-muted-foreground text-xs">
+          Evidence (KB)
+        </Label>
         <Popover open={open} onOpenChange={setOpen}>
           <PopoverTrigger asChild>
             <Button
@@ -829,7 +874,7 @@ function EvidenceRefsEditor({
               className="mb-2 h-8"
             />
             {loadFailed ? (
-              <p className="px-1 py-3 text-amber-600 text-xs dark:text-amber-400">
+              <p className="px-1 py-3 text-warning text-xs">
                 Chunk list unavailable — reopen this block to retry.
               </p>
             ) : chunks.length === 0 ? (
@@ -870,7 +915,7 @@ function EvidenceRefsEditor({
         </Popover>
       </div>
       {loadFailed && (
-        <p className="text-[11px] text-amber-600 dark:text-amber-400">
+        <p className="text-[11px] text-warning">
           Couldn't load the knowledge-base chunk list — reopen this block to
           retry.
         </p>
@@ -916,11 +961,27 @@ function blankToUndefined(value: string | undefined): string | undefined {
   return trimmed ? trimmed : undefined;
 }
 
-function Field({ label, children }: { label?: string; children: ReactNode }) {
+function Field({
+  label,
+  htmlFor,
+  children,
+}: {
+  label?: string;
+  htmlFor?: string;
+  children: ReactNode | ((id: string) => ReactNode);
+}) {
+  const generatedId = useId();
+  const id = htmlFor ?? generatedId;
+  const content =
+    typeof children === "function"
+      ? children(id)
+      : !htmlFor && isValidElement<{ id?: string }>(children)
+        ? cloneElement(children, { id: children.props.id ?? id })
+        : children;
   return (
     <div className="space-y-1.5">
-      {label ? <Label>{label}</Label> : null}
-      {children}
+      {label ? <Label htmlFor={id}>{label}</Label> : null}
+      {content}
     </div>
   );
 }

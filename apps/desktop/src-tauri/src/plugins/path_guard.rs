@@ -1150,7 +1150,7 @@ mod tests {
         let _ = std::fs::remove_dir_all(&outside);
     }
 
-    #[cfg(unix)]
+    #[cfg(all(unix, not(target_os = "linux")))]
     fn flip_component_case(path: &Path, component: &std::ffi::OsStr) -> PathBuf {
         let mut out = PathBuf::new();
         for c in path.components() {

@@ -22,7 +22,6 @@ import {
   ListIcon,
   BookOpenIcon,
   GithubIcon,
-  SettingsIcon,
   PanelLeftIcon,
   ChevronRightIcon,
   ChevronDownIcon,
@@ -62,7 +61,10 @@ import {
 import { useDocumentStore, type ProjectFile } from "@/stores/document-store";
 import { useCareerStore } from "@/stores/career-store";
 import { useVariantsStore } from "@/stores/variants-store";
-import { dispatchOpenSettings } from "@/lib/home-flow-events";
+import {
+  type SidebarSection,
+  useWorkspaceNavigationStore,
+} from "@/stores/workspace-navigation-store";
 import { useHistoryStore } from "@/stores/history-store";
 import {
   useFileMarksStore,
@@ -86,7 +88,6 @@ import {
   CommentsPanel,
   CommentsHeader,
 } from "@/components/workspace/comments-panel";
-import { OPEN_SIDEBAR_SECTION_EVENT } from "@/components/command-palette";
 import { useCommentsStore } from "@/stores/comments-store";
 import { Button } from "@/components/ui/button";
 import { InlineBanner } from "@/components/ui/inline-banner";
@@ -146,14 +147,7 @@ const FILES_REFRESH_MIN_SPIN_MS = 400;
 
 // ─── Sidebar sections (one visible at a time, picked from the tab rail) ───
 
-export type SidebarSection =
-  | "files"
-  | "outline"
-  | "resume-organizer"
-  | "bibliography"
-  | "zotero"
-  | "comments"
-  | "environment";
+export type { SidebarSection };
 
 const SIDEBAR_SECTIONS: {
   id: SidebarSection;
@@ -168,20 +162,6 @@ const SIDEBAR_SECTIONS: {
   { id: "comments", label: "Comments", icon: MessageSquareIcon },
   { id: "environment", label: "Environment", icon: AppWindowIcon },
 ];
-
-const SIDEBAR_SECTION_STORAGE_KEY = "devprism.sidebarSection";
-
-function readStoredSidebarSection(): SidebarSection {
-  try {
-    const saved = localStorage.getItem(SIDEBAR_SECTION_STORAGE_KEY);
-    if (SIDEBAR_SECTIONS.some((s) => s.id === saved)) {
-      return saved as SidebarSection;
-    }
-  } catch {
-    // localStorage unavailable — fall back to default
-  }
-  return "files";
-}
 
 // ─── Table of Contents ───
 
@@ -560,8 +540,6 @@ interface SidebarProps {
   collapsed?: boolean;
   onToggleCollapsed?: () => void;
   layoutControls?: LayoutControls;
-  section?: SidebarSection;
-  onSectionChange?: (section: SidebarSection) => void;
 }
 
 interface LayoutControls {
@@ -577,8 +555,6 @@ export function Sidebar({
   collapsed = false,
   onToggleCollapsed,
   layoutControls,
-  section,
-  onSectionChange,
 }: SidebarProps) {
   const appVersion = useAppVersion();
   const files = useDocumentStore((s) => s.files);
@@ -713,24 +689,10 @@ export function Sidebar({
   }, [ownerRoot, projectRoot]);
 
   // ─── Active sidebar section (tab rail shows one at a time) ───
-  const [activeSection, setActiveSection] = useState<SidebarSection>(
-    section ?? readStoredSidebarSection,
+  const activeSection = useWorkspaceNavigationStore((s) => s.activeSection);
+  const setActiveSection = useWorkspaceNavigationStore(
+    (s) => s.setActiveSection,
   );
-
-  useEffect(() => {
-    if (section && section !== activeSection) {
-      setActiveSection(section);
-    }
-  }, [section, activeSection]);
-
-  useEffect(() => {
-    try {
-      localStorage.setItem(SIDEBAR_SECTION_STORAGE_KEY, activeSection);
-      onSectionChange?.(activeSection);
-    } catch {
-      // ignore persistence failures
-    }
-  }, [activeSection, onSectionChange]);
   const openCommentCount = useCommentsStore(
     (s) => s.comments.filter((c) => c.status === "open").length,
   );
@@ -741,24 +703,8 @@ export function Sidebar({
       setActiveSection(section);
       if (collapsed) onToggleCollapsed?.();
     },
-    [collapsed, onToggleCollapsed],
+    [collapsed, onToggleCollapsed, setActiveSection],
   );
-
-  // Open a sidebar section on request (e.g. from the command palette).
-  useEffect(() => {
-    const handler = (event: Event) => {
-      const detail = (event as CustomEvent).detail as
-        | { section?: string }
-        | undefined;
-      const section = detail?.section;
-      if (section && SIDEBAR_SECTIONS.some((s) => s.id === section)) {
-        openSection(section as SidebarSection);
-      }
-    };
-    window.addEventListener(OPEN_SIDEBAR_SECTION_EVENT, handler);
-    return () =>
-      window.removeEventListener(OPEN_SIDEBAR_SECTION_EVENT, handler);
-  }, [openSection]);
 
   // Press "/" anywhere outside a text field to jump straight to the file filter.
   useEffect(() => {
@@ -822,7 +768,7 @@ export function Sidebar({
         ?.querySelector<HTMLButtonElement>(`#sidebar-tab-${nextId}`)
         ?.focus();
     },
-    [activeSection],
+    [activeSection, setActiveSection],
   );
 
   const runRefreshFiles = useCallback(
@@ -1667,86 +1613,8 @@ export function Sidebar({
   const pendingDeleteCount = pendingDeleteItems?.length ?? 0;
   const pendingDeletePreview = pendingDeleteItems?.slice(0, 4) ?? [];
 
-  const collapsedRail = (
-    <div className="flex h-full w-full min-w-0 flex-col items-center bg-sidebar text-sidebar-foreground">
-      <div className="flex h-[calc(var(--workspace-topbar-height)+var(--titlebar-height))] w-full items-center justify-center border-sidebar-border border-b">
-        <LayoutPaneSwitcher
-          controls={layoutControls}
-          collapsed={collapsed}
-          onQuickToggleSidebar={onToggleCollapsed}
-          side="right"
-          align="start"
-          buttonClassName="size-7"
-        />
-      </div>
-      <div className="flex min-h-0 flex-1 flex-col items-center gap-1.5 py-2">
-        {SIDEBAR_SECTIONS.map((section) => {
-          const Icon = section.icon;
-          return (
-            <Button
-              key={section.id}
-              variant="ghost"
-              size="icon"
-              className={cn(
-                "relative size-7 transition-transform duration-300 ease-in-out hover:scale-105",
-                activeSection === section.id &&
-                  "bg-sidebar-accent text-sidebar-accent-foreground",
-              )}
-              onClick={() => openSection(section.id)}
-              title={section.label}
-              aria-label={`Open ${section.label}`}
-            >
-              <Icon className="size-3.5" />
-              {section.id === "comments" && openCommentCount > 0 && (
-                <>
-                  <span className="absolute top-1 right-1 size-1.5 rounded-full bg-warning" />
-                  <span className="sr-only">
-                    {openCommentCount} open comments
-                  </span>
-                </>
-              )}
-            </Button>
-          );
-        })}
-      </div>
-      <div className="flex h-9 w-full items-center justify-center gap-1 border-sidebar-border border-t">
-        <Button
-          variant="ghost"
-          size="icon"
-          className="size-7 transition-transform duration-300 ease-in-out hover:scale-105"
-          onClick={closeProject}
-          title="Close Project"
-          aria-label="Close Project"
-        >
-          <HomeIcon className="size-3.5" />
-        </Button>
-        <Button
-          variant="ghost"
-          size="icon"
-          className="size-7 transition-transform duration-300 ease-in-out hover:scale-105"
-          onClick={() => openCareer()}
-          title="Career database"
-          aria-label="Career database"
-        >
-          <BriefcaseIcon className="size-3.5" />
-        </Button>
-      </div>
-    </div>
-  );
-
   return (
     <div className="relative h-full overflow-hidden bg-sidebar text-sidebar-foreground">
-      <div
-        className={cn(
-          "absolute inset-y-0 left-0 z-10 w-full transition-[opacity,transform] duration-300 ease-in-out",
-          collapsed
-            ? "translate-x-0 opacity-100"
-            : "pointer-events-none -translate-x-1 opacity-0",
-        )}
-        aria-hidden={!collapsed}
-      >
-        {collapsedRail}
-      </div>
       <div
         className={cn(
           "h-full w-full min-w-0 transition-[opacity,transform] duration-300 ease-in-out",
@@ -2200,16 +2068,6 @@ export function Sidebar({
           <div className="flex h-9 items-center justify-between border-sidebar-border border-t px-3 text-muted-foreground text-xs">
             <span className="truncate">DevPrism v{appVersion}</span>
             <div className="flex shrink-0 items-center gap-1">
-              <Button
-                variant="ghost"
-                size="icon"
-                className="size-6"
-                title="Settings"
-                aria-label="Settings"
-                onClick={() => dispatchOpenSettings()}
-              >
-                <SettingsIcon className="size-3.5" />
-              </Button>
               <Button variant="ghost" size="icon" className="size-6" asChild>
                 <a
                   href="https://github.com/bharathvbcr/DevPrism"

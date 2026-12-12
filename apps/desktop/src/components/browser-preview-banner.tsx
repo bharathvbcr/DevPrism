@@ -1,20 +1,39 @@
+import { useState } from "react";
 import { InlineBanner } from "@/components/ui/inline-banner";
 import { isTauri } from "@/lib/runtime/is-tauri";
 
 const DISMISS_KEY = "devprism-browser-preview-banner-dismissed";
 
+function readDismissed(): boolean {
+  try {
+    return sessionStorage.getItem(DISMISS_KEY) === "1";
+  } catch {
+    return false;
+  }
+}
+
+function writeDismissed(): void {
+  try {
+    sessionStorage.setItem(DISMISS_KEY, "1");
+  } catch {
+    /* storage unavailable */
+  }
+}
+
 export function BrowserPreviewBanner() {
-  if (isTauri()) return null;
-  if (sessionStorage.getItem(DISMISS_KEY) === "1") return null;
+  const [dismissed, setDismissed] = useState(readDismissed);
+
+  if (isTauri() || dismissed) return null;
 
   return (
     <InlineBanner
       kind="info"
       title="Browser preview mode"
       message="Projects open from in-browser storage or a linked folder. LaTeX compile, native AI, and some file dialogs need the desktop app (bun run dev:desktop)."
-      actionLabel="Dismiss"
-      onAction={() => sessionStorage.setItem(DISMISS_KEY, "1")}
-      onDismiss={() => sessionStorage.setItem(DISMISS_KEY, "1")}
+      onDismiss={() => {
+        writeDismissed();
+        setDismissed(true);
+      }}
     />
   );
 }

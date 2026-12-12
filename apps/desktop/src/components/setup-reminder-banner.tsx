@@ -2,8 +2,6 @@ import { useProjectStore } from "@/stores/project-store";
 
 import { useSetupFlowStore } from "@/stores/setup-flow-store";
 
-import { dispatchOpenProjectWizard } from "@/lib/home-flow-events";
-
 import { InlineBanner } from "@/components/ui/inline-banner";
 
 import { useClaudeSetupStore } from "@/stores/claude-setup-store";
@@ -115,18 +113,16 @@ export function SetupReminderBanner({
     return (
       <InlineBanner
         kind="info"
-        title="Create your first project"
-        message="You skipped environment setup. Create a project to start writing, or open Settings to finish setup when you're ready."
-        actionLabel="New project"
-        onAction={() => dispatchOpenProjectWizard("template")}
-        secondaryActionLabel="Open Settings"
-        onSecondaryAction={onOpenSettings}
+        title="Finish environment setup"
+        message="You skipped environment setup. Open Settings to configure AI and Python tools when you're ready."
+        actionLabel="Open Settings"
+        onAction={onOpenSettings}
         onDismiss={() => {
           dismissBanner();
 
           setDismissed(true);
         }}
-        className="rounded-none border-x-0 border-t-0"
+        className="rounded-lg border"
       />
     );
   }
@@ -147,7 +143,7 @@ export function SetupReminderBanner({
 
         setDismissed(true);
       }}
-      className="rounded-none border-x-0 border-t-0"
+      className="rounded-lg border"
     />
   );
 }

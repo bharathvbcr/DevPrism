@@ -340,6 +340,7 @@ export function ProjectPicker() {
   const searchShortcutLabel = "⌘ K";
 
   const recentProjects = useProjectStore((s) => s.recentProjects);
+  const hasProjects = recentProjects.length > 0;
   const addRecentProject = useProjectStore((s) => s.addRecentProject);
   const removeRecentProject = useProjectStore((s) => s.removeRecentProject);
   const openProject = useDocumentStore((s) => s.openProject);
@@ -349,7 +350,20 @@ export function ProjectPicker() {
 
   useEffect(() => {
     checkClaudeStatus();
-    getVersion().then(setAppVersion);
+    if (!isTauri()) return;
+    let cancelled = false;
+    getVersion()
+      .then((version) => {
+        if (!cancelled) {
+          setAppVersion(version);
+        }
+      })
+      .catch(() => {
+        // Ignore version lookup failures outside a complete Tauri runtime.
+      });
+    return () => {
+      cancelled = true;
+    };
   }, [checkClaudeStatus]);
 
   useEffect(() => {
@@ -1166,7 +1180,9 @@ export function ProjectPicker() {
             </Button>
           ) : (
             <>
-              <span className="truncate">DevPrism v{appVersion}</span>
+              <span className="truncate">
+                {appVersion ? `DevPrism v${appVersion}` : "DevPrism"}
+              </span>
               <div className="flex shrink-0 items-center gap-1">
                 <Button
                   variant="ghost"
@@ -1200,8 +1216,8 @@ export function ProjectPicker() {
       </aside>
 
       <main className="flex min-w-0 flex-1 flex-col">
-        <header className="flex h-[calc(48px+var(--titlebar-height))] shrink-0 flex-nowrap items-center gap-3 border-border/70 border-b bg-background px-5">
-          <div className="mr-auto flex min-w-0 items-center">
+        <header className="flex h-[calc(48px+var(--titlebar-height))] shrink-0 items-center justify-between gap-3 border-border/70 border-b bg-background px-5">
+          <div className="flex min-w-0 items-center">
             <h1 className="flex items-center gap-2 truncate font-semibold text-lg leading-none">
               {activeSection === "settings" ? (
                 "Settings"
@@ -1216,55 +1232,8 @@ export function ProjectPicker() {
             </h1>
           </div>
 
-          {activeSection === "projects" && (
-            <div className="flex min-w-0 flex-1 flex-nowrap items-center justify-end gap-2">
-              <div className="relative flex min-w-40 flex-1 items-center sm:max-w-sm">
-                <SearchIcon className="pointer-events-none absolute top-1/2 left-3 size-4 -translate-y-1/2 text-muted-foreground" />
-                <input
-                  ref={searchInputRef}
-                  value={searchQuery}
-                  onChange={(event) => setSearchQuery(event.target.value)}
-                  placeholder="Search"
-                  className="h-9 w-full rounded-lg border border-input bg-background pr-16 pl-9 text-sm outline-none transition-[color,box-shadow] placeholder:text-muted-foreground focus-visible:border-ring focus-visible:ring-[3px] focus-visible:ring-ring/50"
-                />
-                <kbd className="pointer-events-none absolute top-1/2 right-2 flex h-6 min-w-10 -translate-y-1/2 items-center justify-center rounded-md border border-border/70 bg-muted/30 px-1.5 font-medium text-[11px] text-muted-foreground leading-none">
-                  {searchShortcutLabel}
-                </kbd>
-              </div>
-
-              <div
-                className="hidden h-9 shrink-0 items-center rounded-lg border border-input p-0.5 sm:flex"
-                role="group"
-                aria-label="Date shown on project cards"
-              >
-                {(
-                  [
-                    { value: "modified", label: "Last edited" },
-                    { value: "created", label: "Created" },
-                  ] as const
-                ).map((option) => (
-                  <Toggle
-                    key={option.value}
-                    size="sm"
-                    pressed={homepageDateField === option.value}
-                    onPressedChange={() => setHomepageDateField(option.value)}
-                    title={
-                      option.value === "modified"
-                        ? "Show each project's last edited date"
-                        : "Show each project's created date"
-                    }
-                    className={cn(
-                      "h-8 min-w-0 rounded-md px-2.5 shadow-none",
-                      homepageDateField === option.value
-                        ? "bg-background text-foreground shadow-sm ring-1 ring-border/60 data-[state=on]:bg-background data-[state=on]:text-foreground"
-                        : "text-muted-foreground hover:bg-transparent hover:text-foreground data-[state=off]:hover:bg-transparent",
-                    )}
-                  >
-                    {option.label}
-                  </Toggle>
-                ))}
-              </div>
-
+          {activeSection === "projects" && hasProjects && (
+            <div className="flex shrink-0 items-center gap-2">
               <Button
                 onClick={handleOpenFolder}
                 variant="secondary"
@@ -1283,6 +1252,59 @@ export function ProjectPicker() {
             </div>
           )}
         </header>
+
+        {activeSection === "projects" && hasProjects && (
+          <div className="flex flex-wrap items-center justify-between gap-2.5 border-border/60 border-b bg-background px-5 py-2.5">
+            <div className="relative flex min-w-48 flex-1 items-center sm:max-w-sm">
+              <SearchIcon className="pointer-events-none absolute top-1/2 left-3 size-4 -translate-y-1/2 text-muted-foreground" />
+              <input
+                ref={searchInputRef}
+                type="search"
+                aria-label="Search projects"
+                value={searchQuery}
+                onChange={(event) => setSearchQuery(event.target.value)}
+                placeholder="Search"
+                className="h-9 w-full rounded-lg border border-input bg-background pr-16 pl-9 text-sm outline-none transition-[color,box-shadow] placeholder:text-muted-foreground focus-visible:border-ring focus-visible:ring-[3px] focus-visible:ring-ring/50"
+              />
+              <kbd className="pointer-events-none absolute top-1/2 right-2 flex h-6 min-w-10 -translate-y-1/2 items-center justify-center rounded-md border border-border/70 bg-muted/30 px-1.5 font-medium text-[11px] text-muted-foreground leading-none">
+                {searchShortcutLabel}
+              </kbd>
+            </div>
+
+            <div
+              className="flex h-9 shrink-0 items-center rounded-lg border border-input p-0.5"
+              role="group"
+              aria-label="Date shown on project cards"
+            >
+              {(
+                [
+                  { value: "modified", label: "Last edited" },
+                  { value: "created", label: "Created" },
+                ] as const
+              ).map((option) => (
+                <Toggle
+                  key={option.value}
+                  size="sm"
+                  pressed={homepageDateField === option.value}
+                  onPressedChange={() => setHomepageDateField(option.value)}
+                  title={
+                    option.value === "modified"
+                      ? "Show each project's last edited date"
+                      : "Show each project's created date"
+                  }
+                  className={cn(
+                    "h-8 min-w-0 rounded-md px-2.5 shadow-none",
+                    homepageDateField === option.value
+                      ? "bg-background text-foreground shadow-sm ring-1 ring-border/60 data-[state=on]:bg-background data-[state=on]:text-foreground"
+                      : "text-muted-foreground hover:bg-transparent hover:text-foreground data-[state=off]:hover:bg-transparent",
+                  )}
+                >
+                  {option.label}
+                </Toggle>
+              ))}
+            </div>
+          </div>
+        )}
 
         {activeSection === "projects" && activeSpace && (
           <div className="flex flex-wrap items-center gap-3 border-border/60 border-b bg-muted/20 px-5 py-2.5">

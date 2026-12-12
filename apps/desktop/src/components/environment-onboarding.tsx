@@ -2,6 +2,7 @@ import {
   type ComponentType,
   useCallback,
   useEffect,
+  useId,
   useMemo,
   useRef,
   useState,
@@ -12,6 +13,7 @@ import { open as shellOpen } from "@tauri-apps/plugin-shell";
 import {
   AlertCircleIcon,
   CheckCircle2Icon,
+  ChevronDownIcon,
   DownloadIcon,
   FileTextIcon,
   FlaskConicalIcon,
@@ -98,6 +100,10 @@ export function EnvironmentOnboarding() {
   const [skillsDialogOpen, setSkillsDialogOpen] = useState(false);
   const [SkillsOnboardingComponent, setSkillsOnboardingComponent] =
     useState<ComponentType<{ onClose: () => void }> | null>(null);
+  const [optionalDrawerToggled, setOptionalDrawerToggled] = useState<
+    boolean | null
+  >(null);
+  const optionalPanelId = useId();
 
   const claudeStatus = useClaudeSetupStore((s) => s.status);
   const claudeVersion = useClaudeSetupStore((s) => s.version);
@@ -539,6 +545,9 @@ export function EnvironmentOnboarding() {
 
   const requiredItems = setupItems.filter((item) => !item.optional);
   const optionalItems = setupItems.filter((item) => item.optional);
+  const hasRequiredAttention = readyRequiredCount < requiredStepCount;
+  const isOptionalExpanded = optionalDrawerToggled ?? !hasRequiredAttention;
+  const optionalSummary = optionalItems.map((item) => item.title).join(", ");
   const progressPercent =
     requiredStepCount > 0
       ? Math.round((readyRequiredCount / requiredStepCount) * 100)
@@ -598,28 +607,52 @@ export function EnvironmentOnboarding() {
             )}
           </div>
 
-          <div className="min-h-0 flex-1 space-y-2.5 overflow-y-auto px-6 pb-2.5">
-            <section aria-label="Required" className="space-y-1">
+          <div className="min-h-0 flex-1 space-y-3 overflow-y-auto px-6 pb-3">
+            <section aria-label="Required" className="space-y-1.5">
               <h3 className="px-0.5 font-semibold text-[11px] text-muted-foreground uppercase tracking-wider">
                 Required
               </h3>
-              <div className="space-y-1.5">
-                {requiredItems.map(({ id, optional: _optional, ...item }) => (
+              <div className="space-y-2">
+                {requiredItems.map(({ id, ...item }) => (
                   <SetupItem key={id} {...item} />
                 ))}
               </div>
             </section>
 
-            <section aria-label="Optional tools" className="space-y-1">
-              <h3 className="px-0.5 font-semibold text-[11px] text-muted-foreground uppercase tracking-wider">
-                Optional tools
-              </h3>
-              <div className="space-y-1.5">
-                {optionalItems.map(({ id, optional: _optional, ...item }) => (
-                  <SetupItem key={id} {...item} />
-                ))}
-              </div>
-            </section>
+            {optionalItems.length > 0 && (
+              <section aria-label="Optional tools" className="space-y-1.5">
+                <button
+                  type="button"
+                  aria-expanded={isOptionalExpanded}
+                  aria-controls={optionalPanelId}
+                  onClick={() => setOptionalDrawerToggled(!isOptionalExpanded)}
+                  className="flex w-full items-center justify-between gap-3 rounded-xl border border-border/60 bg-muted/30 px-3.5 py-2.5 text-left transition-colors hover:bg-muted/50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                >
+                  <div className="min-w-0 flex-1">
+                    <div className="font-medium text-foreground text-sm">
+                      Optional tools ({optionalItems.length})
+                    </div>
+                    <p className="mt-0.5 break-words text-muted-foreground text-xs leading-snug">
+                      {optionalSummary} — configure anytime
+                    </p>
+                  </div>
+                  <ChevronDownIcon
+                    className={cn(
+                      "size-4 shrink-0 text-muted-foreground transition-transform duration-200",
+                      isOptionalExpanded && "rotate-180",
+                    )}
+                    aria-hidden="true"
+                  />
+                </button>
+                {isOptionalExpanded && (
+                  <div id={optionalPanelId} className="space-y-1.5 pt-0.5">
+                    {optionalItems.map(({ id, ...item }) => (
+                      <SetupItem key={id} {...item} />
+                    ))}
+                  </div>
+                )}
+              </section>
+            )}
           </div>
 
           <div className="flex shrink-0 flex-col items-center gap-1.5 border-border/50 border-t px-6 pt-2.5 pb-3.5">
@@ -701,6 +734,7 @@ export function EnvironmentOnboarding() {
 
 interface SetupItemProps {
   state: SetupItemState;
+  optional?: boolean;
   icon: typeof TerminalIcon;
   title: string;
   detail: string;
@@ -715,31 +749,32 @@ interface SetupItemProps {
 
 function SetupItem({
   state,
+  optional = false,
   icon: Icon,
   title,
   detail,
   action,
 }: SetupItemProps) {
   const ActionIcon = action?.icon;
-  const isOutlineAction = state === "ready" || state === "optional";
+  const isOutlineAction = state === "ready" || state === "optional" || optional;
 
   return (
     <div
       className={cn(
-        "grid w-full max-w-full grid-cols-[2rem_minmax(0,1fr)_auto] items-center gap-3 rounded-xl border px-3 py-1.5 transition-colors",
-        state === "optional"
-          ? "border-border/50 bg-muted/20 hover:bg-muted/35"
-          : "border-border/70 bg-muted/40 hover:bg-muted/55",
+        "grid w-full max-w-full grid-cols-[2.25rem_minmax(0,1fr)_auto] items-center gap-3 rounded-xl border px-3.5 transition-colors",
+        optional
+          ? "border-border/50 bg-muted/20 py-2.5 hover:bg-muted/35"
+          : "border-border/70 bg-card py-3 shadow-xs hover:bg-muted/30",
       )}
     >
       <div
         className={cn(
-          "flex size-8 shrink-0 items-center justify-center rounded-lg border",
+          "flex size-9 shrink-0 items-center justify-center rounded-lg border",
           state === "ready" && "border-success/20 bg-success/10 text-success",
           state === "loading" &&
             "border-border/70 bg-background/80 text-muted-foreground",
           state === "blocked" &&
-            "border-border/70 bg-background/80 text-foreground/80",
+            "border-border/70 bg-muted/50 text-foreground/80",
           state === "optional" &&
             "border-border/60 bg-background/80 text-muted-foreground",
           state === "error" &&
@@ -761,10 +796,9 @@ function SetupItem({
         <div className="font-semibold text-sm leading-snug">{title}</div>
         <p
           className={cn(
-            "mt-0.5 line-clamp-2 break-words text-xs leading-snug",
+            "mt-0.5 break-words text-xs leading-relaxed",
             state === "error" ? "text-destructive" : "text-muted-foreground",
           )}
-          title={detail}
         >
           {detail}
         </p>

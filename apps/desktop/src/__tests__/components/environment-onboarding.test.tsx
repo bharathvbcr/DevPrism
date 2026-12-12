@@ -1,4 +1,10 @@
-import { render, screen, waitFor, within } from "@testing-library/react";
+import {
+  fireEvent,
+  render,
+  screen,
+  waitFor,
+  within,
+} from "@testing-library/react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { invoke } from "@tauri-apps/api/core";
 import { EnvironmentOnboarding } from "@/components/environment-onboarding";
@@ -49,7 +55,7 @@ describe("EnvironmentOnboarding", () => {
     });
   });
 
-  it("splits Python (uv) into Required and other tools into Optional tools under Native Ollama", async () => {
+  it("shows Python (uv) at top level and collapses Optional tools (4) by default under Native Ollama", async () => {
     vi.mocked(invoke).mockImplementation(async (command) => {
       if (command === "check_uv_status") {
         return { installed: false, binary_path: null, version: null };
@@ -88,18 +94,37 @@ describe("EnvironmentOnboarding", () => {
       within(requiredSection).queryByText("Claude Code"),
     ).not.toBeInTheDocument();
 
+    // Detail copy wraps cleanly without single-line truncate or line-clamp
+    const uvDetail = within(requiredSection).getByText(
+      "Required for Python workflows",
+    );
+    expect(uvDetail.className).not.toContain("truncate");
+    expect(uvDetail.className).not.toContain("line-clamp");
+
+    // Optional tools disclosure is collapsed by default
+    const disclosureButton = within(optionalSection).getByRole("button", {
+      name: /Optional tools \(4\)/i,
+    });
+    expect(disclosureButton).toHaveAttribute("aria-expanded", "false");
+    const panelId = disclosureButton.getAttribute("aria-controls");
+    expect(panelId).toBeTruthy();
+    expect(document.getElementById(panelId!)).toBeNull();
     expect(
-      within(optionalSection).getByText("Claude Code"),
+      within(optionalSection).getByText(
+        "Claude Code, AI Provider, LaTeX engine, Scientific Skills — configure anytime",
+      ),
     ).toBeInTheDocument();
-    expect(
-      within(optionalSection).getByText("AI Provider"),
-    ).toBeInTheDocument();
-    expect(
-      within(optionalSection).getByText("LaTeX engine"),
-    ).toBeInTheDocument();
-    expect(
-      within(optionalSection).getByText("Scientific Skills"),
-    ).toBeInTheDocument();
+
+    // Expand the disclosure
+    fireEvent.click(disclosureButton);
+    expect(disclosureButton).toHaveAttribute("aria-expanded", "true");
+    const panel = document.getElementById(panelId!);
+    expect(panel).not.toBeNull();
+
+    expect(within(panel!).getByText("Claude Code")).toBeInTheDocument();
+    expect(within(panel!).getByText("AI Provider")).toBeInTheDocument();
+    expect(within(panel!).getByText("LaTeX engine")).toBeInTheDocument();
+    expect(within(panel!).getByText("Scientific Skills")).toBeInTheDocument();
 
     // Sole solid primary action button is on Required Python (uv)
     const uvButton = within(requiredSection).getByRole("button", {
@@ -108,7 +133,7 @@ describe("EnvironmentOnboarding", () => {
     expect(uvButton.className).toContain("bg-primary");
 
     // Optional tool buttons all use outline variant (not solid bg-primary)
-    const optionalButtons = within(optionalSection).getAllByRole("button");
+    const optionalButtons = within(panel!).getAllByRole("button");
     expect(optionalButtons.length).toBeGreaterThanOrEqual(4);
     for (const button of optionalButtons) {
       expect(button.className).not.toContain("bg-primary");
@@ -122,7 +147,7 @@ describe("EnvironmentOnboarding", () => {
     expect(dialog.innerHTML).not.toMatch(/(?:text|bg|border)-(?:green|amber)-/);
   });
 
-  it("places Claude Code, Python (uv), and AI Provider in Required when Claude Code backend is active", async () => {
+  it("places Claude Code, Python (uv), and AI Provider in Required and collapses Optional tools (2) when Claude Code backend is active", async () => {
     useSettingsStore.setState({
       agentBackend: "claude-code",
     });
@@ -178,6 +203,15 @@ describe("EnvironmentOnboarding", () => {
     expect(
       within(requiredSection).getByText("AI Provider"),
     ).toBeInTheDocument();
+
+    // Optional tools (2) collapsed by default, reveals LaTeX engine & Scientific Skills when expanded
+    const disclosureButton = within(optionalSection).getByRole("button", {
+      name: /Optional tools \(2\)/i,
+    });
+    expect(disclosureButton).toHaveAttribute("aria-expanded", "false");
+    fireEvent.click(disclosureButton);
+    expect(disclosureButton).toHaveAttribute("aria-expanded", "true");
+
     expect(
       within(optionalSection).getByText("LaTeX engine"),
     ).toBeInTheDocument();
@@ -207,6 +241,12 @@ describe("EnvironmentOnboarding", () => {
       ).toBeInTheDocument();
     });
 
+    const disclosureButton = screen.getByRole("button", {
+      name: /Optional tools \(4\)/i,
+    });
+    expect(disclosureButton).toHaveAttribute("aria-expanded", "false");
+    fireEvent.click(disclosureButton);
+
     expect(
       screen.getByText(
         "Not checked in browser preview — check in the desktop app",
@@ -214,5 +254,54 @@ describe("EnvironmentOnboarding", () => {
     ).toBeInTheDocument();
     expect(screen.queryByText("Checking...")).not.toBeInTheDocument();
     expect(screen.queryByText(/TypeError/i)).not.toBeInTheDocument();
+  });
+
+  it("defaults optional tools drawer to expanded when all required steps are ready", async () => {
+    vi.mocked(invoke).mockImplementation(async (command) => {
+      if (command === "check_uv_status") {
+        return {
+          installed: true,
+          binary_path: "/usr/bin/uv",
+          version: "0.5.0",
+        };
+      }
+      if (command === "check_claude_status") {
+        return {
+          installed: false,
+          authenticated: false,
+          binary_path: null,
+          version: null,
+          provider_kind: null,
+          account_email: null,
+          provider_model: null,
+          provider_base_url: null,
+          claude_provider_configured: false,
+          missing_git: false,
+        };
+      }
+      if (command === "check_tectonic_bundle") {
+        return {
+          ready: false,
+          cached: false,
+          message: "Bundle downloads on first compile",
+        };
+      }
+      if (command === "check_skills_installed") {
+        return { installed: false, skill_count: 0, location: "" };
+      }
+      return null;
+    });
+
+    render(<EnvironmentOnboarding />);
+
+    await waitFor(() => {
+      expect(screen.getByText("1 of 1 required ready")).toBeInTheDocument();
+    });
+
+    const disclosureButton = screen.getByRole("button", {
+      name: /Optional tools \(4\)/i,
+    });
+    expect(disclosureButton).toHaveAttribute("aria-expanded", "true");
+    expect(screen.getByText("LaTeX engine")).toBeInTheDocument();
   });
 });

@@ -1,7 +1,8 @@
-import { render, screen, waitFor } from "@testing-library/react";
+import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { invoke } from "@tauri-apps/api/core";
 import { WizardSetupChecklist } from "@/components/wizard-setup-checklist";
+import { isTauri } from "@/lib/runtime/is-tauri";
 import { useClaudeSetupStore } from "@/stores/claude-setup-store";
 import { useSettingsStore } from "@/stores/settings-store";
 import { useUvSetupStore } from "@/stores/uv-setup-store";
@@ -9,6 +10,7 @@ import { useUvSetupStore } from "@/stores/uv-setup-store";
 describe("WizardSetupChecklist", () => {
   beforeEach(() => {
     vi.clearAllMocks();
+    vi.mocked(isTauri).mockReturnValue(true);
 
     useSettingsStore.setState({
       agentBackend: "claude-code",
@@ -73,5 +75,24 @@ describe("WizardSetupChecklist", () => {
     const uvDetail = screen.getByText("Optional for scientific workflows");
     expect(uvDetail.className).not.toContain("truncate");
     expect(uvDetail.className).toContain("line-clamp-2");
+  });
+
+  it("collapses optional tools behind an inline Show optional tools toggle", async () => {
+    render(<WizardSetupChecklist />);
+
+    const toggle = await waitFor(() =>
+      screen.getByRole("button", { name: /Show optional tools \(1\)/i }),
+    );
+
+    expect(toggle).toHaveAttribute("aria-expanded", "false");
+    expect(screen.queryByText("Scientific skills")).not.toBeInTheDocument();
+
+    fireEvent.click(toggle);
+
+    expect(toggle).toHaveAttribute("aria-expanded", "true");
+    expect(screen.getByText("Scientific skills")).toBeInTheDocument();
+    expect(
+      screen.getByText("Optional — install later from Settings"),
+    ).toBeInTheDocument();
   });
 });

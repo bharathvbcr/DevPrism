@@ -603,7 +603,7 @@ export function ScientificSkillsOnboarding({
               imported local skills. This cannot be undone.
             </DialogDescription>
           </DialogHeader>
-          <div className="rounded-lg border border-destructive/30 bg-destructive/5 px-3 py-2 text-destructive text-xs">
+          <div className="rounded-lg border border-destructive/30 bg-destructive/5 px-3 py-2 text-destructive-tint-foreground text-xs">
             {status?.skill_count ?? 0} installed skills will be removed.
           </div>
           <div className="flex justify-end gap-2">

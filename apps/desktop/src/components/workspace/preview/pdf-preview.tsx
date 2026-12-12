@@ -332,7 +332,7 @@ function CompilePreviewTargetItem({
             {presentation.title}
           </span>
           {hasError && (
-            <span className="shrink-0 rounded-full bg-destructive/10 px-1.5 py-0.5 font-medium text-[10px] text-destructive">
+            <span className="shrink-0 rounded-full bg-destructive/10 px-1.5 py-0.5 font-medium text-[10px] text-destructive-tint-foreground">
               Error
             </span>
           )}
@@ -1677,7 +1677,7 @@ export function PdfPreview() {
               <span className="font-semibold text-xs tracking-tight">
                 Compilation Failed (Showing Previous PDF)
               </span>
-              <span className="ml-auto rounded-full bg-destructive/15 px-2 py-0.5 font-medium text-[11px] text-destructive">
+              <span className="ml-auto rounded-full bg-destructive/15 px-2 py-0.5 font-medium text-[11px] text-destructive-tint-foreground">
                 {parsedErrors.length}{" "}
                 {parsedErrors.length === 1 ? "error" : "errors"}
               </span>

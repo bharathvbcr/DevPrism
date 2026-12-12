@@ -84,7 +84,7 @@ export const OllamaSetupHints: FC<OllamaSetupHintsProps> = ({
       </div>
 
       {copyError && (
-        <p className="mt-2 rounded-md border border-destructive/30 bg-destructive/10 px-2.5 py-1.5 text-[11px] text-destructive">
+        <p className="mt-2 rounded-md border border-destructive/30 bg-destructive/10 px-2.5 py-1.5 text-[11px] text-destructive-tint-foreground">
           {copyError}
         </p>
       )}

@@ -231,7 +231,7 @@ export function VersionCompare({
                   </button>
                 )}
                 {summaryError && (
-                  <p className="mt-2 rounded-md border border-destructive/30 bg-destructive/10 px-2.5 py-1.5 text-destructive text-xs">
+                  <p className="mt-2 rounded-md border border-destructive/30 bg-destructive/10 px-2.5 py-1.5 text-destructive-tint-foreground text-xs">
                     {summaryError}
                   </p>
                 )}

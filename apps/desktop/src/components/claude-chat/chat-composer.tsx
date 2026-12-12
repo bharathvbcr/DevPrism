@@ -2960,19 +2960,19 @@ export const ChatComposer: FC<{ isOpen?: boolean }> = ({ isOpen }) => {
         )}
 
         {imageCompatibilityError && (
-          <div className="mx-1 mb-1 rounded-lg border border-destructive/30 bg-destructive/8 px-2.5 py-1.5 text-destructive text-xs leading-relaxed">
+          <div className="mx-1 mb-1 rounded-lg border border-destructive/30 bg-destructive/8 px-2.5 py-1.5 text-destructive-tint-foreground text-xs leading-relaxed">
             {imageCompatibilityError}
           </div>
         )}
         {isNativeOllama && (ollamaStatusError || ollamaModelsError) && (
-          <div className="mx-1 mb-1 flex items-start gap-2 rounded-lg border border-destructive/30 bg-destructive/8 px-2.5 py-1.5 text-destructive text-xs leading-relaxed">
+          <div className="mx-1 mb-1 flex items-start gap-2 rounded-lg border border-destructive/30 bg-destructive/8 px-2.5 py-1.5 text-destructive-tint-foreground text-xs leading-relaxed">
             <span className="min-w-0 flex-1">
               {ollamaStatusError || ollamaModelsError}
             </span>
             <button
               type="button"
               aria-label="Retry loading Ollama models"
-              className="inline-flex shrink-0 items-center gap-1 underline underline-offset-2 hover:text-destructive/80"
+              className="inline-flex shrink-0 items-center gap-1 underline underline-offset-2 hover:text-destructive-tint-foreground/80"
               onClick={() => refreshOllamaModels()}
             >
               <RefreshCwIcon className="size-3" aria-hidden />

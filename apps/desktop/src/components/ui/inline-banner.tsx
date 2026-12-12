@@ -14,11 +14,12 @@ const KIND_STYLES: Record<
   { container: string; icon: typeof AlertCircleIcon }
 > = {
   error: {
-    container: "border-destructive/40 bg-destructive/10 text-destructive-text",
+    container:
+      "border-destructive/40 bg-destructive/10 text-destructive-tint-foreground",
     icon: AlertCircleIcon,
   },
   warning: {
-    container: "border-warning/40 bg-warning/10 text-warning-text",
+    container: "border-warning/40 bg-warning/10 text-warning-tint-foreground",
     icon: AlertTriangleIcon,
   },
   info: {
@@ -36,6 +37,7 @@ export function InlineBanner({
   secondaryActionLabel,
   onSecondaryAction,
   onDismiss,
+  ariaLive,
   className,
   children,
 }: {
@@ -47,6 +49,7 @@ export function InlineBanner({
   secondaryActionLabel?: string;
   onSecondaryAction?: () => void;
   onDismiss?: () => void;
+  ariaLive?: "polite" | "assertive" | "off";
   className?: string;
   children?: ReactNode;
 }) {
@@ -56,6 +59,7 @@ export function InlineBanner({
   return (
     <div
       role={kind === "error" ? "alert" : "status"}
+      aria-live={ariaLive}
       className={cn(
         "flex items-start gap-2.5 border-b px-3 py-2 text-xs",
         styles.container,

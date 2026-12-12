@@ -2237,7 +2237,7 @@ export function Sidebar({
                 </div>
               )}
               {deleteError && (
-                <p className="rounded-md border border-destructive/30 bg-destructive/10 px-3 py-2 text-destructive text-xs">
+                <p className="rounded-md border border-destructive/30 bg-destructive/10 px-3 py-2 text-destructive-tint-foreground text-xs">
                   {deleteError}
                 </p>
               )}

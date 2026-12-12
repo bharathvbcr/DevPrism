@@ -187,7 +187,13 @@ const EditorTabItem: React.FC<EditorTabItemProps> = ({
   );
 };
 
-export const EditorTabStrip: React.FC = () => {
+interface EditorTabStripProps {
+  utilityActions?: React.ReactNode;
+}
+
+export const EditorTabStrip: React.FC<EditorTabStripProps> = ({
+  utilityActions,
+}) => {
   const tabs = useEditorTabsStore((s) => s.tabs);
   const activeTabId = useEditorTabsStore((s) => s.activeTabId);
   const agentTabIds = useEditorTabsStore((s) => s.agentTabIds);
@@ -236,20 +242,18 @@ export const EditorTabStrip: React.FC = () => {
     dragSourceIndexRef.current = null;
   };
 
-  if (tabs.length === 0) {
+  if (tabs.length === 0 && !utilityActions) {
     return null;
   }
 
   return (
     <>
-      <div
-        role="tablist"
-        aria-label="Editor tabs"
-        className="relative flex h-9 w-full shrink-0 select-none items-center justify-between overflow-hidden border-border border-b bg-muted/40"
-      >
+      <div className="relative flex h-9 w-full shrink-0 select-none items-center justify-between overflow-hidden border-border border-b bg-muted/40">
         {/* Scrollable Tabs */}
         <div
           ref={scrollRef}
+          role="tablist"
+          aria-label="Editor tabs"
           onWheel={handleWheel}
           className="no-scrollbar flex h-full min-w-0 flex-1 items-center overflow-x-auto scroll-smooth"
         >
@@ -271,7 +275,7 @@ export const EditorTabStrip: React.FC = () => {
         </div>
 
         {/* Right Action Controls */}
-        <div className="flex h-full items-center gap-1 border-border/50 border-l bg-muted/40 px-2">
+        <div className="flex h-full shrink-0 items-center gap-1.5 border-border/50 border-l bg-muted/40 px-2">
           {agentTabIds.length > 0 && (
             <Button
               variant="ghost"
@@ -285,33 +289,37 @@ export const EditorTabStrip: React.FC = () => {
             </Button>
           )}
 
-          {/* Quick tab switcher dropdown */}
-          <DropdownMenu>
-            <DropdownMenuTrigger asChild>
-              <button
-                type="button"
-                className="flex size-6 items-center justify-center rounded-sm text-muted-foreground hover:bg-muted hover:text-foreground"
-                title="Open Editors"
-              >
-                <ChevronDownIcon className="size-3.5" />
-              </button>
-            </DropdownMenuTrigger>
-            <DropdownMenuContent align="end" className="w-56">
-              {tabs.map((tab) => (
-                <DropdownMenuItem
-                  key={tab.id}
-                  onClick={() => setActiveTab(tab.id)}
-                  className="flex items-center gap-2 text-xs"
+          {tabs.length > 0 && (
+            /* Quick tab switcher dropdown */
+            <DropdownMenu>
+              <DropdownMenuTrigger asChild>
+                <button
+                  type="button"
+                  className="flex size-6 items-center justify-center rounded-sm text-muted-foreground hover:bg-muted hover:text-foreground"
+                  title="Open Editors"
                 >
-                  {getFileIcon(tab.path)}
-                  <span className="flex-1 truncate">{tab.title}</span>
-                  {tab.isDirty && (
-                    <span className="size-1.5 shrink-0 rounded-full bg-primary" />
-                  )}
-                </DropdownMenuItem>
-              ))}
-            </DropdownMenuContent>
-          </DropdownMenu>
+                  <ChevronDownIcon className="size-3.5" />
+                </button>
+              </DropdownMenuTrigger>
+              <DropdownMenuContent align="end" className="w-56">
+                {tabs.map((tab) => (
+                  <DropdownMenuItem
+                    key={tab.id}
+                    onClick={() => setActiveTab(tab.id)}
+                    className="flex items-center gap-2 text-xs"
+                  >
+                    {getFileIcon(tab.path)}
+                    <span className="flex-1 truncate">{tab.title}</span>
+                    {tab.isDirty && (
+                      <span className="size-1.5 shrink-0 rounded-full bg-primary" />
+                    )}
+                  </DropdownMenuItem>
+                ))}
+              </DropdownMenuContent>
+            </DropdownMenu>
+          )}
+
+          {utilityActions}
         </div>
       </div>
 

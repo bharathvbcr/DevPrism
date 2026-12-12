@@ -30,7 +30,6 @@ import { buildCompileFixPrompt } from "@/lib/latex-compiler";
 import { canUseAiAssist } from "@/lib/ai-assist";
 import { useClaudeChatStore } from "@/stores/claude-chat-store";
 import { useSettingsStore } from "@/stores/settings-store";
-import { dispatchOpenSettings } from "@/lib/home-flow-events";
 import {
   CHAT_DRAWER_OPEN_EVENT,
   CHAT_DRAWER_TOGGLE_EVENT,
@@ -39,21 +38,8 @@ import {
   getAllTypstDiagnostics,
   typstDiagnosticsRegistry,
 } from "@/lib/typst-diagnostics";
-import {
-  FolderIcon,
-  ListTreeIcon,
-  BriefcaseIcon,
-  AlertCircleIcon,
-  MessageCircleIcon,
-  SettingsIcon,
-} from "lucide-react";
+import { AlertTriangleIcon, SparklesIcon } from "lucide-react";
 import { cn } from "@/lib/utils";
-
-export type ActivityView =
-  | "explorer"
-  | "outline"
-  | "resume-organizer"
-  | "problems";
 
 export function allocatePanels(sidebarPct: number, problemsPct: number) {
   const clampedSidebar = Math.min(Math.max(sidebarPct, 15), 30);
@@ -108,9 +94,6 @@ export function WorkspaceLayout() {
   );
   const [codeVisible, setCodeVisible] = useState(true);
   const assistantPanelRef = useRef<ImperativePanelHandle>(null);
-  const [activePanel, setActivePanel] = useState<ActivityView | null>(
-    "explorer",
-  );
   const [problemsDockOpen, setProblemsDockOpen] = useState(false);
   const [assistantOpen, setAssistantOpen] = useState(false);
   const [diagnosticCount, setDiagnosticCount] = useState(0);
@@ -138,25 +121,6 @@ export function WorkspaceLayout() {
       window.removeEventListener(CHAT_DRAWER_OPEN_EVENT, onOpen);
     };
   }, []);
-
-  const togglePanel = useCallback(
-    (panel: ActivityView) => {
-      if (panel === "problems") {
-        setProblemsDockOpen((prev) => !prev);
-        setActivePanel((curr) => (curr === "problems" ? null : "problems"));
-        return;
-      }
-
-      if (activePanel === panel) {
-        setActivePanel(null);
-        setSidebarCollapsed(true);
-      } else {
-        setActivePanel(panel);
-        setSidebarCollapsed(false);
-      }
-    },
-    [activePanel],
-  );
 
   const getCollapsedSidebarSize = useCallback(() => {
     const workspaceWidth =
@@ -387,120 +351,66 @@ export function WorkspaceLayout() {
     return <WorkspaceLoadingSkeleton />;
   }
 
+  const workspaceUtilityControls = (
+    <div className="flex shrink-0 items-center gap-1.5">
+      <button
+        type="button"
+        aria-label="Problems & Diagnostics"
+        aria-pressed={problemsDockOpen}
+        data-active={problemsDockOpen}
+        onClick={() => setProblemsDockOpen((prev) => !prev)}
+        title="Problems & Diagnostics"
+        className={cn(
+          "relative flex h-6 shrink-0 items-center gap-1.5 whitespace-nowrap rounded-md border px-2 font-medium text-[11px] transition-colors",
+          problemsDockOpen
+            ? "border-border bg-accent text-accent-foreground"
+            : "border-border/60 bg-background/70 text-muted-foreground hover:bg-muted/80 hover:text-foreground",
+        )}
+      >
+        <AlertTriangleIcon className="size-3.5 shrink-0 text-amber-500" />
+        <span>Problems</span>
+        {diagnosticCount > 0 && (
+          <span
+            data-testid="problems-diagnostic-badge"
+            className="flex min-w-4 items-center justify-center rounded-full bg-red-500 px-1 font-semibold text-[10px] text-white leading-tight"
+          >
+            {diagnosticCount > 99 ? "99+" : diagnosticCount}
+          </span>
+        )}
+      </button>
+      <button
+        type="button"
+        aria-label="Toggle AI Assistant"
+        aria-pressed={assistantOpen}
+        data-active={assistantOpen}
+        onClick={() => setAssistantOpen((prev) => !prev)}
+        title="Toggle AI Assistant"
+        className={cn(
+          "relative flex h-6 shrink-0 items-center gap-1.5 whitespace-nowrap rounded-md border px-2 font-medium text-[11px] transition-colors",
+          assistantOpen
+            ? "border-border bg-accent text-accent-foreground"
+            : "border-border/60 bg-background/70 text-muted-foreground hover:bg-muted/80 hover:text-foreground",
+        )}
+      >
+        <SparklesIcon className="size-3.5 shrink-0 text-primary" />
+        <span>AI Assistant</span>
+        {anyStreaming && (
+          <span
+            data-testid="assistant-streaming-indicator"
+            className="relative flex size-2 shrink-0"
+          >
+            <span className="absolute inline-flex size-full animate-ping rounded-full bg-primary/60 opacity-75" />
+            <span className="relative inline-flex size-2 rounded-full bg-primary" />
+          </span>
+        )}
+      </button>
+    </div>
+  );
+
   return (
     <div ref={workspaceRef} className="flex h-full flex-col">
       <WorkspaceBannerBar />
       <div className="flex min-h-0 flex-1 flex-row">
-        {/* Activity Bar Rail */}
-        <div
-          role="toolbar"
-          aria-label="Activity Bar"
-          className="z-20 flex w-12 shrink-0 select-none flex-col items-center justify-between border-border border-r bg-muted/30 py-2"
-        >
-          <div className="flex flex-col items-center gap-1.5">
-            <button
-              type="button"
-              aria-label="Files Explorer"
-              data-active={activePanel === "explorer" && !sidebarCollapsed}
-              onClick={() => togglePanel("explorer")}
-              title="Files Explorer"
-              className={cn(
-                "relative flex size-9 items-center justify-center rounded-md transition-colors",
-                activePanel === "explorer" && !sidebarCollapsed
-                  ? "border-l-2 border-l-primary bg-accent font-medium text-accent-foreground"
-                  : "text-muted-foreground hover:bg-muted/80 hover:text-foreground",
-              )}
-            >
-              <FolderIcon className="size-4" />
-            </button>
-            <button
-              type="button"
-              aria-label="Document Outline"
-              data-active={activePanel === "outline" && !sidebarCollapsed}
-              onClick={() => togglePanel("outline")}
-              title="Document Outline"
-              className={cn(
-                "relative flex size-9 items-center justify-center rounded-md transition-colors",
-                activePanel === "outline" && !sidebarCollapsed
-                  ? "border-l-2 border-l-primary bg-accent font-medium text-accent-foreground"
-                  : "text-muted-foreground hover:bg-muted/80 hover:text-foreground",
-              )}
-            >
-              <ListTreeIcon className="size-4" />
-            </button>
-            <button
-              type="button"
-              aria-label="Resume Organizer"
-              data-active={
-                activePanel === "resume-organizer" && !sidebarCollapsed
-              }
-              onClick={() => togglePanel("resume-organizer")}
-              title="Resume Organizer"
-              className={cn(
-                "relative flex size-9 items-center justify-center rounded-md transition-colors",
-                activePanel === "resume-organizer" && !sidebarCollapsed
-                  ? "border-l-2 border-l-primary bg-accent font-medium text-accent-foreground"
-                  : "text-muted-foreground hover:bg-muted/80 hover:text-foreground",
-              )}
-            >
-              <BriefcaseIcon className="size-4" />
-            </button>
-            <button
-              type="button"
-              aria-label="Problems & Diagnostics"
-              data-active={problemsDockOpen}
-              onClick={() => togglePanel("problems")}
-              title="Problems & Diagnostics"
-              className={cn(
-                "relative flex size-9 items-center justify-center rounded-md transition-colors",
-                problemsDockOpen
-                  ? "border-l-2 border-l-primary bg-accent font-medium text-accent-foreground"
-                  : "text-muted-foreground hover:bg-muted/80 hover:text-foreground",
-              )}
-            >
-              <AlertCircleIcon className="size-4" />
-              {diagnosticCount > 0 && (
-                <span className="absolute -top-1 -right-1 flex size-3.5 items-center justify-center rounded-full bg-red-500 font-bold text-[9px] text-white">
-                  {diagnosticCount > 9 ? "9+" : diagnosticCount}
-                </span>
-              )}
-            </button>
-          </div>
-
-          <div className="flex flex-col items-center gap-1.5">
-            <button
-              type="button"
-              aria-label="Toggle AI Assistant"
-              data-active={assistantOpen}
-              onClick={() => setAssistantOpen((prev) => !prev)}
-              title="Toggle AI Assistant"
-              className={cn(
-                "relative flex size-9 items-center justify-center rounded-md transition-colors",
-                assistantOpen
-                  ? "border-l-2 border-l-primary bg-accent font-medium text-accent-foreground"
-                  : "text-muted-foreground hover:bg-muted/80 hover:text-foreground",
-              )}
-            >
-              <MessageCircleIcon className="size-4" />
-              {anyStreaming && (
-                <span className="absolute -top-0.5 -right-0.5 flex size-2.5">
-                  <span className="absolute inline-flex size-full animate-ping rounded-full bg-primary/60 opacity-75" />
-                  <span className="relative inline-flex size-2.5 rounded-full bg-primary" />
-                </span>
-              )}
-            </button>
-            <button
-              type="button"
-              aria-label="Settings"
-              onClick={() => dispatchOpenSettings()}
-              title="Settings"
-              className="flex size-9 items-center justify-center rounded-md text-muted-foreground transition-colors hover:bg-muted/80 hover:text-foreground"
-            >
-              <SettingsIcon className="size-4" />
-            </button>
-          </div>
-        </div>
-
         {/* Main Resizable Panel Group */}
         <PanelGroup direction="horizontal" className="min-h-0 flex-1">
           <Panel
@@ -522,20 +432,6 @@ export function WorkspaceLayout() {
             <Sidebar
               collapsed={sidebarCollapsed}
               onToggleCollapsed={toggleSidebarCollapsed}
-              section={
-                activePanel === "outline"
-                  ? "outline"
-                  : activePanel === "resume-organizer"
-                    ? "resume-organizer"
-                    : "files"
-              }
-              onSectionChange={(newSection) => {
-                if (newSection === "outline") setActivePanel("outline");
-                else if (newSection === "resume-organizer")
-                  setActivePanel("resume-organizer");
-                else if (newSection === "files") setActivePanel("explorer");
-                else setActivePanel(null);
-              }}
               layoutControls={{
                 codeVisible,
                 pdfVisible: previewVisible,
@@ -566,7 +462,7 @@ export function WorkspaceLayout() {
               className="min-w-0"
             >
               <div className="flex h-full min-h-0 flex-col overflow-hidden">
-                <EditorTabStrip />
+                <EditorTabStrip utilityActions={workspaceUtilityControls} />
                 <div className="relative min-h-0 flex-1 overflow-hidden">
                   {editorViewMode === "rich" && activeIsTex ? (
                     <RichLatexEditor />
@@ -611,7 +507,26 @@ export function WorkspaceLayout() {
               minSize={25}
               className="min-w-0"
             >
-              <ArtifactPreview />
+              {codeVisible ? (
+                <ArtifactPreview />
+              ) : (
+                <div className="flex h-full min-h-0 flex-col overflow-hidden">
+                  <div
+                    role="toolbar"
+                    aria-label="Workspace utility controls"
+                    className="flex h-9 shrink-0 select-none items-center justify-end border-border border-b bg-muted/40 px-2"
+                  >
+                    {workspaceUtilityControls}
+                  </div>
+                  <div className="relative min-h-0 flex-1 overflow-hidden">
+                    <ArtifactPreview />
+                  </div>
+                  <ProblemsDock
+                    isOpen={problemsDockOpen}
+                    onToggle={() => setProblemsDockOpen(false)}
+                  />
+                </div>
+              )}
             </Panel>
           )}
         </PanelGroup>

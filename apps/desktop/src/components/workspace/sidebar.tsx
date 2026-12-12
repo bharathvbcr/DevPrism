@@ -560,8 +560,6 @@ interface SidebarProps {
   collapsed?: boolean;
   onToggleCollapsed?: () => void;
   layoutControls?: LayoutControls;
-  section?: SidebarSection;
-  onSectionChange?: (section: SidebarSection) => void;
 }
 
 interface LayoutControls {
@@ -577,8 +575,6 @@ export function Sidebar({
   collapsed = false,
   onToggleCollapsed,
   layoutControls,
-  section,
-  onSectionChange,
 }: SidebarProps) {
   const appVersion = useAppVersion();
   const files = useDocumentStore((s) => s.files);
@@ -714,23 +710,16 @@ export function Sidebar({
 
   // ─── Active sidebar section (tab rail shows one at a time) ───
   const [activeSection, setActiveSection] = useState<SidebarSection>(
-    section ?? readStoredSidebarSection,
+    readStoredSidebarSection,
   );
-
-  useEffect(() => {
-    if (section && section !== activeSection) {
-      setActiveSection(section);
-    }
-  }, [section, activeSection]);
 
   useEffect(() => {
     try {
       localStorage.setItem(SIDEBAR_SECTION_STORAGE_KEY, activeSection);
-      onSectionChange?.(activeSection);
     } catch {
       // ignore persistence failures
     }
-  }, [activeSection, onSectionChange]);
+  }, [activeSection]);
   const openCommentCount = useCommentsStore(
     (s) => s.comments.filter((c) => c.status === "open").length,
   );
@@ -1709,7 +1698,17 @@ export function Sidebar({
           );
         })}
       </div>
-      <div className="flex h-9 w-full items-center justify-center gap-1 border-sidebar-border border-t">
+      <div className="flex w-full flex-col items-center gap-1 border-sidebar-border border-t py-1.5">
+        <Button
+          variant="ghost"
+          size="icon"
+          className="size-7 transition-transform duration-300 ease-in-out hover:scale-105"
+          onClick={() => dispatchOpenSettings()}
+          title="Settings"
+          aria-label="Settings"
+        >
+          <SettingsIcon className="size-3.5" />
+        </Button>
         <Button
           variant="ghost"
           size="icon"
@@ -1735,7 +1734,7 @@ export function Sidebar({
   );
 
   return (
-    <div className="relative h-full overflow-hidden bg-sidebar text-sidebar-foreground">
+    <div className="relative h-full overflow-clip bg-sidebar text-sidebar-foreground">
       <div
         className={cn(
           "absolute inset-y-0 left-0 z-10 w-full transition-[opacity,transform] duration-300 ease-in-out",
@@ -1744,6 +1743,7 @@ export function Sidebar({
             : "pointer-events-none -translate-x-1 opacity-0",
         )}
         aria-hidden={!collapsed}
+        inert={!collapsed}
       >
         {collapsedRail}
       </div>
@@ -1755,6 +1755,7 @@ export function Sidebar({
             : "translate-x-0 opacity-100",
         )}
         aria-hidden={collapsed}
+        inert={collapsed}
       >
         <div className="flex h-full flex-col bg-sidebar text-sidebar-foreground">
           {/* Header — padded top for macOS overlay titlebar */}

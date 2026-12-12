@@ -138,6 +138,7 @@ export function TemplateCard({ template, recommended }: TemplateCardProps) {
       {/* Fixed-height thumbnail area — centers cards with different aspect ratios */}
       <div className="flex aspect-3/4 items-center justify-center">
         <button
+          type="button"
           onClick={() => openPreview(template.id)}
           aria-label={`Preview ${template.name} template`}
           style={{ aspectRatio: template.aspectRatio }}

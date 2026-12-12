@@ -2771,6 +2771,7 @@ export function LatexEditor() {
                 </span>
                 <div className="mx-0.5 h-4 w-px bg-border" />
                 <button
+                  type="button"
                   onClick={() =>
                     goToChunk(
                       mergeChunkInfo.current <= 1
@@ -2785,6 +2786,7 @@ export function LatexEditor() {
                   <ChevronUpIcon className="size-3.5" />
                 </button>
                 <button
+                  type="button"
                   onClick={() =>
                     goToChunk(
                       mergeChunkInfo.current >= mergeChunkInfo.total
@@ -2800,6 +2802,7 @@ export function LatexEditor() {
                 </button>
                 <div className="mx-0.5 h-4 w-px bg-border" />
                 <button
+                  type="button"
                   onClick={acceptCurrentChunk}
                   className="rounded p-0.5 text-emerald-500 transition-colors hover:bg-emerald-500/10"
                   title="Accept this change"
@@ -2808,6 +2811,7 @@ export function LatexEditor() {
                   <CheckIcon className="size-3.5" />
                 </button>
                 <button
+                  type="button"
                   onClick={rejectCurrentChunk}
                   className="rounded p-0.5 text-destructive transition-colors hover:bg-destructive/10"
                   title="Reject this change"

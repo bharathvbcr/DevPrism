@@ -292,6 +292,7 @@ function EffortControls({
       <div className="flex gap-1 px-2 pb-2">
         {EFFORT_LEVELS.map((level) => (
           <button
+            type="button"
             key={level}
             className={cn(
               "flex-1 rounded-md py-1 text-center font-medium text-xs transition-colors",
@@ -2119,6 +2120,7 @@ const ChatComposerInner: FC<{ isOpen?: boolean }> = ({ isOpen }) => {
                     </div>
                     {showClaudeProvider && (
                       <button
+                        type="button"
                         className={cn(
                           "flex w-full items-center gap-2 rounded-lg px-3 py-2 text-left text-sm transition-colors",
                           claudeProviderActive
@@ -2239,6 +2241,7 @@ const ChatComposerInner: FC<{ isOpen?: boolean }> = ({ isOpen }) => {
                       );
                     })}
                     <button
+                      type="button"
                       className="mt-1 flex w-full items-center gap-2 rounded-lg px-3 py-2 text-left text-muted-foreground text-sm transition-colors hover:bg-muted hover:text-foreground"
                       onClick={() => {
                         setModelPickerOpen(false);
@@ -2515,6 +2518,7 @@ const ChatComposerInner: FC<{ isOpen?: boolean }> = ({ isOpen }) => {
                       ) : claudeProviderActive ? (
                         claudeModelOptions.map((m) => (
                           <button
+                            type="button"
                             key={m.id}
                             className={cn(
                               "flex w-full items-center gap-2 rounded-lg px-3 py-2 text-left text-sm transition-colors",
@@ -2550,6 +2554,7 @@ const ChatComposerInner: FC<{ isOpen?: boolean }> = ({ isOpen }) => {
                           )}
                           {activeProviderModelOptions.map((modelId) => (
                             <button
+                              type="button"
                               key={modelId}
                               ref={(node) => {
                                 if (node) {
@@ -2781,6 +2786,7 @@ const ChatComposerInner: FC<{ isOpen?: boolean }> = ({ isOpen }) => {
               const dirPath = parts.length > 0 ? `${parts.join("/")}/` : "";
               return (
                 <button
+                  type="button"
                   key={file.id}
                   data-active={i === mentionIndex}
                   className={cn(
@@ -2882,6 +2888,7 @@ const ChatComposerInner: FC<{ isOpen?: boolean }> = ({ isOpen }) => {
                     className="block h-14 w-auto max-w-[8rem] object-contain"
                   />
                   <button
+                    type="button"
                     aria-label="Remove attachment"
                     onClick={() => {
                       void cleanupTemporaryPinnedContext(ctx);
@@ -2905,6 +2912,7 @@ const ChatComposerInner: FC<{ isOpen?: boolean }> = ({ isOpen }) => {
                     {formatPinnedLabel(ctx.label)}
                   </span>
                   <button
+                    type="button"
                     aria-label="Remove context"
                     onClick={() => {
                       void cleanupTemporaryPinnedContext(ctx);

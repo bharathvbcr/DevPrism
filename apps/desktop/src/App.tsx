@@ -365,7 +365,9 @@ export function App({ onReady }: { onReady?: () => void }) {
           <EnvironmentOnboarding />
           {showDebug && (
             <div className="fixed inset-0 z-[9998] flex items-end justify-center">
-              <div
+              <button
+                type="button"
+                aria-label="Close debug panel"
                 className="absolute inset-0 bg-scrim/20"
                 onClick={() => setShowDebug(false)}
               />
@@ -373,6 +375,7 @@ export function App({ onReady }: { onReady?: () => void }) {
                 <div className="flex h-8 items-center justify-between border-border border-b bg-muted/50 px-3">
                   <span className="font-medium text-xs">Debug Panel</span>
                   <button
+                    type="button"
                     className="text-muted-foreground text-xs hover:text-foreground"
                     onClick={() => setShowDebug(false)}
                   >

@@ -43,9 +43,16 @@ vi.mock("@/components/workspace/panel-resize-handle", () => ({
   WorkspacePanelResizeHandle: ({
     "aria-label": ariaLabel,
   }: {
-    "aria-label"?: string;
+    "aria-label": string;
     onReset?: () => void;
-  }) => <div role="separator" aria-label={ariaLabel} />,
+  }) => (
+    <div
+      role="separator"
+      aria-label={ariaLabel}
+      aria-valuenow={50}
+      tabIndex={0}
+    />
+  ),
 }));
 
 import { WorkspaceLayout } from "@/components/workspace/workspace-layout";

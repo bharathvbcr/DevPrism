@@ -172,6 +172,7 @@ export function ProblemsPopover({
           <span className="font-medium text-foreground text-xs">Problems</span>
           {diagnostics.length > 0 && (onFixAllWithAi || onFixAllWithChat) && (
             <button
+              type="button"
               onClick={() => {
                 if (aiFixAvailable && onFixAllWithAi) onFixAllWithAi();
                 else onFixAllWithChat?.();

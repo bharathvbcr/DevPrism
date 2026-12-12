@@ -2537,6 +2537,7 @@ function FileTreeNode({
             <ContextMenu>
               <ContextMenuTrigger asChild>
                 <button
+                  type="button"
                   aria-pressed={isSelected}
                   data-tree-path={node.relativePath}
                   title={node.relativePath}
@@ -2690,6 +2691,7 @@ function FileTreeNode({
         <ContextMenu>
           <ContextMenuTrigger asChild>
             <button
+              type="button"
               aria-pressed={isSelected}
               data-tree-path={file.relativePath}
               title={file.relativePath}
@@ -2950,6 +2952,7 @@ function EnvironmentSection({ projectPath }: { projectPath: string | null }) {
         <div className="space-y-0.5 px-1 pb-1.5">
           {/* Python / uv row */}
           <button
+            type="button"
             className="flex w-full min-w-0 items-center gap-2 rounded-md px-2 py-1 text-left text-sm outline-none transition-colors hover:bg-sidebar-accent/50 focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset"
             onClick={() => setShowUvDialog(true)}
           >
@@ -2971,6 +2974,7 @@ function EnvironmentSection({ projectPath }: { projectPath: string | null }) {
           </button>
           {/* Scientific Skills row */}
           <button
+            type="button"
             className="flex w-full min-w-0 items-center gap-2 rounded-md px-2 py-1 text-left text-sm outline-none transition-colors hover:bg-sidebar-accent/50 focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset"
             onClick={() => setShowOnboarding(true)}
           >
@@ -2996,6 +3000,7 @@ function EnvironmentSection({ projectPath }: { projectPath: string | null }) {
           </button>
           {/* DevPrism custom skills row */}
           <button
+            type="button"
             className="flex w-full min-w-0 items-center gap-2 rounded-md px-2 py-1 text-left text-sm outline-none transition-colors hover:bg-sidebar-accent/50 focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset"
             onClick={() => setShowDevprismSkills(true)}
           >

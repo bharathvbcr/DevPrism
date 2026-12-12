@@ -126,6 +126,7 @@ export function SelectionToolbar({
           className="min-w-0 flex-1 bg-transparent text-sm outline-none placeholder:text-muted-foreground"
         />
         <button
+          type="button"
           aria-label="Send prompt"
           onClick={handleSend}
           disabled={!input.trim()}
@@ -142,6 +143,7 @@ export function SelectionToolbar({
         <div className="flex flex-col py-1">
           {actions.map((action) => (
             <button
+              type="button"
               key={action.id}
               onClick={() => onAction(action.id)}
               className="flex items-center gap-2.5 px-3 py-1.5 text-left text-foreground text-sm outline-none transition-colors hover:bg-muted focus-visible:bg-muted focus-visible:ring-2 focus-visible:ring-ring/50 focus-visible:ring-inset"

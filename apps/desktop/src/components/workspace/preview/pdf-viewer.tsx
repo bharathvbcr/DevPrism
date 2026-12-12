@@ -1724,6 +1724,7 @@ export function PdfViewer({
         onMouseMove={handleCaptureMouseMove}
         onMouseUp={handleCaptureMouseUp}
       >
+        {/* biome-ignore lint/a11y/noStaticElementInteractions: delegates SyncTeX click and keyboard activation from focusable PDF text layer spans inside role="region" */}
         <div
           ref={contentRef}
           className="flex min-w-fit flex-col items-center gap-4 p-4"

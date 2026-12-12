@@ -674,6 +674,7 @@ export function TemplatePreview({
                                   {path.split(/[/\\]/).pop()}
                                 </span>
                                 <button
+                                  type="button"
                                   onClick={() => handleRemoveAttachment(path)}
                                   aria-label={`Remove ${path.split(/[/\\]/).pop()}`}
                                   className="flex size-6 shrink-0 items-center justify-center rounded-md text-muted-foreground transition-colors hover:bg-destructive/10 hover:text-destructive"
@@ -706,6 +707,7 @@ export function TemplatePreview({
                                   Drag & drop or{" "}
                                 </span>
                                 <button
+                                  type="button"
                                   onClick={handleAddAttachments}
                                   className="font-medium text-foreground/70 text-xs underline decoration-border underline-offset-2 transition-colors hover:text-foreground"
                                 >

@@ -110,7 +110,12 @@ export function ResumeBulletControls({
   };
 
   return (
-    <div className="border-border border-t px-2 py-2" onKeyDown={handleKeyDown}>
+    <div
+      role="group"
+      aria-label="Bullet count controls"
+      className="border-border border-t px-2 py-2"
+      onKeyDown={handleKeyDown}
+    >
       <div className="mb-1 flex items-start justify-between gap-2">
         <div className="min-w-0">
           <div className="flex flex-wrap items-center gap-1.5">

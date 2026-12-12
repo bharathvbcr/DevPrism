@@ -426,6 +426,12 @@ export function ClaudeChatDrawer({
                 role="separator"
                 aria-orientation="horizontal"
                 aria-label="Resize chat"
+                aria-valuenow={Math.round(height)}
+                aria-valuemin={MIN_HEIGHT}
+                aria-valuemax={Math.max(
+                  MIN_HEIGHT,
+                  Math.round(containerSize.height || window.innerHeight),
+                )}
                 tabIndex={0}
                 className="flex cursor-row-resize items-center justify-center gap-2 py-2 transition-colors hover:bg-muted/50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
                 onMouseDown={handleMouseDown}

@@ -38,16 +38,37 @@ const buttonVariants = cva(
   },
 );
 
+type IconButtonSize = "icon" | "icon-xs" | "icon-sm" | "icon-lg";
+type StandardButtonSize = "default" | "xs" | "sm" | "lg";
+
+type AccessibleNameProps =
+  | { "aria-label": string; "aria-labelledby"?: string }
+  | { "aria-labelledby": string; "aria-label"?: string };
+
+type BaseButtonProps = React.ComponentProps<"button"> &
+  Omit<VariantProps<typeof buttonVariants>, "size">;
+
+type ButtonProps =
+  | (BaseButtonProps & {
+      size?: StandardButtonSize | null;
+      asChild?: boolean;
+    })
+  | (BaseButtonProps & {
+      size?: IconButtonSize | StandardButtonSize | null;
+      asChild: true;
+    })
+  | (BaseButtonProps & {
+      size?: IconButtonSize | StandardButtonSize | null;
+      asChild?: false;
+    } & AccessibleNameProps);
+
 function Button({
   className,
   variant = "default",
   size = "default",
   asChild = false,
   ...props
-}: React.ComponentProps<"button"> &
-  VariantProps<typeof buttonVariants> & {
-    asChild?: boolean;
-  }) {
+}: ButtonProps) {
   const Comp = asChild ? SlotPrimitive.Slot : "button";
 
   return (
@@ -61,4 +82,4 @@ function Button({
   );
 }
 
-export { Button, buttonVariants };
+export { Button, buttonVariants, type ButtonProps };

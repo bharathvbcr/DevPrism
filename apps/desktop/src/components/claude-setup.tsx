@@ -487,6 +487,7 @@ function InstallLogOutput() {
   return (
     <div className="mt-1">
       <button
+        type="button"
         onClick={toggle}
         className="flex items-center gap-1.5 text-muted-foreground text-xs transition-colors hover:text-foreground"
       >
@@ -756,14 +757,14 @@ export function ClaudeSetup({
           }}
         >
           <div className="min-w-0 space-y-2">
-            <Label
+            <span
               id={`${providerGroupBaseId}-${selectedProvider}`}
-              className="text-xs"
+              className="flex select-none items-center gap-2 font-medium text-xs leading-none"
             >
               {selectedProvider === "openai-compatible"
                 ? "Model Provider"
                 : "Provider"}
-            </Label>
+            </span>
             <div
               role="group"
               aria-labelledby={`${providerGroupBaseId}-${selectedProvider}`}

@@ -481,6 +481,7 @@ export const SlashCommandPicker: FC<SlashCommandPickerProps> = ({
     const description = hasOwnDescription ? cmd.description : aiDescription;
     return (
       <button
+        type="button"
         key={cmd.id}
         data-index={index}
         role="option"
@@ -635,6 +636,7 @@ export const SlashCommandPicker: FC<SlashCommandPickerProps> = ({
               </span>
             </div>
             <button
+              type="button"
               aria-label="Close command picker"
               onMouseDown={(e) => {
                 e.preventDefault();
@@ -650,6 +652,7 @@ export const SlashCommandPicker: FC<SlashCommandPickerProps> = ({
             <div className="flex gap-1">
               {(["skills", "default", "custom"] as const).map((tab) => (
                 <button
+                  type="button"
                   key={tab}
                   className={cn(
                     "flex items-center gap-1.5 rounded-md px-2.5 py-1 font-medium text-xs transition-colors",
@@ -702,6 +705,7 @@ export const SlashCommandPicker: FC<SlashCommandPickerProps> = ({
           {/* Preview header */}
           <div className="flex shrink-0 items-center gap-2 border-border border-b px-3 py-2">
             <button
+              type="button"
               aria-label="Close preview"
               onMouseDown={(e) => {
                 e.preventDefault();

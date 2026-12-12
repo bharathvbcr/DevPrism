@@ -393,6 +393,8 @@ export function ImagePreview({
   return (
     <div
       ref={containerRef}
+      role="region"
+      aria-label={`Image preview: ${file.name}`}
       tabIndex={-1}
       {...{ [LOCAL_ZOOM_SHORTCUTS_ATTR]: "true" }}
       className="relative h-full overflow-auto bg-muted/50 p-4 outline-none"
@@ -470,6 +472,7 @@ export function ImagePreview({
             />
 
             {/* Crop border */}
+            {/* biome-ignore lint/a11y/noStaticElementInteractions: pointer-based image crop region drag target */}
             <div
               className="absolute z-10 border-2 border-overlay-frame/90"
               style={{
@@ -495,6 +498,7 @@ export function ImagePreview({
             >
               {/* Resize handles */}
               {HANDLES.map((h) => (
+                // biome-ignore lint/a11y/noStaticElementInteractions: pointer-based image crop resize handle
                 <div
                   key={h.id}
                   className="absolute z-20 flex size-5 items-center justify-center"

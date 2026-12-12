@@ -149,6 +149,7 @@ function DropdownMenuLabel({
   inset?: boolean;
 }) {
   return (
+    // biome-ignore lint/a11y/noLabelWithoutControl: Radix menu group heading renders a non-form div
     <DropdownMenuPrimitive.Label
       data-slot="dropdown-menu-label"
       data-inset={inset}

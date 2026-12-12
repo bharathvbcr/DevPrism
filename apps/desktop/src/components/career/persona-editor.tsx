@@ -1,13 +1,7 @@
-import {
-  cloneElement,
-  isValidElement,
-  useId,
-  useState,
-  type ReactNode,
-} from "react";
+import { useId, useState } from "react";
 import { Button } from "@/components/ui/button";
+import { FormField as Field } from "@/components/ui/form-field";
 import { Input } from "@/components/ui/input";
-import { Label } from "@/components/ui/label";
 import { Textarea } from "@/components/ui/textarea";
 import { Checkbox } from "@/components/ui/checkbox";
 import {
@@ -123,7 +117,12 @@ export function PersonaEditor({
         aria-labelledby={sectionOrderLabelId}
         className="space-y-2"
       >
-        <Label id={sectionOrderLabelId}>Section order</Label>
+        <span
+          id={sectionOrderLabelId}
+          className="flex select-none items-center gap-2 font-medium text-sm leading-none"
+        >
+          Section order
+        </span>
         <p className="text-[11px] text-muted-foreground">
           Order is a sort key, not a filter. Sections with content still print
           if unchecked, inserted at their default relative position.
@@ -167,31 +166,6 @@ export function PersonaEditor({
         </Button>
       </div>
     </form>
-  );
-}
-
-function Field({
-  label,
-  htmlFor,
-  children,
-}: {
-  label: string;
-  htmlFor?: string;
-  children: ReactNode | ((id: string) => ReactNode);
-}) {
-  const generatedId = useId();
-  const id = htmlFor ?? generatedId;
-  const content =
-    typeof children === "function"
-      ? children(id)
-      : !htmlFor && isValidElement<{ id?: string }>(children)
-        ? cloneElement(children, { id: children.props.id ?? id })
-        : children;
-  return (
-    <div className="space-y-1.5">
-      <Label htmlFor={id}>{label}</Label>
-      {content}
-    </div>
   );
 }
 

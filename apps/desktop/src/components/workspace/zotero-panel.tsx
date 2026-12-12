@@ -258,6 +258,7 @@ function NotConnectedView({
             Authorizing...
           </div>
           <button
+            type="button"
             className="text-[10px] text-muted-foreground underline"
             onClick={onCancel}
           >
@@ -275,6 +276,7 @@ function NotConnectedView({
             Connect
           </Button>
           <button
+            type="button"
             className="text-[10px] text-muted-foreground underline"
             onClick={onApiKey}
           >
@@ -472,6 +474,7 @@ function SuggestCollection({ collectionNames }: { collectionNames: string[] }) {
     <div className="mx-2 mt-1 border-sidebar-border border-t pt-1">
       {!open ? (
         <button
+          type="button"
           className="flex w-full items-center gap-1.5 rounded px-1 py-0.5 text-muted-foreground text-xs transition-colors hover:bg-sidebar-accent hover:text-foreground"
           onClick={() => setOpen(true)}
         >

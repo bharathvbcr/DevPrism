@@ -1,12 +1,4 @@
-import {
-  cloneElement,
-  isValidElement,
-  useEffect,
-  useId,
-  useMemo,
-  useState,
-  type ReactNode,
-} from "react";
+import { useEffect, useId, useMemo, useState } from "react";
 import {
   BookOpenIcon,
   Loader2Icon,
@@ -18,8 +10,8 @@ import {
 } from "lucide-react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
+import { FormField as Field } from "@/components/ui/form-field";
 import { Input } from "@/components/ui/input";
-import { Label } from "@/components/ui/label";
 import { Textarea } from "@/components/ui/textarea";
 import { Checkbox } from "@/components/ui/checkbox";
 import { Badge } from "@/components/ui/badge";
@@ -350,7 +342,12 @@ export function BlockEditor({
 
       <div role="group" aria-labelledby={skillsLabelId} className="space-y-2">
         <div className="flex items-center justify-between">
-          <Label id={skillsLabelId}>Skills</Label>
+          <span
+            id={skillsLabelId}
+            className="flex select-none items-center gap-2 font-medium text-sm leading-none"
+          >
+            Skills
+          </span>
           <Button
             type="button"
             size="sm"
@@ -453,7 +450,12 @@ export function BlockEditor({
       </div>
 
       <div role="group" aria-labelledby={personasLabelId} className="space-y-2">
-        <Label id={personasLabelId}>Personas</Label>
+        <span
+          id={personasLabelId}
+          className="flex select-none items-center gap-2 font-medium text-sm leading-none"
+        >
+          Personas
+        </span>
         <div className="flex flex-wrap gap-3">
           {personas.length === 0 ? (
             <p className="text-muted-foreground text-xs">No personas loaded.</p>
@@ -487,7 +489,12 @@ export function BlockEditor({
 
       <div role="group" aria-labelledby={bulletsLabelId} className="space-y-2">
         <div className="flex items-center justify-between">
-          <Label id={bulletsLabelId}>Bullets</Label>
+          <span
+            id={bulletsLabelId}
+            className="flex select-none items-center gap-2 font-medium text-sm leading-none"
+          >
+            Bullets
+          </span>
           <Button
             type="button"
             size="sm"
@@ -563,12 +570,12 @@ export function BlockEditor({
                   aria-labelledby={`persona-variants-${bullet.id}`}
                   className="space-y-2 border-border/40 border-t pt-2"
                 >
-                  <Label
+                  <span
                     id={`persona-variants-${bullet.id}`}
-                    className="text-muted-foreground text-xs"
+                    className="flex select-none items-center gap-2 font-medium text-muted-foreground text-xs leading-none"
                   >
                     Persona variants
-                  </Label>
+                  </span>
                   <p className="text-[11px] text-muted-foreground">
                     Optional rewrites used when synthesizing for that persona.
                   </p>
@@ -615,7 +622,12 @@ export function BlockEditor({
       >
         <div className="flex items-center justify-between gap-2">
           <div>
-            <Label id={factsLabelId}>Knowledge / raw points</Label>
+            <span
+              id={factsLabelId}
+              className="flex select-none items-center gap-2 font-medium text-sm leading-none"
+            >
+              Knowledge / raw points
+            </span>
             <p className="mt-0.5 text-[11px] text-muted-foreground">
               Fact pool for synthesis — dump raw details here; AI distills them
               into tailored bullets per JD.
@@ -850,9 +862,12 @@ function EvidenceRefsEditor({
       className="space-y-2 border-border/40 border-t pt-2"
     >
       <div className="flex items-center justify-between gap-2">
-        <Label id={evidenceLabelId} className="text-muted-foreground text-xs">
+        <span
+          id={evidenceLabelId}
+          className="flex select-none items-center gap-2 font-medium text-muted-foreground text-xs leading-none"
+        >
           Evidence (KB)
-        </Label>
+        </span>
         <Popover open={open} onOpenChange={setOpen}>
           <PopoverTrigger asChild>
             <Button
@@ -959,29 +974,4 @@ function EvidenceRefsEditor({
 function blankToUndefined(value: string | undefined): string | undefined {
   const trimmed = value?.trim();
   return trimmed ? trimmed : undefined;
-}
-
-function Field({
-  label,
-  htmlFor,
-  children,
-}: {
-  label?: string;
-  htmlFor?: string;
-  children: ReactNode | ((id: string) => ReactNode);
-}) {
-  const generatedId = useId();
-  const id = htmlFor ?? generatedId;
-  const content =
-    typeof children === "function"
-      ? children(id)
-      : !htmlFor && isValidElement<{ id?: string }>(children)
-        ? cloneElement(children, { id: children.props.id ?? id })
-        : children;
-  return (
-    <div className="space-y-1.5">
-      {label ? <Label htmlFor={id}>{label}</Label> : null}
-      {content}
-    </div>
-  );
 }

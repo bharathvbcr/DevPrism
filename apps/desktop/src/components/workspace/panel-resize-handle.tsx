@@ -5,7 +5,7 @@ interface WorkspacePanelResizeHandleProps {
   /** Called on double-click to reset the adjacent panels to their default sizes. */
   onReset?: () => void;
   /** Accessible name describing what this divider resizes (e.g. "Resize sidebar"). */
-  "aria-label"?: string;
+  "aria-label": string;
   className?: string;
 }
 

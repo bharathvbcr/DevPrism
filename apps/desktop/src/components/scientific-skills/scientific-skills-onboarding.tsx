@@ -484,6 +484,7 @@ export function ScientificSkillsOnboarding({
                     const isActive = selectedId === cat.id;
                     return (
                       <button
+                        type="button"
                         key={cat.id}
                         onClick={() => setSelectedId(cat.id)}
                         aria-current={isActive ? "true" : undefined}
@@ -701,6 +702,7 @@ function CategoryDetail({
     return (
       <div>
         <button
+          type="button"
           onClick={() => {
             setSelectedSkill(null);
             setSkillContent(null);

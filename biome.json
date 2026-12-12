@@ -79,18 +79,24 @@
         "noLabelWithoutControl": {
           "level": "error",
           "options": {
-            "inputComponents": ["Checkbox"]
+            "inputComponents": [
+              "Checkbox",
+              "Input",
+              "Textarea",
+              "SelectTrigger"
+            ],
+            "labelComponents": ["Label"]
           }
         },
-        "useKeyWithClickEvents": "off",
+        "useKeyWithClickEvents": "error",
         "noSvgWithoutTitle": "off",
-        "noStaticElementInteractions": "off",
-        "useFocusableInteractive": "off",
-        "useButtonType": "off",
+        "noStaticElementInteractions": "error",
+        "useFocusableInteractive": "error",
+        "useButtonType": "error",
         "useSemanticElements": "off",
         "noRedundantAlt": "off",
         "noRedundantRoles": "off",
-        "useAriaPropsForRole": "off"
+        "useAriaPropsForRole": "error"
       },
       "security": {
         "noDangerouslySetInnerHtml": "off"

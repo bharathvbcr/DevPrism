@@ -2352,6 +2352,8 @@ export function PdfPreview() {
       {pdfData && !captureMode && (
         <div className="pointer-events-none absolute inset-x-0 bottom-6 z-20 flex justify-center focus-within:pointer-events-auto">
           <div
+            role="toolbar"
+            aria-label="PDF page and zoom controls"
             className={cn(
               "flex items-center gap-1.5 rounded-full border border-border/60 bg-background/90 py-1.5 pr-2 pl-1.5 shadow-lg backdrop-blur-sm transition-opacity duration-500 ease-in-out focus-within:pointer-events-auto focus-within:opacity-100",
               previewPillVisible

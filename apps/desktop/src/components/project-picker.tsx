@@ -2364,6 +2364,8 @@ function ProjectPreviewCard({
 
   return (
     <div
+      role="group"
+      aria-label={project.name}
       className={cn("group min-w-0", dragging && "opacity-50")}
       onMouseEnter={startBlurb}
       onFocus={startBlurb}
@@ -2381,6 +2383,7 @@ function ProjectPreviewCard({
     >
       <div className="relative">
         <button
+          type="button"
           className="relative aspect-[3/4] w-full cursor-grab overflow-hidden rounded-lg border border-border/70 bg-background text-left outline-none transition-all duration-200 hover:border-foreground/20 hover:shadow-md focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-background active:cursor-grabbing"
           onClick={onOpen}
           tabIndex={-1}
@@ -2451,6 +2454,7 @@ function ProjectPreviewCard({
         </div>
       </div>
       <button
+        type="button"
         className="mt-2 block w-full truncate rounded-sm text-left font-medium text-sm leading-tight outline-none hover:underline focus-visible:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
         onClick={onOpen}
         aria-label={`Open ${project.name}`}
@@ -2562,6 +2566,7 @@ function SpaceNavButton({
   const [isOver, setIsOver] = useState(false);
   return (
     <div
+      role="group"
       onDragOver={(event) => {
         if (!isProjectDrag(event)) return;
         event.preventDefault();

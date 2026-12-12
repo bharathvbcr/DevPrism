@@ -176,6 +176,7 @@ export function CommentsPanel() {
       <div className="flex shrink-0 flex-wrap items-center gap-1 border-sidebar-border border-b px-2 py-1">
         {STATUS_FILTERS.map((f) => (
           <button
+            type="button"
             key={f.id}
             onClick={() => setStatusFilter(f.id)}
             aria-pressed={statusFilter === f.id}
@@ -190,6 +191,7 @@ export function CommentsPanel() {
           </button>
         ))}
         <button
+          type="button"
           onClick={() => setCurrentFileOnly((v) => !v)}
           title="Toggle filter: only comments on the current file"
           aria-pressed={currentFileOnly}
@@ -214,6 +216,7 @@ export function CommentsPanel() {
           />
           {search && (
             <button
+              type="button"
               onClick={() => setSearch("")}
               className="absolute top-1.5 right-1.5 text-muted-foreground hover:text-foreground"
               title="Clear"
@@ -224,6 +227,7 @@ export function CommentsPanel() {
           )}
         </div>
         <button
+          type="button"
           onClick={() =>
             setSort((s) =>
               s === "position"
@@ -664,6 +668,7 @@ function CommentRow({ comment, isFocused, isActive }: CommentRowProps) {
       )}
     >
       <button
+        type="button"
         onClick={() => setExpanded((v) => !v)}
         className="flex w-full items-center gap-1 text-left"
         title={expanded ? "Collapse" : "Expand"}
@@ -701,6 +706,7 @@ function CommentRow({ comment, isFocused, isActive }: CommentRowProps) {
       {expanded && (
         <div className="mt-1 space-y-1.5">
           <button
+            type="button"
             onClick={focusInEditor}
             className="block w-full truncate text-left text-[10px] text-muted-foreground italic hover:underline"
             title="Jump to passage"
@@ -788,6 +794,7 @@ function CommentRow({ comment, isFocused, isActive }: CommentRowProps) {
                     <span>{timeAgo(r.ts)}</span>
                     {editingReplyIdx !== i && (
                       <button
+                        type="button"
                         onClick={() => startReplyEdit(i, r)}
                         className="ml-auto p-1 opacity-60 transition-opacity group-hover:opacity-100"
                         title="Edit reply"

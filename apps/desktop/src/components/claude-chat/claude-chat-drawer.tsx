@@ -21,7 +21,7 @@ import { useClaudeChatStore } from "@/stores/claude-chat-store";
 import { useClaudeEvents } from "@/hooks/use-claude-events";
 import { ChatMessages } from "./chat-messages";
 import { ChatComposer } from "./chat-composer";
-import { ChatTabBar } from "./chat-tab-bar";
+import { ChatTabBar, handleChatTabShortcut } from "./chat-tab-bar";
 import { OllamaErrorHelp } from "@/components/ollama-error-help";
 import { requestOllamaRefresh } from "@/lib/ollama-events";
 import { classifyOllamaError } from "@/lib/ollama";
@@ -29,6 +29,55 @@ import { classifyOllamaError } from "@/lib/ollama";
 const MIN_HEIGHT = 260;
 const DEFAULT_HEIGHT = 360;
 const DOCKED_BORDER_RADIUS = "12px 12px 0 0";
+
+export interface DrawerResizeHandleProps {
+  minHeight: number;
+  maxHeight: number;
+  currentHeight: number;
+  onMouseDown: (e: React.MouseEvent) => void;
+  onKeyDown: (e: React.KeyboardEvent) => void;
+  onCollapse: () => void;
+}
+
+export function DrawerResizeHandle({
+  minHeight,
+  maxHeight,
+  currentHeight,
+  onMouseDown,
+  onKeyDown,
+  onCollapse,
+}: DrawerResizeHandleProps) {
+  const clampedValueNow = Math.round(
+    Math.min(Math.max(currentHeight, minHeight), maxHeight),
+  );
+
+  return (
+    <div className="relative flex items-center justify-center">
+      <div
+        role="separator"
+        aria-orientation="horizontal"
+        aria-label="Resize chat"
+        aria-valuemin={Math.round(minHeight)}
+        aria-valuemax={Math.round(maxHeight)}
+        aria-valuenow={clampedValueNow}
+        tabIndex={0}
+        className="flex w-full cursor-row-resize items-center justify-center py-2.5 transition-colors hover:bg-muted/50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+        onMouseDown={onMouseDown}
+        onKeyDown={onKeyDown}
+      >
+        <div className="h-1 w-10 rounded-full bg-muted-foreground/30 transition-all group-hover:w-8" />
+      </div>
+      <button
+        type="button"
+        aria-label="Collapse chat"
+        onClick={onCollapse}
+        className="absolute top-1/2 left-1/2 ml-7 flex size-7 -translate-y-1/2 items-center justify-center rounded-md text-muted-foreground opacity-0 transition-colors hover:bg-muted hover:text-foreground focus-visible:opacity-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring group-hover:opacity-100"
+      >
+        <ChevronDownIcon className="size-4" />
+      </button>
+    </div>
+  );
+}
 
 export interface ClaudeChatDrawerProps {
   isDocked?: boolean;
@@ -65,7 +114,7 @@ export function ClaudeChatDrawer({
   const [isDragging, setIsDragging] = useState(false);
   const [containerSize, setContainerSize] = useState({ width: 0, height: 0 });
   const containerRef = useRef<HTMLDivElement>(null);
-  const panelRef = useRef<HTMLDivElement>(null);
+  const panelRef = useRef<HTMLElement>(null);
   const focusReturnRef = useRef<HTMLElement | null>(null);
   const hasDraggedRef = useRef(false);
   const heightRef = useRef(height);
@@ -312,9 +361,43 @@ export function ClaudeChatDrawer({
     </div>
   );
 
+  const handleDrawerKeyDown = useCallback(
+    (e: React.KeyboardEvent) => {
+      handleChatTabShortcut(e, isDocked || isOpen);
+    },
+    [isDocked, isOpen],
+  );
+
+  const handleResizeKeyDown = useCallback(
+    (e: React.KeyboardEvent) => {
+      if (e.key !== "ArrowUp" && e.key !== "ArrowDown") return;
+      e.preventDefault();
+      const delta = e.key === "ArrowUp" ? 24 : -24;
+      const clampedHeight = Math.min(
+        Math.max(heightRef.current + delta, MIN_HEIGHT),
+        Math.max(MIN_HEIGHT, containerSize.height || window.innerHeight),
+      );
+      heightRef.current = clampedHeight;
+      setHeight(clampedHeight);
+      if (panelRef.current) {
+        panelRef.current.style.height = `${clampedHeight}px`;
+      }
+    },
+    [containerSize.height],
+  );
+
+  const maxDrawerHeight = Math.max(
+    MIN_HEIGHT,
+    containerSize.height || window.innerHeight,
+  );
+
   if (isDocked) {
     return (
-      <div className="flex h-full w-full select-none flex-col overflow-hidden border-border border-l bg-background">
+      <aside
+        aria-label="AI Assistant"
+        onKeyDown={handleDrawerKeyDown}
+        className="flex h-full w-full select-none flex-col overflow-hidden border-border border-l bg-background"
+      >
         <div className="flex h-9 shrink-0 items-center justify-between border-border border-b bg-muted/40 px-3">
           <div className="flex items-center gap-2">
             <MessageCircleIcon className="size-4 text-foreground" />
@@ -335,10 +418,13 @@ export function ClaudeChatDrawer({
           </div>
         </div>
 
-        <ChatTabBar />
+        <ChatTabBar enabled={true} />
 
         {error && (
-          <div className="mx-3 mt-2 mb-1 flex items-start gap-2 rounded-lg border border-destructive/50 bg-destructive/10 px-3 py-2 text-destructive-tint-foreground text-xs">
+          <div
+            role="alert"
+            className="mx-3 mt-2 mb-1 flex items-start gap-2 rounded-lg border border-destructive/50 bg-destructive/10 px-3 py-2 text-destructive-tint-foreground text-xs"
+          >
             <div className="min-w-0 flex-1">
               <OllamaErrorHelp error={error} onRetry={handleErrorRetry} />
             </div>
@@ -350,7 +436,7 @@ export function ClaudeChatDrawer({
         </div>
 
         <ChatComposer isOpen={true} />
-      </div>
+      </aside>
     );
   }
 
@@ -366,6 +452,8 @@ export function ClaudeChatDrawer({
       <button
         type="button"
         onClick={() => openDrawer()}
+        tabIndex={isOpen ? -1 : 0}
+        aria-hidden={isOpen}
         className={cn(
           "pointer-events-auto absolute right-4 bottom-4 flex size-12 items-center justify-center rounded-full border border-border bg-background shadow-lg transition-all duration-300 ease-out hover:scale-105 hover:shadow-xl",
           isOpen
@@ -389,8 +477,12 @@ export function ClaudeChatDrawer({
       </button>
 
       {/* Chat panel */}
-      <div
+      <aside
         ref={panelRef}
+        aria-label="AI Assistant"
+        aria-hidden={!isOpen}
+        inert={!isOpen}
+        onKeyDown={handleDrawerKeyDown}
         className={cn(
           "pointer-events-auto flex w-full flex-col overflow-hidden border bg-background transition-[height,max-width,border-radius,border-color,box-shadow,opacity,transform] duration-300 ease-out",
           isExpanded
@@ -417,46 +509,19 @@ export function ClaudeChatDrawer({
               </button>
               {headerActions}
             </div>
-            <ChatTabBar />
+            <ChatTabBar enabled={isOpen} />
           </>
         ) : (
           <>
             <div className="group relative">
-              <div
-                role="separator"
-                aria-orientation="horizontal"
-                aria-label="Resize chat"
-                tabIndex={0}
-                className="flex cursor-row-resize items-center justify-center gap-2 py-2 transition-colors hover:bg-muted/50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+              <DrawerResizeHandle
+                minHeight={MIN_HEIGHT}
+                maxHeight={maxDrawerHeight}
+                currentHeight={height}
                 onMouseDown={handleMouseDown}
-                onKeyDown={(e) => {
-                  if (e.key !== "ArrowUp" && e.key !== "ArrowDown") return;
-                  e.preventDefault();
-                  const delta = e.key === "ArrowUp" ? 24 : -24;
-                  const clampedHeight = Math.min(
-                    Math.max(heightRef.current + delta, MIN_HEIGHT),
-                    Math.max(
-                      MIN_HEIGHT,
-                      containerSize.height || window.innerHeight,
-                    ),
-                  );
-                  heightRef.current = clampedHeight;
-                  setHeight(clampedHeight);
-                  if (panelRef.current) {
-                    panelRef.current.style.height = `${clampedHeight}px`;
-                  }
-                }}
-              >
-                <div className="h-1 w-10 rounded-full bg-muted-foreground/30 transition-all group-hover:w-8" />
-                <button
-                  type="button"
-                  aria-label="Collapse chat"
-                  onClick={closeDrawer}
-                  className="flex size-7 items-center justify-center rounded-md text-muted-foreground opacity-0 transition-colors hover:bg-muted hover:text-foreground focus-visible:opacity-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring group-hover:opacity-100"
-                >
-                  <ChevronDownIcon className="size-4" />
-                </button>
-              </div>
+                onKeyDown={handleResizeKeyDown}
+                onCollapse={closeDrawer}
+              />
               <div className="absolute top-1/2 left-2 flex -translate-y-1/2 items-center gap-1">
                 <button
                   type="button"
@@ -471,7 +536,7 @@ export function ClaudeChatDrawer({
                 {headerActions}
               </div>
             </div>
-            <ChatTabBar />
+            <ChatTabBar enabled={isOpen} />
           </>
         )}
 
@@ -479,7 +544,10 @@ export function ClaudeChatDrawer({
             remediation (classified message + Change model / Dismiss); otherwise
             it degrades to the raw error string. */}
         {error && (
-          <div className="mx-3 mt-2 mb-1 flex items-start gap-2 rounded-lg border border-destructive/50 bg-destructive/10 px-3 py-2 text-destructive-tint-foreground text-xs">
+          <div
+            role="alert"
+            className="mx-3 mt-2 mb-1 flex items-start gap-2 rounded-lg border border-destructive/50 bg-destructive/10 px-3 py-2 text-destructive-tint-foreground text-xs"
+          >
             <div className="min-w-0 flex-1">
               <OllamaErrorHelp error={error} onRetry={handleErrorRetry} />
             </div>
@@ -493,7 +561,7 @@ export function ClaudeChatDrawer({
 
         {/* Composer */}
         <ChatComposer isOpen={isOpen} />
-      </div>
+      </aside>
     </div>
   );
 }

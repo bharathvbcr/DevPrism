@@ -14,6 +14,7 @@ import { toDisplayDiffRows, type DisplayDiffRow } from "@/lib/diff-display";
 import { InlineWordDiff } from "@/components/workspace/inline-word-diff";
 import { SplitDiffView } from "@/components/workspace/split-diff-view";
 import { cn } from "@/lib/utils";
+import { formatModShortcut } from "@/lib/chat-drawer-events";
 
 type DiffViewMode = "unified" | "split";
 
@@ -84,14 +85,13 @@ export const ProposedChangesPanel: FC<ProposedChangesPanelProps> = ({
   onSelectFile,
 }) => {
   const containerRef = useRef<HTMLDivElement>(null);
-  const [containerWidth, setContainerWidth] = useState(0);
+  const [canSplit, setCanSplit] = useState(true);
   const [showDiff, setShowDiff] = useState(true);
   const [diffMode, setDiffMode] = useState<DiffViewMode>("unified");
   const [confirmUndoAll, setConfirmUndoAll] = useState(false);
-  const compactTitle = containerWidth > 0 && containerWidth < 680;
-  const hideToolName = containerWidth > 0 && containerWidth < 920;
-  const canSplit = containerWidth === 0 || containerWidth >= 520;
   const multipleFiles = totalChanges > 1;
+  const keepShortcut = formatModShortcut("Y");
+  const undoShortcut = formatModShortcut("N");
 
   const rawDiff = useMemo(
     () => lineDiff(change.oldContent, change.newContent),
@@ -100,14 +100,18 @@ export const ProposedChangesPanel: FC<ProposedChangesPanelProps> = ({
   const diffRows = useMemo(() => toDisplayDiffRows(rawDiff), [rawDiff]);
   const stats = useMemo(() => diffStats(rawDiff), [rawDiff]);
 
+  // Only watch the 520px split-mode threshold so header layout stays pure CSS @container.
   useEffect(() => {
     const element = containerRef.current;
     if (!element) return;
 
-    const updateWidth = () => setContainerWidth(element.clientWidth);
-    updateWidth();
+    const updateSplitAvailability = () => {
+      const width = element.clientWidth;
+      setCanSplit(width === 0 || width >= 520);
+    };
+    updateSplitAvailability();
 
-    const observer = new ResizeObserver(updateWidth);
+    const observer = new ResizeObserver(updateSplitAvailability);
     observer.observe(element);
     return () => observer.disconnect();
   }, []);
@@ -135,12 +139,12 @@ export const ProposedChangesPanel: FC<ProposedChangesPanelProps> = ({
   return (
     <div
       ref={containerRef}
-      className="flex min-w-0 shrink-0 flex-col overflow-hidden border-border border-t bg-muted/50"
+      className="@container flex min-w-0 shrink-0 flex-col overflow-hidden border-border border-t bg-muted/50"
     >
-      <div className="grid min-h-9 min-w-0 grid-cols-[auto_minmax(0,1fr)_auto] items-center gap-3 px-3 py-1.5">
+      <div className="flex @[34rem]:grid min-h-9 min-w-0 @[34rem]:grid-cols-[auto_minmax(0,1fr)_auto] flex-wrap items-center gap-x-3 gap-y-1.5 px-3 py-1.5">
         <div className="flex shrink-0 items-center gap-2 text-sm">
           <span className="whitespace-nowrap font-medium text-foreground">
-            {compactTitle ? "Changes" : "Proposed Changes"}
+            <span className="@[42.5rem]:inline hidden">Proposed </span>Changes
           </span>
           {multipleFiles && (
             <span className="shrink-0 whitespace-nowrap rounded bg-violet-500/15 px-1.5 py-0.5 font-medium text-violet-600 text-xs dark:text-violet-400">
@@ -148,7 +152,7 @@ export const ProposedChangesPanel: FC<ProposedChangesPanelProps> = ({
             </span>
           )}
         </div>
-        <div className="flex min-w-0 items-center gap-2 overflow-hidden text-sm">
+        <div className="@[34rem]:order-none order-3 flex min-w-0 @[34rem]:basis-auto basis-full items-center gap-2 overflow-hidden text-sm">
           <button
             type="button"
             onClick={() => setShowDiff((v) => !v)}
@@ -163,11 +167,9 @@ export const ProposedChangesPanel: FC<ProposedChangesPanelProps> = ({
             )}
             <span className="min-w-0 truncate">{change.filePath}</span>
           </button>
-          {!hideToolName && (
-            <span className="shrink-0 rounded bg-muted px-1.5 py-0.5 text-[10px] text-muted-foreground">
-              {change.toolName}
-            </span>
-          )}
+          <span className="@[57.5rem]:inline-flex hidden shrink-0 rounded bg-muted px-1.5 py-0.5 text-[10px] text-muted-foreground">
+            {change.toolName}
+          </span>
           {stats.added > 0 && (
             <span className="shrink-0 text-green-500 text-xs">
               +{stats.added}
@@ -179,7 +181,7 @@ export const ProposedChangesPanel: FC<ProposedChangesPanelProps> = ({
             </span>
           )}
         </div>
-        <div className="flex shrink-0 items-center gap-1.5">
+        <div className="@[34rem]:ml-0 ml-auto flex shrink-0 items-center gap-1.5">
           {showDiff && canSplit && diffRows.length > 0 && (
             <button
               type="button"
@@ -210,32 +212,32 @@ export const ProposedChangesPanel: FC<ProposedChangesPanelProps> = ({
             type="button"
             onClick={onKeep}
             className="flex items-center justify-center gap-1 rounded-md bg-green-600/20 px-2.5 py-1 text-green-600 text-xs transition-colors hover:bg-green-600/30 dark:text-green-400"
-            title={keepLabel}
+            title={`${keepLabel} (${keepShortcut})`}
           >
             <Check className="size-3.5" />
             <span className="whitespace-nowrap">{keepLabel}</span>
             {/* biome-ignore lint/a11y/noAriaHiddenOnFocusable: <kbd> is a non-focusable shortcut hint excluded from the button accessible name */}
             <kbd
               aria-hidden="true"
-              className="ml-1 rounded bg-green-600/20 px-1 py-0.5 font-mono text-[10px]"
+              className="ml-1 @[26rem]:inline hidden rounded bg-green-600/20 px-1 py-0.5 font-mono text-[10px]"
             >
-              ⌘Y
+              {keepShortcut}
             </kbd>
           </button>
           <button
             type="button"
             onClick={onUndo}
             className="flex items-center justify-center gap-1 rounded-md bg-red-600/20 px-2.5 py-1 text-red-600 text-xs transition-colors hover:bg-red-600/30 dark:text-red-400"
-            title={undoLabel}
+            title={`${undoLabel} (${undoShortcut})`}
           >
             <X className="size-3.5" />
             <span className="whitespace-nowrap">{undoLabel}</span>
             {/* biome-ignore lint/a11y/noAriaHiddenOnFocusable: <kbd> is a non-focusable shortcut hint excluded from the button accessible name */}
             <kbd
               aria-hidden="true"
-              className="ml-1 rounded bg-red-600/20 px-1 py-0.5 font-mono text-[10px]"
+              className="ml-1 @[26rem]:inline hidden rounded bg-red-600/20 px-1 py-0.5 font-mono text-[10px]"
             >
-              ⌘N
+              {undoShortcut}
             </kbd>
           </button>
         </div>

@@ -56,6 +56,50 @@ const PHASE_DOT_CLASS: Record<string, string> = {
   retry: "bg-warning/80 animate-pulse",
 };
 
+/**
+ * Announces streaming phase transitions in a visually hidden polite live region
+ * without repeating per-second elapsed timer ticks.
+ */
+export function useChatLiveAnnouncer(
+  isStreaming: boolean,
+  streamingPhase: string | null,
+) {
+  const [announcement, setAnnouncement] = useState("");
+  const prevRef = useRef<{ isStreaming: boolean; phase: string | null }>({
+    isStreaming: false,
+    phase: null,
+  });
+
+  useEffect(() => {
+    const prev = prevRef.current;
+    if (!isStreaming) {
+      if (prev.isStreaming || prev.phase !== null) {
+        setAnnouncement("");
+      }
+      prevRef.current = { isStreaming: false, phase: null };
+      return;
+    }
+
+    if (!prev.isStreaming || prev.phase !== streamingPhase) {
+      setAnnouncement(streamPhaseLabel(streamingPhase, 0));
+      prevRef.current = { isStreaming: true, phase: streamingPhase };
+    }
+  }, [isStreaming, streamingPhase]);
+
+  const liveRegion = (
+    <div
+      role="status"
+      aria-live="polite"
+      aria-atomic="true"
+      className="sr-only"
+    >
+      {announcement}
+    </div>
+  );
+
+  return { announcement, liveRegion };
+}
+
 const StreamingIndicator: FC<{
   startedAt: number | null;
   phase: string | null;
@@ -80,7 +124,7 @@ const StreamingIndicator: FC<{
 
   return (
     <div className="flex items-center gap-1.5 px-1 py-1.5 text-muted-foreground">
-      <div className="flex gap-0.5">
+      <div className="flex gap-0.5" aria-hidden="true">
         <span
           className={`size-1.5 rounded-full ${dotClass}`}
           style={{ animationDelay: "0ms" }}
@@ -97,7 +141,10 @@ const StreamingIndicator: FC<{
       <span className="text-sm">
         {statusLabel}
         {elapsed >= 1 && (
-          <span className="ml-1 text-muted-foreground text-xs tabular-nums">
+          <span
+            aria-hidden="true"
+            className="ml-1 text-muted-foreground text-xs tabular-nums"
+          >
             {elapsed}s
           </span>
         )}
@@ -461,10 +508,17 @@ export const ChatMessages: FC = memo(function ChatMessages() {
     setShowScrollToBottom(false);
   };
 
+  const { liveRegion } = useChatLiveAnnouncer(isStreaming, streamingPhase);
+
   return (
     <div className="absolute inset-0">
+      {liveRegion}
       <div
         ref={viewportRef}
+        role="log"
+        aria-live="polite"
+        aria-relevant="additions"
+        aria-label="Conversation messages"
         onScroll={handleScroll}
         className="absolute inset-0 overflow-y-auto overscroll-contain scroll-smooth px-4 pt-4"
       >

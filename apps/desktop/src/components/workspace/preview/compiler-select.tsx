@@ -89,7 +89,7 @@ export function CompilerSelect() {
       >
         <SelectTrigger
           size="sm"
-          className="h-7! @[44rem]/pv:w-[8rem] w-[6.25rem] border-0 bg-muted/40 text-xs shadow-none hover:bg-accent"
+          className="h-7! @[44rem]/pv:w-[7.5rem] w-[5.75rem] border-0 bg-muted/40 px-2 text-xs shadow-none hover:bg-accent"
         >
           <SelectValue />
         </SelectTrigger>

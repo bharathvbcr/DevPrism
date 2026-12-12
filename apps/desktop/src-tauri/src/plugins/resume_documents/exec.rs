@@ -5,8 +5,7 @@ use crate::mcp::protocol::{
     InputRequest, InputRequiredResult, JsonRpcError, ERR_ELICITATION_FAILED,
 };
 use crate::plugins::path_guard::{
-    atomic_write, backup_file, canonicalize_existing, confine, path_is_within, paths_equivalent,
-    sha1_hex,
+    atomic_write, backup_file, canonicalize_existing, confine, path_is_within, sha1_hex,
 };
 use crate::plugins::PluginContext;
 use crate::variants;
@@ -111,22 +110,6 @@ fn resolve_known_project_blocking(
         if let Some(c) = canonicalize_existing(Path::new(&k.path)) {
             if path_is_within(&target, &c) {
                 return Ok(target);
-            }
-        }
-    }
-
-    // The passed path may be a variant whose OWNER is registered even when the
-    // variant folder itself was never opened as a project.
-    let raw_path = Path::new(raw);
-    let derived_owner = variants::derive_owner_root(raw);
-    if derived_owner != raw_path {
-        if let Some(owner_canon) = canonicalize_existing(&derived_owner) {
-            for k in &known {
-                if let Some(c) = canonicalize_existing(Path::new(&k.path)) {
-                    if paths_equivalent(&owner_canon, &c) {
-                        return Ok(target);
-                    }
-                }
             }
         }
     }
@@ -1061,5 +1044,114 @@ mod unit_tests {
 
     fn cleanup_tmp(dir: &Path) {
         let _ = std::fs::remove_dir_all(dir);
+    }
+
+    fn temp_workspace(name: &str) -> PathBuf {
+        let dir = std::env::temp_dir().join(format!(
+            "devprism-known-proj-{name}-{}-{}",
+            std::process::id(),
+            uuid::Uuid::new_v4().simple()
+        ));
+        std::fs::create_dir_all(&dir).expect("create temp workspace");
+        dir
+    }
+
+    fn db_with_registered_project(project_root: &Path) -> career_db::CareerDbState {
+        let db = career_db::CareerDbState::open_in_memory().expect("in-memory career db");
+        db.with_conn(|conn| {
+            career_db::upsert_known_project_blocking(
+                conn,
+                &project_root.to_string_lossy(),
+                "Test Project",
+            )
+        })
+        .expect("register known project");
+        db
+    }
+
+    #[test]
+    fn resolve_known_project_allows_legitimate_variant_under_registered_owner() {
+        let root = temp_workspace("legit-variant");
+        let project = root.join("proj");
+        let variant = project.join(".prism").join("variants").join("acme-ml");
+        std::fs::create_dir_all(&variant).expect("create variant dir");
+
+        let db = db_with_registered_project(&project);
+        let resolved = resolve_known_project_blocking(&db, &variant.to_string_lossy())
+            .expect("legitimate variant under registered owner should resolve");
+
+        let expected = canonicalize_existing(&variant).expect("canonical variant");
+        assert_eq!(resolved, expected);
+        cleanup_tmp(&root);
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn resolve_known_project_rejects_symlinked_variant_slug_escaping_owner() {
+        use std::os::unix::fs::symlink;
+
+        let root = temp_workspace("symlink-slug");
+        let project = root.join("proj");
+        let outside = root.join("outside");
+        let variants_dir = project.join(".prism").join("variants");
+        std::fs::create_dir_all(&variants_dir).expect("create variants dir");
+        std::fs::create_dir_all(&outside).expect("create outside dir");
+
+        let escaped_variant = variants_dir.join("escape");
+        symlink(&outside, &escaped_variant).expect("create escaping slug symlink");
+
+        let db = db_with_registered_project(&project);
+        let err = resolve_known_project_blocking(&db, &escaped_variant.to_string_lossy())
+            .expect_err("symlinked variant slug pointing outside project must be rejected");
+        assert_eq!(err.code, crate::mcp::protocol::ERR_INVALID_PARAMS);
+
+        cleanup_tmp(&root);
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn resolve_known_project_rejects_symlinked_variants_dir_escaping_owner() {
+        use std::os::unix::fs::symlink;
+
+        let root = temp_workspace("symlink-variants");
+        let project = root.join("proj");
+        let outside = root.join("outside");
+        let outside_slug = outside.join("escape");
+        let prism_dir = project.join(".prism");
+        std::fs::create_dir_all(&prism_dir).expect("create .prism dir");
+        std::fs::create_dir_all(&outside_slug).expect("create outside slug dir");
+
+        symlink(&outside, prism_dir.join("variants")).expect("create escaping variants symlink");
+
+        let db = db_with_registered_project(&project);
+        let escaped_variant = prism_dir.join("variants").join("escape");
+        let err = resolve_known_project_blocking(&db, &escaped_variant.to_string_lossy())
+            .expect_err("symlinked .prism/variants pointing outside project must be rejected");
+        assert_eq!(err.code, crate::mcp::protocol::ERR_INVALID_PARAMS);
+
+        cleanup_tmp(&root);
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn resolve_known_project_rejects_symlinked_prism_dir_escaping_owner() {
+        use std::os::unix::fs::symlink;
+
+        let root = temp_workspace("symlink-prism");
+        let project = root.join("proj");
+        let outside = root.join("outside");
+        let outside_slug = outside.join("variants").join("escape");
+        std::fs::create_dir_all(&project).expect("create project dir");
+        std::fs::create_dir_all(&outside_slug).expect("create outside variant dir");
+
+        symlink(&outside, project.join(".prism")).expect("create escaping .prism symlink");
+
+        let db = db_with_registered_project(&project);
+        let escaped_variant = project.join(".prism").join("variants").join("escape");
+        let err = resolve_known_project_blocking(&db, &escaped_variant.to_string_lossy())
+            .expect_err("symlinked .prism pointing outside project must be rejected");
+        assert_eq!(err.code, crate::mcp::protocol::ERR_INVALID_PARAMS);
+
+        cleanup_tmp(&root);
     }
 }

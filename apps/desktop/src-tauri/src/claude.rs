@@ -5577,7 +5577,7 @@ mod tests {
         }
     }
 
-    #[cfg(not(target_os = "windows"))]
+    #[cfg(target_os = "macos")]
     #[test]
     fn elevation_script_survives_applescript_embedding() {
         // The script text is embedded in an AppleScript double-quoted literal;

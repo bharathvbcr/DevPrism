@@ -172,17 +172,29 @@ The hook is set up automatically when you run `bun install`.
 
 ### CI
 
-A GitHub Actions workflow runs `biome ci`, `cargo fmt --check`, and `cargo clippy --all-targets -- -D warnings` on every pull request and push to `main`, and the Linux desktop release build runs the same Rust format and Clippy checks before packaging. PRs that fail lint checks cannot be merged.
+A GitHub Actions workflow (`.github/workflows/lint.yml`) runs parallel jobs on every pull request and push to `main`:
+
+- **`lint`** — runs `bun run biome ci`, `bun run docs:verify --verbose`, `bun run agents:verify:all`, and an advisory benchmark smoke.
+- **`frontend-test`** — runs `bun run --filter=@devprism/desktop build` (`tsc -b && vite build`) and `bun run --filter=@devprism/desktop test` (`vitest run`).
+- **`rust-lint`** — runs `cargo fmt --check` and `cargo clippy --all-targets -- -D warnings`.
+- **`rust-test`** — runs `cargo test` in `apps/desktop/src-tauri`.
+
+To reproduce CI checks locally before opening a PR, run:
+
+```bash
+bun run ci:local
+cd apps/desktop/src-tauri && cargo test
+```
 
 ## Pull Request Process
 
 1. Fork the repository
 2. Create a feature branch (`git checkout -b feat/my-feature`)
 3. Make your changes
-4. Run tests: `bun run test` (frontend) and `cargo test` (Rust)
+4. Run local CI checks: `bun run ci:local` (lint, contracts, frontend build, and Vitest) and `cd apps/desktop/src-tauri && cargo test` (Rust)
 5. Commit — the pre-commit hook will auto-fix lint issues on staged files
 6. Push to your fork and open a PR
-7. CI will verify lint and tests pass
+7. CI will verify `lint`, `frontend-test`, and `rust-test` pass in parallel
 
 ### Commit Convention
 

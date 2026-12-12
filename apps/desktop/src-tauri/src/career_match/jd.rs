@@ -664,6 +664,18 @@ pub fn skills_in_text(text: &str) -> Vec<String> {
     out
 }
 
+/// Precomputed `(skill, lowercased_variants)` table for `VOCABULARY`.
+fn vocabulary_variants() -> &'static [(&'static str, Vec<String>)] {
+    static CACHE: std::sync::OnceLock<Vec<(&'static str, Vec<String>)>> =
+        std::sync::OnceLock::new();
+    CACHE.get_or_init(|| {
+        VOCABULARY
+            .iter()
+            .map(|&skill| (skill, super::text::skill_variants(skill)))
+            .collect()
+    })
+}
+
 /// Extract a canonical [`JdProfile`] from raw JD text.
 pub fn extract_profile(jd_text: &str) -> JdExtraction {
     let mut must: Vec<String> = Vec::new();
@@ -674,6 +686,7 @@ pub fn extract_profile(jd_text: &str) -> JdExtraction {
 
     let mut section = Section::Preamble;
     let mut seen_content_section = false;
+    let vocab = vocabulary_variants();
     for line in jd_text.lines() {
         if let Some(mut next) = heading_for(line) {
             // A footer heading ahead of every content section is a header line
@@ -706,14 +719,24 @@ pub fn extract_profile(jd_text: &str) -> JdExtraction {
             continue;
         }
 
-        for skill in VOCABULARY {
-            if !text_covers_skill(line, skill) {
+        let lower_line = line.trim().to_lowercase();
+        if lower_line.is_empty() {
+            continue;
+        }
+        let target = match section {
+            Section::MustHave => &mut must,
+            Section::NiceToHave => &mut nice,
+            _ => &mut ats,
+        };
+        for (skill, variants) in vocab {
+            if target.iter().any(|s| s.eq_ignore_ascii_case(skill)) {
                 continue;
             }
-            match section {
-                Section::MustHave => push_unique(&mut must, skill),
-                Section::NiceToHave => push_unique(&mut nice, skill),
-                _ => push_unique(&mut ats, skill),
+            if variants
+                .iter()
+                .any(|v| super::text::contains_at_boundary(&lower_line, v))
+            {
+                push_unique(target, skill);
             }
         }
     }

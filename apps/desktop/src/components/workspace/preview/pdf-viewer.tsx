@@ -22,6 +22,7 @@ import { getMupdfClient } from "@/lib/mupdf/mupdf-client";
 import { expandSearchTerms, canUseAiAssist } from "@/lib/ai-assist";
 import { useSettingsStore } from "@/stores/settings-store";
 import { LOCAL_ZOOM_SHORTCUTS_ATTR } from "@/lib/app-zoom";
+import { useScopedShortcut } from "../workspace-focus-context";
 import { Skeleton } from "@/components/ui/skeleton";
 import { MupdfPage, type PageAnnotation } from "./mupdf-page";
 import {
@@ -607,43 +608,41 @@ export function PdfViewer({
     aiSemanticSearch,
   ]);
 
-  // Ctrl/Cmd+F opens the in-PDF search; Escape closes it — scoped to focus inside the PDF pane.
-  useEffect(() => {
-    if (!isActive) return;
-    const onKey = (e: KeyboardEvent) => {
-      const target = e.target;
-      const targetNode =
-        target instanceof Node &&
-        target !== document &&
-        target !== document.body &&
-        target !== document.documentElement
-          ? target
-          : document.activeElement;
-      const isFocusedInPdf =
-        targetNode instanceof Node &&
-        Boolean(pdfRootRef.current?.contains(targetNode));
+  // Ctrl/Cmd+F opens the in-PDF search; Escape closes it — routed through the
+  // workspace focus scope so inactive keep-alive instances never intercept keys.
+  useScopedShortcut({
+    scope: "preview",
+    enabled: isActive,
+    allowEditable: true,
+    allowDocumentFallback: true,
+    containerRef: pdfRootRef,
+    match: (e) =>
+      (e.metaKey || e.ctrlKey) &&
+      !e.shiftKey &&
+      !e.altKey &&
+      (e.key === "f" || e.key === "F"),
+    handler: (e) => {
+      e.preventDefault();
+      e.stopPropagation();
+      setSearchOpen(true);
+      requestAnimationFrame(() => {
+        searchInputRef.current?.focus();
+        searchInputRef.current?.select();
+      });
+    },
+  });
 
-      if (
-        (e.metaKey || e.ctrlKey) &&
-        !e.shiftKey &&
-        !e.altKey &&
-        (e.key === "f" || e.key === "F")
-      ) {
-        if (!isFocusedInPdf) return;
-        e.preventDefault();
-        e.stopPropagation();
-        setSearchOpen(true);
-        requestAnimationFrame(() => {
-          searchInputRef.current?.focus();
-          searchInputRef.current?.select();
-        });
-      } else if (e.key === "Escape" && searchOpen && isFocusedInPdf) {
-        setSearchOpen(false);
-      }
-    };
-    window.addEventListener("keydown", onKey, true);
-    return () => window.removeEventListener("keydown", onKey, true);
-  }, [isActive, searchOpen]);
+  useScopedShortcut({
+    scope: "preview",
+    enabled: isActive && searchOpen,
+    allowEditable: true,
+    allowDocumentFallback: false,
+    containerRef: pdfRootRef,
+    match: (e) => e.key === "Escape",
+    handler: () => {
+      setSearchOpen(false);
+    },
+  });
 
   // Group matches by page so each MupdfPage receives only its own highlights.
   const highlightsByPage = useMemo(() => {

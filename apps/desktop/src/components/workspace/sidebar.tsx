@@ -9,6 +9,7 @@ import {
 } from "react";
 import { formatAppVersionLabel, useAppVersion } from "@/hooks/use-app-version";
 import { useSpaceFeatures } from "@/hooks/use-space-features";
+import { useScopedShortcut } from "./workspace-focus-context";
 import {
   FileTextIcon,
   FolderIcon,
@@ -1133,21 +1134,17 @@ export function Sidebar({
     }
   }, [deleteFile, deleteFolder, isDeletingSelection, pendingDeleteItems]);
 
-  useEffect(() => {
-    const handleDeleteKey = (event: KeyboardEvent) => {
-      if (event.key !== "Delete" && event.key !== "Backspace") return;
-      if (event.ctrlKey || event.metaKey || event.altKey) return;
-
-      const active = document.activeElement;
-      if (
-        active &&
-        (active.tagName === "INPUT" ||
-          active.tagName === "TEXTAREA" ||
-          (active as HTMLElement).isContentEditable)
-      ) {
-        return;
-      }
-
+  useScopedShortcut({
+    scope: "sidebar",
+    enabled: !collapsed && activeSection === "files",
+    allowEditable: false,
+    allowDocumentFallback: false,
+    match: (event) =>
+      (event.key === "Delete" || event.key === "Backspace") &&
+      !event.ctrlKey &&
+      !event.metaKey &&
+      !event.altKey,
+    handler: (event) => {
       const selectedItems = selectedItemsFromKeys(selectedItemKeys);
       if (selectedItems.length > 0) {
         event.preventDefault();
@@ -1159,16 +1156,8 @@ export function Sidebar({
         event.preventDefault();
         requestDeleteItems([{ type: "file", path: activeFileId }]);
       }
-    };
-
-    window.addEventListener("keydown", handleDeleteKey);
-    return () => window.removeEventListener("keydown", handleDeleteKey);
-  }, [
-    activeFileId,
-    requestDeleteItems,
-    selectedItemKeys,
-    selectedItemsFromKeys,
-  ]);
+    },
+  });
 
   // dnd-kit drag-and-drop (uses PointerSensor — works in Tauri WKWebView).
   // Hold-to-drag: a plain click always switches the file (it can never be

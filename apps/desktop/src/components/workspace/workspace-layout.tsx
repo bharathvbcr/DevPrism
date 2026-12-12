@@ -1,26 +1,31 @@
-import {
-  useCallback,
-  useEffect,
-  useLayoutEffect,
-  useRef,
-  useState,
-} from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
   Panel,
   PanelGroup,
   type ImperativePanelHandle,
 } from "react-resizable-panels";
-import { Sidebar } from "./sidebar";
+import {
+  Sidebar,
+  SIDEBAR_SECTIONS,
+  SIDEBAR_SECTION_STORAGE_KEY,
+  isSidebarSection,
+  readStoredSidebarSection,
+  type SidebarSection,
+} from "./sidebar";
 import { LatexEditor } from "./editor/latex-editor";
 import { RichLatexEditor } from "./editor/rich/rich-latex-editor";
 import { ArtifactPreview } from "./preview/artifact-preview";
 import { WorkspacePanelResizeHandle } from "./panel-resize-handle";
 import { WorkspaceLoadingSkeleton } from "./workspace-loading-skeleton";
 import { WorkspaceBannerBar } from "./workspace-banner-bar";
-import { CommandPalette } from "@/components/command-palette";
+import {
+  CommandPalette,
+  OPEN_SIDEBAR_SECTION_EVENT,
+} from "@/components/command-palette";
 import { ClaudeChatDrawer } from "@/components/claude-chat/claude-chat-drawer";
 import { EditorTabStrip } from "./editor-tab-strip";
 import { ProblemsDock } from "./problems-dock";
+import { useCommentsStore } from "@/stores/comments-store";
 import { useDocumentStore } from "@/stores/document-store";
 import { useEditorViewModeStore } from "@/stores/editor-view-mode-store";
 import { usePreviewStore } from "@/stores/preview-store";
@@ -40,21 +45,10 @@ import {
   getAllTypstDiagnostics,
   typstDiagnosticsRegistry,
 } from "@/lib/typst-diagnostics";
-import {
-  FolderIcon,
-  ListTreeIcon,
-  BriefcaseIcon,
-  AlertCircleIcon,
-  MessageCircleIcon,
-  SettingsIcon,
-} from "lucide-react";
+import { AlertCircleIcon, MessageCircleIcon, SettingsIcon } from "lucide-react";
 import { cn } from "@/lib/utils";
 
-export type ActivityView =
-  | "explorer"
-  | "outline"
-  | "resume-organizer"
-  | "problems";
+export type ActivityView = SidebarSection;
 
 export function allocatePanels(sidebarPct: number, problemsPct: number) {
   const clampedSidebar = Math.min(Math.max(sidebarPct, 15), 30);
@@ -71,8 +65,6 @@ export function allocatePanels(sidebarPct: number, problemsPct: number) {
 const SIDEBAR_DEFAULT_SIZE = 15;
 const EDITOR_PREVIEW_DEFAULT_SIZE = 42.5;
 const SIDEBAR_MIN_SIZE = 10;
-const SIDEBAR_COLLAPSED_WIDTH_PX = 48;
-const SIDEBAR_COLLAPSED_SIZE_FALLBACK = 8;
 const SIDEBAR_ANIMATION_MS = 280;
 
 function easeInOutSmooth(progress: number) {
@@ -97,29 +89,39 @@ export function WorkspaceLayout() {
   const showWorkspaceBanner = useWorkspaceBannerStore((s) => s.show);
   const dismissWorkspaceBanner = useWorkspaceBannerStore((s) => s.dismiss);
   const workspaceRef = useRef<HTMLDivElement>(null);
+  const activityTabsRef = useRef<HTMLDivElement>(null);
   const sidebarPanelRef = useRef<ImperativePanelHandle>(null);
   const editorPanelRef = useRef<ImperativePanelHandle>(null);
   const previewPanelRef = useRef<ImperativePanelHandle>(null);
   const sidebarAnimationFrameRef = useRef<number | null>(null);
   const sidebarAnimatingRef = useRef(false);
-  const collapsedSizeRafRef = useRef<number | null>(null);
   const expandedSidebarSizeRef = useRef(SIDEBAR_DEFAULT_SIZE);
   const [sidebarCollapsed, setSidebarCollapsed] = useState(false);
-  const [sidebarCollapsedSize, setSidebarCollapsedSize] = useState(
-    SIDEBAR_COLLAPSED_SIZE_FALLBACK,
-  );
+  const sidebarCollapsedRef = useRef(false);
   const [codeVisible, setCodeVisible] = useState(true);
   const assistantPanelRef = useRef<ImperativePanelHandle>(null);
-  const [activePanel, setActivePanel] = useState<ActivityView | null>(
-    "explorer",
+  const [activeSection, setActiveSection] = useState<SidebarSection>(
+    readStoredSidebarSection,
   );
   const [problemsDockOpen, setProblemsDockOpen] = useState(false);
   const [assistantOpen, setAssistantOpen] = useState(false);
   const [diagnosticCount, setDiagnosticCount] = useState(0);
 
+  const openCommentCount = useCommentsStore(
+    (s) => s.comments.filter((c) => c.status === "open").length,
+  );
+
   const anyStreaming = useClaudeChatStore((s) =>
     s.tabs.some((t) => t.isStreaming),
   );
+
+  useEffect(() => {
+    try {
+      localStorage.setItem(SIDEBAR_SECTION_STORAGE_KEY, activeSection);
+    } catch {
+      // ignore persistence failures
+    }
+  }, [activeSection]);
 
   useEffect(() => {
     const updateDiags = () => {
@@ -139,35 +141,6 @@ export function WorkspaceLayout() {
       window.removeEventListener(CHAT_DRAWER_TOGGLE_EVENT, onToggle);
       window.removeEventListener(CHAT_DRAWER_OPEN_EVENT, onOpen);
     };
-  }, []);
-
-  const togglePanel = useCallback(
-    (panel: ActivityView) => {
-      if (panel === "problems") {
-        setProblemsDockOpen((prev) => !prev);
-        setActivePanel((curr) => (curr === "problems" ? null : "problems"));
-        return;
-      }
-
-      if (activePanel === panel) {
-        setActivePanel(null);
-        setSidebarCollapsed(true);
-      } else {
-        setActivePanel(panel);
-        setSidebarCollapsed(false);
-      }
-    },
-    [activePanel],
-  );
-
-  const getCollapsedSidebarSize = useCallback(() => {
-    const workspaceWidth =
-      workspaceRef.current?.clientWidth ?? window.innerWidth;
-    if (!workspaceWidth) return SIDEBAR_COLLAPSED_SIZE_FALLBACK;
-    return Math.min(
-      18,
-      Math.max(2.5, (SIDEBAR_COLLAPSED_WIDTH_PX / workspaceWidth) * 100),
-    );
   }, []);
 
   const animateSidebarToSize = useCallback((targetSize: number) => {
@@ -194,7 +167,12 @@ export function WorkspaceLayout() {
         return;
       }
 
-      sidebarPanel.resize(targetSize);
+      if (targetSize <= 0) {
+        sidebarPanel.collapse?.();
+        sidebarPanel.resize(0);
+      } else {
+        sidebarPanel.resize(targetSize);
+      }
       sidebarAnimationFrameRef.current = null;
       sidebarAnimatingRef.current = false;
     };
@@ -204,29 +182,110 @@ export function WorkspaceLayout() {
 
   const setSidebarPaneCollapsed = useCallback(
     (nextCollapsed: boolean) => {
+      sidebarCollapsedRef.current = nextCollapsed;
+      setSidebarCollapsed(nextCollapsed);
+
       const sidebarPanel = sidebarPanelRef.current;
       if (!sidebarPanel) return;
 
       if (!nextCollapsed) {
-        setSidebarCollapsed(false);
         animateSidebarToSize(expandedSidebarSizeRef.current);
       } else {
-        const collapsedSize = getCollapsedSidebarSize();
         const currentSize = sidebarPanel.getSize();
-        if (currentSize >= SIDEBAR_MIN_SIZE) {
+        if (!sidebarAnimatingRef.current && currentSize >= SIDEBAR_MIN_SIZE) {
           expandedSidebarSizeRef.current = currentSize;
         }
-        setSidebarCollapsedSize(collapsedSize);
-        setSidebarCollapsed(true);
-        animateSidebarToSize(collapsedSize);
+        animateSidebarToSize(0);
       }
     },
-    [animateSidebarToSize, getCollapsedSidebarSize],
+    [animateSidebarToSize],
   );
 
   const toggleSidebarCollapsed = useCallback(() => {
-    setSidebarPaneCollapsed(!sidebarCollapsed);
-  }, [setSidebarPaneCollapsed, sidebarCollapsed]);
+    setSidebarPaneCollapsed(!sidebarCollapsedRef.current);
+  }, [setSidebarPaneCollapsed]);
+
+  const handleActivitySectionClick = useCallback(
+    (section: SidebarSection) => {
+      if (activeSection === section && !sidebarCollapsedRef.current) {
+        setSidebarPaneCollapsed(true);
+        return;
+      }
+      setActiveSection(section);
+      if (sidebarCollapsedRef.current) {
+        setSidebarPaneCollapsed(false);
+      }
+    },
+    [activeSection, setSidebarPaneCollapsed],
+  );
+
+  const handleSectionChange = useCallback((nextSection: SidebarSection) => {
+    setActiveSection(nextSection);
+  }, []);
+
+  const handleActivityTabKeyDown = useCallback(
+    (event: React.KeyboardEvent<HTMLDivElement>) => {
+      const navKeys = [
+        "ArrowLeft",
+        "ArrowRight",
+        "ArrowUp",
+        "ArrowDown",
+        "Home",
+        "End",
+      ];
+      if (!navKeys.includes(event.key)) return;
+      event.preventDefault();
+
+      const count = SIDEBAR_SECTIONS.length;
+      const current = SIDEBAR_SECTIONS.findIndex((s) => s.id === activeSection);
+      let next = current;
+      if (event.key === "ArrowLeft" || event.key === "ArrowUp") {
+        next = (current - 1 + count) % count;
+      } else if (event.key === "ArrowRight" || event.key === "ArrowDown") {
+        next = (current + 1) % count;
+      } else if (event.key === "Home") {
+        next = 0;
+      } else if (event.key === "End") {
+        next = count - 1;
+      }
+
+      const nextId = SIDEBAR_SECTIONS[next].id;
+      setActiveSection(nextId);
+      if (sidebarCollapsedRef.current) {
+        setSidebarPaneCollapsed(false);
+      }
+      activityTabsRef.current
+        ?.querySelector<HTMLButtonElement>(`#sidebar-tab-${nextId}`)
+        ?.focus();
+    },
+    [activeSection, setSidebarPaneCollapsed],
+  );
+
+  // Open a sidebar section on request (e.g. from the command palette).
+  useEffect(() => {
+    const handler = (event: Event) => {
+      const detail = (event as CustomEvent).detail as
+        | { section?: string }
+        | undefined;
+      const nextSection = detail?.section;
+      if (nextSection && isSidebarSection(nextSection)) {
+        setActiveSection(nextSection);
+        if (sidebarCollapsedRef.current) {
+          setSidebarPaneCollapsed(false);
+        }
+      }
+    };
+    window.addEventListener(OPEN_SIDEBAR_SECTION_EVENT, handler);
+    return () =>
+      window.removeEventListener(OPEN_SIDEBAR_SECTION_EVENT, handler);
+  }, [setSidebarPaneCollapsed]);
+
+  const setSidebarVisible = useCallback(
+    (visible: boolean) => {
+      setSidebarPaneCollapsed(!visible);
+    },
+    [setSidebarPaneCollapsed],
+  );
 
   const resetSidebarSize = useCallback(() => {
     if (sidebarCollapsed) {
@@ -331,59 +390,32 @@ export function WorkspaceLayout() {
     showWorkspaceBanner,
   ]);
 
+  const layoutControls = useMemo(
+    () => ({
+      codeVisible,
+      pdfVisible: previewVisible,
+      sidebarVisible: !sidebarCollapsed,
+      setCodeVisible: setCodePaneVisible,
+      setPdfVisible: setPdfPaneVisible,
+      setSidebarVisible,
+    }),
+    [
+      codeVisible,
+      previewVisible,
+      setCodePaneVisible,
+      setPdfPaneVisible,
+      setSidebarVisible,
+      sidebarCollapsed,
+    ],
+  );
+
   useEffect(() => {
     return () => {
       if (sidebarAnimationFrameRef.current !== null) {
         window.cancelAnimationFrame(sidebarAnimationFrameRef.current);
       }
-      if (collapsedSizeRafRef.current !== null) {
-        window.cancelAnimationFrame(collapsedSizeRafRef.current);
-      }
     };
   }, []);
-
-  useLayoutEffect(() => {
-    const applyCollapsedSize = () => {
-      const nextSize = getCollapsedSidebarSize();
-      setSidebarCollapsedSize((prev) =>
-        Math.abs(prev - nextSize) < 0.05 ? prev : nextSize,
-      );
-
-      if (sidebarCollapsed && !sidebarAnimatingRef.current) {
-        const currentSize = sidebarPanelRef.current?.getSize();
-        if (
-          currentSize === undefined ||
-          Math.abs(currentSize - nextSize) >= 0.05
-        ) {
-          sidebarPanelRef.current?.resize(nextSize);
-        }
-      }
-    };
-
-    const scheduleCollapsedSizeUpdate = () => {
-      if (collapsedSizeRafRef.current !== null) return;
-      collapsedSizeRafRef.current = window.requestAnimationFrame(() => {
-        collapsedSizeRafRef.current = null;
-        applyCollapsedSize();
-      });
-    };
-
-    applyCollapsedSize();
-
-    const workspaceElement = workspaceRef.current;
-    if (!workspaceElement) return;
-
-    const resizeObserver = new ResizeObserver(scheduleCollapsedSizeUpdate);
-    resizeObserver.observe(workspaceElement);
-
-    return () => {
-      resizeObserver.disconnect();
-      if (collapsedSizeRafRef.current !== null) {
-        window.cancelAnimationFrame(collapsedSizeRafRef.current);
-        collapsedSizeRafRef.current = null;
-      }
-    };
-  }, [getCollapsedSidebarSize, sidebarCollapsed]);
 
   if (!initialized) {
     return <WorkspaceLoadingSkeleton />;
@@ -399,62 +431,62 @@ export function WorkspaceLayout() {
           aria-label="Activity Bar"
           className="z-20 flex w-12 shrink-0 select-none flex-col items-center justify-between border-border border-r bg-muted/30 py-2"
         >
+          <div
+            ref={activityTabsRef}
+            role="tablist"
+            aria-orientation="vertical"
+            aria-label="Workspace sections"
+            onKeyDown={handleActivityTabKeyDown}
+            className="flex flex-col items-center gap-1.5"
+          >
+            {SIDEBAR_SECTIONS.map((sectionItem) => {
+              const isSelected = activeSection === sectionItem.id;
+              const isActive = isSelected && !sidebarCollapsed;
+              const Icon = sectionItem.icon;
+              return (
+                <button
+                  key={sectionItem.id}
+                  id={`sidebar-tab-${sectionItem.id}`}
+                  type="button"
+                  role="tab"
+                  aria-selected={isActive}
+                  aria-controls={`sidebar-panel-${sectionItem.id}`}
+                  tabIndex={isSelected ? 0 : -1}
+                  aria-label={sectionItem.label}
+                  data-active={isActive}
+                  onClick={() => handleActivitySectionClick(sectionItem.id)}
+                  title={sectionItem.label}
+                  className={cn(
+                    "relative flex size-9 items-center justify-center rounded-md outline-none transition-colors focus-visible:ring-2 focus-visible:ring-ring",
+                    isActive
+                      ? "border-l-2 border-l-primary bg-accent font-medium text-accent-foreground"
+                      : "text-muted-foreground hover:bg-muted/80 hover:text-foreground",
+                  )}
+                >
+                  <Icon className="size-4" />
+                  {sectionItem.id === "comments" && openCommentCount > 0 && (
+                    <>
+                      <span className="absolute top-1.5 right-1.5 size-1.5 rounded-full bg-warning" />
+                      <span className="sr-only">
+                        {openCommentCount} open comments
+                      </span>
+                    </>
+                  )}
+                </button>
+              );
+            })}
+          </div>
+
           <div className="flex flex-col items-center gap-1.5">
             <button
               type="button"
-              aria-label="Files Explorer"
-              data-active={activePanel === "explorer" && !sidebarCollapsed}
-              onClick={() => togglePanel("explorer")}
-              title="Files Explorer"
-              className={cn(
-                "relative flex size-9 items-center justify-center rounded-md transition-colors",
-                activePanel === "explorer" && !sidebarCollapsed
-                  ? "border-l-2 border-l-primary bg-accent font-medium text-accent-foreground"
-                  : "text-muted-foreground hover:bg-muted/80 hover:text-foreground",
-              )}
-            >
-              <FolderIcon className="size-4" />
-            </button>
-            <button
-              type="button"
-              aria-label="Document Outline"
-              data-active={activePanel === "outline" && !sidebarCollapsed}
-              onClick={() => togglePanel("outline")}
-              title="Document Outline"
-              className={cn(
-                "relative flex size-9 items-center justify-center rounded-md transition-colors",
-                activePanel === "outline" && !sidebarCollapsed
-                  ? "border-l-2 border-l-primary bg-accent font-medium text-accent-foreground"
-                  : "text-muted-foreground hover:bg-muted/80 hover:text-foreground",
-              )}
-            >
-              <ListTreeIcon className="size-4" />
-            </button>
-            <button
-              type="button"
-              aria-label="Resume Organizer"
-              data-active={
-                activePanel === "resume-organizer" && !sidebarCollapsed
-              }
-              onClick={() => togglePanel("resume-organizer")}
-              title="Resume Organizer"
-              className={cn(
-                "relative flex size-9 items-center justify-center rounded-md transition-colors",
-                activePanel === "resume-organizer" && !sidebarCollapsed
-                  ? "border-l-2 border-l-primary bg-accent font-medium text-accent-foreground"
-                  : "text-muted-foreground hover:bg-muted/80 hover:text-foreground",
-              )}
-            >
-              <BriefcaseIcon className="size-4" />
-            </button>
-            <button
-              type="button"
               aria-label="Problems & Diagnostics"
+              aria-pressed={problemsDockOpen}
               data-active={problemsDockOpen}
-              onClick={() => togglePanel("problems")}
+              onClick={() => setProblemsDockOpen((prev) => !prev)}
               title="Problems & Diagnostics"
               className={cn(
-                "relative flex size-9 items-center justify-center rounded-md transition-colors",
+                "relative flex size-9 items-center justify-center rounded-md outline-none transition-colors focus-visible:ring-2 focus-visible:ring-ring",
                 problemsDockOpen
                   ? "border-l-2 border-l-primary bg-accent font-medium text-accent-foreground"
                   : "text-muted-foreground hover:bg-muted/80 hover:text-foreground",
@@ -467,17 +499,15 @@ export function WorkspaceLayout() {
                 </span>
               )}
             </button>
-          </div>
-
-          <div className="flex flex-col items-center gap-1.5">
             <button
               type="button"
               aria-label="Toggle AI Assistant"
+              aria-pressed={assistantOpen}
               data-active={assistantOpen}
               onClick={() => setAssistantOpen((prev) => !prev)}
               title="Toggle AI Assistant"
               className={cn(
-                "relative flex size-9 items-center justify-center rounded-md transition-colors",
+                "relative flex size-9 items-center justify-center rounded-md outline-none transition-colors focus-visible:ring-2 focus-visible:ring-ring",
                 assistantOpen
                   ? "border-l-2 border-l-primary bg-accent font-medium text-accent-foreground"
                   : "text-muted-foreground hover:bg-muted/80 hover:text-foreground",
@@ -496,7 +526,7 @@ export function WorkspaceLayout() {
               aria-label="Settings"
               onClick={() => dispatchOpenSettings()}
               title="Settings"
-              className="flex size-9 items-center justify-center rounded-md text-muted-foreground transition-colors hover:bg-muted/80 hover:text-foreground"
+              className="flex size-9 items-center justify-center rounded-md text-muted-foreground outline-none transition-colors hover:bg-muted/80 hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring"
             >
               <SettingsIcon className="size-4" />
             </button>
@@ -511,9 +541,15 @@ export function WorkspaceLayout() {
             minSize={SIDEBAR_MIN_SIZE}
             maxSize={25}
             collapsible
-            collapsedSize={sidebarCollapsedSize}
-            onCollapse={() => setSidebarCollapsed(true)}
-            onExpand={() => setSidebarCollapsed(false)}
+            collapsedSize={0}
+            onCollapse={() => {
+              sidebarCollapsedRef.current = true;
+              setSidebarCollapsed(true);
+            }}
+            onExpand={() => {
+              sidebarCollapsedRef.current = false;
+              setSidebarCollapsed(false);
+            }}
             onResize={(size) => {
               if (!sidebarAnimatingRef.current && size >= SIDEBAR_MIN_SIZE) {
                 expandedSidebarSizeRef.current = size;
@@ -524,29 +560,9 @@ export function WorkspaceLayout() {
             <Sidebar
               collapsed={sidebarCollapsed}
               onToggleCollapsed={toggleSidebarCollapsed}
-              section={
-                activePanel === "outline"
-                  ? "outline"
-                  : activePanel === "resume-organizer"
-                    ? "resume-organizer"
-                    : "files"
-              }
-              onSectionChange={(newSection) => {
-                if (newSection === "outline") setActivePanel("outline");
-                else if (newSection === "resume-organizer")
-                  setActivePanel("resume-organizer");
-                else if (newSection === "files") setActivePanel("explorer");
-                else setActivePanel(null);
-              }}
-              layoutControls={{
-                codeVisible,
-                pdfVisible: previewVisible,
-                sidebarVisible: !sidebarCollapsed,
-                setCodeVisible: setCodePaneVisible,
-                setPdfVisible: setPdfPaneVisible,
-                setSidebarVisible: (visible) =>
-                  setSidebarPaneCollapsed(!visible),
-              }}
+              section={activeSection}
+              onSectionChange={handleSectionChange}
+              layoutControls={layoutControls}
             />
           </Panel>
 

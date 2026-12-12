@@ -12,6 +12,7 @@ import {
 import { cn } from "@/lib/utils";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
+import { useActiveFileMeta } from "@/stores/document-selectors";
 import { useDocumentStore } from "@/stores/document-store";
 import { useClaudeChatStore } from "@/stores/claude-chat-store";
 import { parseCompileErrors } from "@/lib/latex-compiler";
@@ -71,7 +72,7 @@ export const ProblemsDock: React.FC<ProblemsDockProps> = ({
   const [typstDiags, setTypstDiags] = useState<TypstDiagnostic[]>([]);
   const compileError = useDocumentStore((s) => s.compileError);
   const activeFileId = useDocumentStore((s) => s.activeFileId);
-  const files = useDocumentStore((s) => s.files);
+  const activeFile = useActiveFileMeta();
 
   useEffect(() => {
     setTypstDiags(getAllTypstDiagnostics());
@@ -103,7 +104,6 @@ export const ProblemsDock: React.FC<ProblemsDockProps> = ({
 
     // LaTeX / general compile error
     if (compileError && list.length === 0) {
-      const activeFile = files.find((f) => f.id === activeFileId);
       const defaultFile =
         activeFile?.relativePath || activeFileId || "main.tex";
       const parsed = parseCompileErrors(compileError, defaultFile);
@@ -121,7 +121,7 @@ export const ProblemsDock: React.FC<ProblemsDockProps> = ({
     }
 
     return list;
-  }, [typstDiags, compileError, activeFileId, files]);
+  }, [typstDiags, compileError, activeFileId, activeFile]);
 
   const filteredDiagnostics = useMemo(() => {
     return allDiagnostics.filter((d) => {

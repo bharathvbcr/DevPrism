@@ -61,7 +61,11 @@ import {
   type DragStartEvent,
   type DragEndEvent,
 } from "@dnd-kit/core";
-import { useDocumentStore, type ProjectFile } from "@/stores/document-store";
+import {
+  type ProjectFileMeta,
+  useProjectFilesMeta,
+} from "@/stores/document-selectors";
+import { useDocumentStore } from "@/stores/document-store";
 import { useCareerStore } from "@/stores/career-store";
 import { useVariantsStore } from "@/stores/variants-store";
 import { useHistoryStore } from "@/stores/history-store";
@@ -137,7 +141,6 @@ import { open as openDialog } from "@tauri-apps/plugin-dialog";
 import { getCurrentWebview } from "@tauri-apps/api/webview";
 import { useUvSetupStore } from "@/stores/uv-setup-store";
 import { UvSetupDialog } from "@/components/uv-setup";
-import { triggerForwardSync } from "@/lib/forward-sync";
 import { createLogger } from "@/lib/debug/logger";
 
 const log = createLogger("sidebar");
@@ -187,40 +190,6 @@ export function readStoredSidebarSection(): SidebarSection {
   return "files";
 }
 
-// ─── Table of Contents ───
-
-interface TocItem {
-  level: number;
-  title: string;
-  line: number;
-}
-
-function parseTableOfContents(content: string): TocItem[] {
-  const lines = content.split("\n");
-  const toc: TocItem[] = [];
-  const sectionRegex =
-    /\\(section|subsection|subsubsection|chapter|part)\*?\s*\{([^}]*)\}/;
-  const levelMap: Record<string, number> = {
-    part: 0,
-    chapter: 1,
-    section: 2,
-    subsection: 3,
-    subsubsection: 4,
-  };
-  lines.forEach((line, index) => {
-    const match = line.match(sectionRegex);
-    if (match) {
-      const [, type, title] = match;
-      toc.push({
-        level: levelMap[type] ?? 2,
-        title: title.trim(),
-        line: index + 1,
-      });
-    }
-  });
-  return toc;
-}
-
 // ─── File Tree Builder ───
 
 interface TreeNode {
@@ -229,7 +198,7 @@ interface TreeNode {
   // "other" is a synthetic, non-draggable group that collects the non-.tex
   // files of a folder so the editable .tex sources stay uncluttered.
   type: "folder" | "file" | "other";
-  file?: ProjectFile;
+  file?: ProjectFileMeta;
   children: TreeNode[];
 }
 
@@ -316,7 +285,7 @@ function normalizeSelectionItems(items: FileTreeSelectionItem[]) {
 }
 
 function buildFileTree(
-  files: ProjectFile[],
+  files: ProjectFileMeta[],
   folders: string[],
   pinnedPaths: Set<string>,
   pinOrders: Map<string, number>,
@@ -419,7 +388,7 @@ function buildFileTree(
 
 // ─── File Icon ───
 
-function getFileIcon(file: ProjectFile) {
+function getFileIcon(file: ProjectFileMeta) {
   if (file.type === "image") return <ImageIcon className="size-4 shrink-0" />;
   if (file.type === "pdf")
     return <FileSpreadsheetIcon className="size-4 shrink-0" />;
@@ -572,7 +541,7 @@ export function Sidebar({
 }: SidebarProps) {
   const appVersion = useAppVersion();
   const projectRenameDescId = useId();
-  const files = useDocumentStore((s) => s.files);
+  const files = useProjectFilesMeta();
   const activeFileId = useDocumentStore((s) => s.activeFileId);
   const setActiveFile = useDocumentStore((s) => s.setActiveFile);
   const deleteFile = useDocumentStore((s) => s.deleteFile);
@@ -582,13 +551,6 @@ export function Sidebar({
   const createNewFile = useDocumentStore((s) => s.createNewFile);
   const createFolder = useDocumentStore((s) => s.createFolder);
   const importFiles = useDocumentStore((s) => s.importFiles);
-  const activeFileContent = useDocumentStore((s) => {
-    const active = s.files.find((f) => f.id === s.activeFileId);
-    return active?.content ?? "";
-  });
-  const requestJumpToPosition = useDocumentStore(
-    (s) => s.requestJumpToPosition,
-  );
   const requestRevealInTree = useDocumentStore((s) => s.requestRevealInTree);
   const _insertAtCursor = useDocumentStore((s) => s.insertAtCursor);
   const moveFile = useDocumentStore((s) => s.moveFile);
@@ -1414,50 +1376,6 @@ export function Sidebar({
     });
   }, []);
 
-  // Outline
-  const toc = useMemo(
-    () => parseTableOfContents(activeFileContent),
-    [activeFileContent],
-  );
-
-  // ─── Outline scroll-spy ───
-  // Char offset of each line start, so we can map the cursor to its section.
-  const lineStartOffsets = useMemo(() => {
-    const offsets: number[] = [];
-    let offset = 0;
-    for (const line of activeFileContent.split("\n")) {
-      offsets.push(offset);
-      offset += line.length + 1;
-    }
-    return offsets;
-  }, [activeFileContent]);
-  const cursorPosition = useDocumentStore((s) => s.cursorPosition);
-  const activeTocIndex = useMemo(() => {
-    let active = -1;
-    for (let i = 0; i < toc.length; i++) {
-      const start = lineStartOffsets[toc[i].line - 1] ?? 0;
-      if (start <= cursorPosition) active = i;
-      else break;
-    }
-    return active;
-  }, [toc, lineStartOffsets, cursorPosition]);
-
-  const _handleTocClick = useCallback(
-    (line: number) => {
-      const position = lineStartOffsets[line - 1] ?? 0;
-      requestJumpToPosition(position);
-      void triggerForwardSync({ line });
-    },
-    [lineStartOffsets, requestJumpToPosition],
-  );
-
-  // Keep the active outline entry scrolled into view while editing.
-  const activeTocRef = useRef<HTMLButtonElement>(null);
-  useEffect(() => {
-    if (activeSection !== "outline" || activeTocIndex < 0) return;
-    activeTocRef.current?.scrollIntoView({ block: "nearest" });
-  }, [activeTocIndex, activeSection]);
-
   // Check if a name already exists in the given folder
   // Case-insensitive on macOS/Windows (default case-insensitive filesystems)
   const isCaseInsensitiveFs =
@@ -1922,7 +1840,7 @@ export function Sidebar({
                 activeSection !== "outline" && "hidden",
               )}
             >
-              <OutlinePanel />
+              {activeSection === "outline" && <OutlinePanel />}
             </div>
 
             {/* Resume Organizer */}
@@ -2666,15 +2584,7 @@ function FileTreeNode({
         />
       )}
       <FileCommentBadge filePath={file.relativePath} />
-      {file.isDirty && (
-        <>
-          <span
-            className="size-2 shrink-0 rounded-full bg-primary"
-            title="Modified"
-          />
-          <span className="sr-only">Modified</span>
-        </>
-      )}
+      <FileDirtyIndicator fileId={file.id} />
     </>
   );
 
@@ -2826,6 +2736,22 @@ function FileTreeNode({
 // Small chip next to each file showing the open-comment count. Hidden when
 // there are no open comments. Click intentionally not handled separately —
 // the file row already handles selection.
+
+function FileDirtyIndicator({ fileId }: { fileId: string }) {
+  const isDirty = useDocumentStore(
+    (s) => s.files.find((f) => f.id === fileId)?.isDirty ?? false,
+  );
+  if (!isDirty) return null;
+  return (
+    <>
+      <span
+        className="size-2 shrink-0 rounded-full bg-primary"
+        title="Modified"
+      />
+      <span className="sr-only">Modified</span>
+    </>
+  );
+}
 
 function FileCommentBadge({ filePath }: { filePath: string }) {
   const count = useCommentsStore(
@@ -3068,7 +2994,7 @@ function DevPrismSkillsDialog({
   const [instructions, setInstructions] = useState("");
 
   // ── "Add a Markdown file as a skill" form ──
-  const files = useDocumentStore((s) => s.files);
+  const files = useProjectFilesMeta();
   const activeFileId = useDocumentStore((s) => s.activeFileId);
   const [addingMd, setAddingMd] = useState(false);
   const [mdFileId, setMdFileId] = useState<string>("");
@@ -3195,8 +3121,11 @@ function DevPrismSkillsDialog({
     try {
       // Prefer the in-memory content (reflects unsaved edits); fall back to disk
       // for large files whose content wasn't auto-loaded.
+      const storeFile = useDocumentStore
+        .getState()
+        .files.find((f) => f.id === file.id);
       const content =
-        file.content ?? (await readTexFileContent(file.absolutePath));
+        storeFile?.content ?? (await readTexFileContent(file.absolutePath));
       await invoke("create_skill_from_markdown", {
         projectPath,
         name: mdName.trim(),

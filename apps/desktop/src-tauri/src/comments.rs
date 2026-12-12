@@ -7,9 +7,8 @@
 // A small polling watcher emits a `comments-changed` event so external writes
 // (e.g. from a Claude Code session) appear live in the UI.
 
-use crate::plugins::path_guard::atomic_write;
+use crate::plugins::path_guard::{append_nofollow, atomic_write};
 use std::fs;
-use std::io::Write;
 use std::path::{Path, PathBuf};
 use std::sync::Mutex;
 
@@ -91,16 +90,8 @@ fn read_file_or_default(project_root: &str) -> Result<CommentsFile, String> {
 
 fn append_notification(project_root: &str, event: &serde_json::Value) -> Result<(), String> {
     let path = notifications_path(project_root);
-    if let Some(parent) = path.parent() {
-        fs::create_dir_all(parent).map_err(|e| format!("mkdir notif parent: {}", e))?;
-    }
-    let mut f = fs::OpenOptions::new()
-        .create(true)
-        .append(true)
-        .open(&path)
-        .map_err(|e| format!("open notif log: {}", e))?;
-    writeln!(f, "{}", event).map_err(|e| format!("write notif: {}", e))?;
-    Ok(())
+    let line = format!("{event}\n");
+    append_nofollow(&path, line.as_bytes()).map_err(|e| format!("append notif log: {e}"))
 }
 
 fn now_iso() -> String {
@@ -369,5 +360,109 @@ mod tests {
         let on_disk = fs::read_to_string(&comments).unwrap();
         assert!(on_disk.contains(&saved.id));
         assert!(on_disk.contains("note"));
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn notifications_append_does_not_follow_planted_symlink() {
+        let tmp = tempfile::tempdir().unwrap();
+        let outside = tempfile::tempdir().unwrap();
+        let victim = outside.path().join("victim.log");
+        fs::write(&victim, "ORIGINAL\n").unwrap();
+
+        let project = tmp.path();
+        let notif = project.join(".claudeprism").join("notifications.log");
+        fs::create_dir_all(notif.parent().unwrap()).unwrap();
+        std::os::unix::fs::symlink(&victim, &notif).unwrap();
+
+        let res = comments_add(AddCommentInput {
+            project_root: project.to_string_lossy().to_string(),
+            file_path: "main.tex".to_string(),
+            anchor: CommentAnchor {
+                line_start: 1,
+                line_end: 1,
+                char_start: 0,
+                char_end: 5,
+                quoted_text: "hello".to_string(),
+            },
+            ty: "comment".to_string(),
+            author: "verifier".to_string(),
+            comment: "inert-canary-comment".to_string(),
+            proposed_replacement: None,
+        });
+
+        assert!(res.is_err());
+        assert_eq!(fs::read_to_string(&victim).unwrap(), "ORIGINAL\n");
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn notifications_append_does_not_follow_planted_parent_symlink() {
+        let tmp = tempfile::tempdir().unwrap();
+        let outside = tempfile::tempdir().unwrap();
+        let project = tmp.path();
+        std::os::unix::fs::symlink(outside.path(), project.join(".claudeprism")).unwrap();
+
+        let res = append_notification(
+            &project.to_string_lossy(),
+            &serde_json::json!({ "type": "comment_added" }),
+        );
+        assert!(res.is_err());
+        assert!(!outside.path().join("notifications.log").exists());
+    }
+
+    #[test]
+    fn notifications_append_records_json_lines_for_regular_project() {
+        let tmp = tempfile::tempdir().unwrap();
+        let project_root = tmp.path().to_string_lossy().to_string();
+
+        let created = comments_add(AddCommentInput {
+            project_root: project_root.clone(),
+            file_path: "main.tex".to_string(),
+            anchor: CommentAnchor {
+                line_start: 1,
+                line_end: 1,
+                char_start: 0,
+                char_end: 5,
+                quoted_text: "hello".to_string(),
+            },
+            ty: "comment".to_string(),
+            author: "alice".to_string(),
+            comment: "check wording".to_string(),
+            proposed_replacement: None,
+        })
+        .unwrap();
+
+        comments_update(UpdateCommentInput {
+            project_root: project_root.clone(),
+            id: created.id.clone(),
+            patch: serde_json::json!({ "status": "resolved" }),
+        })
+        .unwrap();
+
+        comments_reply(AddReplyInput {
+            project_root: project_root.clone(),
+            id: created.id.clone(),
+            author: "bob".to_string(),
+            body: "looks good".to_string(),
+        })
+        .unwrap();
+
+        let log = fs::read_to_string(notifications_path(&project_root)).unwrap();
+        let lines: Vec<&str> = log.lines().collect();
+        assert_eq!(lines.len(), 3);
+        let types: Vec<String> = lines
+            .iter()
+            .map(|line| {
+                serde_json::from_str::<serde_json::Value>(line).unwrap()["type"]
+                    .as_str()
+                    .unwrap()
+                    .to_string()
+            })
+            .collect();
+        assert_eq!(
+            types,
+            vec!["comment_added", "comment_updated", "reply_added"]
+        );
     }
 }

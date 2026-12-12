@@ -22,6 +22,10 @@ import { getMupdfClient } from "@/lib/mupdf/mupdf-client";
 import { expandSearchTerms, canUseAiAssist } from "@/lib/ai-assist";
 import { useSettingsStore } from "@/stores/settings-store";
 import { LOCAL_ZOOM_SHORTCUTS_ATTR } from "@/lib/app-zoom";
+import {
+  LOCAL_FIND_SHORTCUTS_ATTR,
+  isEventWithinElement,
+} from "@/lib/dom-event-scope";
 import { Skeleton } from "@/components/ui/skeleton";
 import { MupdfPage, type PageAnnotation } from "./mupdf-page";
 import {
@@ -290,6 +294,7 @@ export function PdfViewer({
   onCapture,
   onCancelCapture,
 }: PdfViewerProps) {
+  const rootRef = useRef<HTMLDivElement>(null);
   const containerRef = useRef<HTMLDivElement>(null);
   const contentRef = useRef<HTMLDivElement>(null);
   // Keep the latest callbacks without re-subscribing observers each render.
@@ -610,7 +615,14 @@ export function PdfViewer({
   useEffect(() => {
     if (!isActive) return;
     const onKey = (e: KeyboardEvent) => {
-      if ((e.metaKey || e.ctrlKey) && (e.key === "f" || e.key === "F")) {
+      if (!isEventWithinElement(e, rootRef.current)) return;
+
+      if (
+        (e.metaKey || e.ctrlKey) &&
+        !e.shiftKey &&
+        !e.altKey &&
+        (e.key === "f" || e.key === "F")
+      ) {
         e.preventDefault();
         e.stopPropagation();
         setSearchOpen(true);
@@ -619,6 +631,8 @@ export function PdfViewer({
           searchInputRef.current?.select();
         });
       } else if (e.key === "Escape" && searchOpen) {
+        e.preventDefault();
+        e.stopPropagation();
         setSearchOpen(false);
       }
     };
@@ -1597,7 +1611,11 @@ export function PdfViewer({
       : null;
 
   return (
-    <div className="relative flex min-h-0 flex-1 flex-col">
+    <div
+      ref={rootRef}
+      {...{ [LOCAL_FIND_SHORTCUTS_ATTR]: "true" }}
+      className="relative flex min-h-0 flex-1 flex-col"
+    >
       {searchOpen && (
         <div className="absolute top-3 right-3 z-30 flex items-center gap-1 rounded-lg border border-border bg-background/95 px-2 py-1 shadow-lg backdrop-blur">
           <SearchIcon className="size-3.5 shrink-0 text-muted-foreground" />

@@ -63,6 +63,7 @@ import { useDocumentStore, type ProjectFile } from "@/stores/document-store";
 import { useCareerStore } from "@/stores/career-store";
 import { useVariantsStore } from "@/stores/variants-store";
 import { dispatchOpenSettings } from "@/lib/home-flow-events";
+import { shouldHandleSidebarDeleteKey } from "@/lib/dom-event-scope";
 import { useHistoryStore } from "@/stores/history-store";
 import {
   useFileMarksStore,
@@ -1197,16 +1198,8 @@ export function Sidebar({
 
   useEffect(() => {
     const handleDeleteKey = (event: KeyboardEvent) => {
-      if (event.key !== "Delete" && event.key !== "Backspace") return;
-      if (event.ctrlKey || event.metaKey || event.altKey) return;
-
-      const active = document.activeElement;
-      if (
-        active &&
-        (active.tagName === "INPUT" ||
-          active.tagName === "TEXTAREA" ||
-          (active as HTMLElement).isContentEditable)
-      ) {
+      if (activeSection !== "files") return;
+      if (!shouldHandleSidebarDeleteKey(event, sidebarFilesRef.current)) {
         return;
       }
 
@@ -1227,6 +1220,7 @@ export function Sidebar({
     return () => window.removeEventListener("keydown", handleDeleteKey);
   }, [
     activeFileId,
+    activeSection,
     requestDeleteItems,
     selectedItemKeys,
     selectedItemsFromKeys,

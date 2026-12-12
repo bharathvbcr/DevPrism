@@ -54,6 +54,7 @@ import {
   type ProjectFile,
 } from "@/stores/document-store";
 import { createDebouncedContentPush } from "@/lib/editor/debounced-content-push";
+import { shouldHandleEditorFindShortcut } from "@/lib/dom-event-scope";
 import {
   useProposedChangesStore,
   type ProposedChange,
@@ -537,7 +538,7 @@ export function LatexEditor() {
 
   useEffect(() => {
     const handleKeyDown = (e: KeyboardEvent) => {
-      if ((e.metaKey || e.ctrlKey) && e.key === "f") {
+      if (shouldHandleEditorFindShortcut(e)) {
         e.preventDefault();
         setIsSearchOpen(true);
       }

@@ -1,4 +1,11 @@
-import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import {
+  useEffect,
+  useId,
+  useMemo,
+  useRef,
+  useState,
+  type ReactNode,
+} from "react";
 import {
   LayersIcon,
   ChevronDownIcon,
@@ -182,6 +189,7 @@ export function VersionSwitcher({
   const [jdTarget, setJdTarget] = useState<VariantInfo | null>(null);
   const [deleteTarget, setDeleteTarget] = useState<VariantInfo | null>(null);
   const [compareTarget, setCompareTarget] = useState<VariantInfo | null>(null);
+  const switchDescId = useId();
 
   if (!projectRoot || !ownerRoot) return null;
 
@@ -202,7 +210,7 @@ export function VersionSwitcher({
               switching && "opacity-60",
             )}
             title={labels.switchTitle}
-            aria-label={labels.switchTitle}
+            aria-describedby={switchDescId}
           >
             {switching ? (
               <Loader2Icon className="size-3.5 shrink-0 animate-spin" />
@@ -316,6 +324,9 @@ export function VersionSwitcher({
           </DropdownMenuItem>
         </DropdownMenuContent>
       </DropdownMenu>
+      <span id={switchDescId} className="sr-only">
+        {labels.switchTitle}
+      </span>
 
       {active?.jd.trim() && (
         <button

@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useId, useState } from "react";
 import {
   ChevronDownIcon,
   ChevronUpIcon,
@@ -77,6 +77,7 @@ export function ResumeBulletControls({
 }: ResumeBulletControlsProps) {
   const [showDiagnostics, setShowDiagnostics] = useState(false);
   const [showAllSuggestions, setShowAllSuggestions] = useState(false);
+  const suggestionDescBaseId = useId();
 
   const effectiveCount =
     blockItemCount != null && blockItemCount > currentCount
@@ -323,7 +324,7 @@ export function ResumeBulletControls({
                 type="button"
                 disabled={pending}
                 title={suggestion.title}
-                aria-label={suggestion.title}
+                aria-describedby={`${suggestionDescBaseId}-${suggestion.id}`}
                 onClick={() => onAiSuggestion(suggestion)}
                 className={cn(
                   "rounded-full border px-2 py-0.5 text-[10px] transition-colors",
@@ -339,6 +340,15 @@ export function ResumeBulletControls({
               </button>
             ))}
           </div>
+          {visibleSuggestions.map((suggestion) => (
+            <span
+              key={`desc-${suggestion.id}`}
+              id={`${suggestionDescBaseId}-${suggestion.id}`}
+              className="sr-only"
+            >
+              {suggestion.title}
+            </span>
+          ))}
           {hiddenSuggestionCount > 0 && !showAllSuggestions && (
             <button
               type="button"

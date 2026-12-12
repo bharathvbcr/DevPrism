@@ -211,11 +211,14 @@ export const ProposedChangesPanel: FC<ProposedChangesPanelProps> = ({
             onClick={onKeep}
             className="flex items-center justify-center gap-1 rounded-md bg-green-600/20 px-2.5 py-1 text-green-600 text-xs transition-colors hover:bg-green-600/30 dark:text-green-400"
             title={keepLabel}
-            aria-label={keepLabel}
           >
             <Check className="size-3.5" />
             <span className="whitespace-nowrap">{keepLabel}</span>
-            <kbd className="ml-1 rounded bg-green-600/20 px-1 py-0.5 font-mono text-[10px]">
+            {/* biome-ignore lint/a11y/noAriaHiddenOnFocusable: <kbd> is a non-focusable shortcut hint excluded from the button accessible name */}
+            <kbd
+              aria-hidden="true"
+              className="ml-1 rounded bg-green-600/20 px-1 py-0.5 font-mono text-[10px]"
+            >
               ⌘Y
             </kbd>
           </button>
@@ -224,11 +227,14 @@ export const ProposedChangesPanel: FC<ProposedChangesPanelProps> = ({
             onClick={onUndo}
             className="flex items-center justify-center gap-1 rounded-md bg-red-600/20 px-2.5 py-1 text-red-600 text-xs transition-colors hover:bg-red-600/30 dark:text-red-400"
             title={undoLabel}
-            aria-label={undoLabel}
           >
             <X className="size-3.5" />
             <span className="whitespace-nowrap">{undoLabel}</span>
-            <kbd className="ml-1 rounded bg-red-600/20 px-1 py-0.5 font-mono text-[10px]">
+            {/* biome-ignore lint/a11y/noAriaHiddenOnFocusable: <kbd> is a non-focusable shortcut hint excluded from the button accessible name */}
+            <kbd
+              aria-hidden="true"
+              className="ml-1 rounded bg-red-600/20 px-1 py-0.5 font-mono text-[10px]"
+            >
               ⌘N
             </kbd>
           </button>

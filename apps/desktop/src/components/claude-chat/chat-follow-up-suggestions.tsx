@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useId, useRef, useState } from "react";
 import { MessageCircleQuestionIcon, Loader2Icon } from "lucide-react";
 import { useClaudeChatStore } from "@/stores/claude-chat-store";
 import { useSpaceFeatures } from "@/hooks/use-space-features";
@@ -50,6 +50,7 @@ export function ChatFollowUpSuggestions({
   const [suggestions, setSuggestions] = useState<ContextSuggestion[]>([]);
   const [loading, setLoading] = useState(false);
   const [railOverflowing, setRailOverflowing] = useState(false);
+  const descBaseId = useId();
   const railRef = useRef<HTMLDivElement>(null);
   const requestIdRef = useRef(0);
   // Skip re-fetching when the underlying reply hasn't changed.
@@ -130,12 +131,12 @@ export function ChatFollowUpSuggestions({
             : undefined
         }
       >
-        {suggestions.map((s) => (
+        {suggestions.map((s, idx) => (
           <button
             key={`followup-${s.label}`}
             type="button"
             title={`${s.prompt} — Right-click to edit before sending`}
-            aria-label={s.prompt}
+            aria-describedby={`${descBaseId}-${idx}`}
             onClick={() => runPrompt(s.prompt, s.label)}
             onContextMenu={(e) => {
               e.preventDefault();
@@ -151,6 +152,15 @@ export function ChatFollowUpSuggestions({
           </button>
         ))}
       </div>
+      {suggestions.map((s, idx) => (
+        <span
+          key={`followup-desc-${s.label}`}
+          id={`${descBaseId}-${idx}`}
+          className="sr-only"
+        >
+          {s.prompt}
+        </span>
+      ))}
     </div>
   );
 }

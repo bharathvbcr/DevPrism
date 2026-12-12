@@ -215,7 +215,7 @@ export function VersionCompare({
                     type="button"
                     onClick={handleSummarize}
                     disabled={summarizing || combinedDiffText.length === 0}
-                    aria-label="Summarize version changes with AI"
+                    aria-label="Summarize changes with AI"
                     className={cn(
                       "inline-flex items-center gap-1.5 rounded-md border border-border/60 bg-background/80 px-2.5 py-1 text-xs transition-colors",
                       "text-muted-foreground hover:border-primary/40 hover:text-foreground",

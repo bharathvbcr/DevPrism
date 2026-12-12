@@ -13,10 +13,10 @@ import {
 import { generateBugReport } from "@/lib/debug/bug-report";
 
 const LEVEL_COLORS: Record<LogLevel, string> = {
-  debug: "text-neutral-400",
-  info: "text-blue-500",
-  warn: "text-yellow-500",
-  error: "text-red-500",
+  debug: "text-muted-foreground",
+  info: "text-info",
+  warn: "text-warning",
+  error: "text-destructive",
 };
 
 type Tab = "logs" | "system" | "visibility";
@@ -267,8 +267,8 @@ export function DebugPage() {
                 value={document.visibilityState}
                 valueClass={
                   document.visibilityState === "visible"
-                    ? "text-green-500"
-                    : "text-yellow-500"
+                    ? "text-success"
+                    : "text-warning"
                 }
               />
               <Row

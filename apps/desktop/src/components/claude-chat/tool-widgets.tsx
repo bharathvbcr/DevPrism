@@ -386,7 +386,7 @@ export const ToolGroupWidget: FC<{
         <span className="min-w-0 truncate text-muted-foreground">
           {allDone ? label : `${label}ing`}{" "}
           <span className="text-foreground/80">{tools.length}×</span>
-          <span className="text-muted-foreground/70"> — {summary}</span>
+          <span className="text-muted-foreground"> — {summary}</span>
         </span>
         <DisclosureChevron expanded={expanded} />
       </ToolRowButton>
@@ -558,7 +558,7 @@ const AskUserQuestionWidget: FC<{ input: any; result?: ContentBlock }> = ({
                             className={`size-3.5 ${
                               needsUserAnswer
                                 ? "text-blue-500/50"
-                                : "text-muted-foreground/40"
+                                : "text-muted-foreground"
                             }`}
                           />
                         )}
@@ -574,7 +574,7 @@ const AskUserQuestionWidget: FC<{ input: any; result?: ContentBlock }> = ({
                           {opt.label}
                         </span>
                         {opt.description && (
-                          <p className="mt-0.5 text-muted-foreground/70 text-xs">
+                          <p className="mt-0.5 text-muted-foreground text-xs">
                             {opt.description}
                           </p>
                         )}
@@ -719,9 +719,7 @@ const NativeAskUserWidget: FC<{
                   ) : (
                     <CircleIcon
                       className={`mt-0.5 size-3.5 shrink-0 ${
-                        canAnswer
-                          ? "text-blue-500/50"
-                          : "text-muted-foreground/40"
+                        canAnswer ? "text-blue-500/50" : "text-muted-foreground"
                       }`}
                     />
                   )}
@@ -763,7 +761,7 @@ const NativeAskUserWidget: FC<{
               value={text}
               onChange={(e) => setText(e.target.value)}
               placeholder="Type your answer…"
-              className="h-8 min-w-0 flex-1 rounded-md border border-blue-500/30 bg-background px-2 text-sm outline-none placeholder:text-muted-foreground/60 focus:border-blue-500/60"
+              className="h-8 min-w-0 flex-1 rounded-md border border-blue-500/30 bg-background px-2 text-sm outline-none placeholder:text-muted-foreground focus:border-blue-500/60"
             />
             <Button
               type="submit"
@@ -873,7 +871,7 @@ const TodoWriteWidget: FC<{ input: any; result?: ContentBlock }> = ({
       case "in_progress":
         return <ClockIcon className="size-3.5 animate-pulse text-blue-500" />;
       default:
-        return <CircleIcon className="size-3.5 text-muted-foreground/40" />;
+        return <CircleIcon className="size-3.5 text-muted-foreground" />;
     }
   };
 
@@ -990,7 +988,7 @@ export const ThinkingWidget: FC<{
             {streaming ? "Thinking…" : "Thought process"}
           </span>
           {!expanded && preview && (
-            <span className="truncate text-muted-foreground/70 text-xs italic">
+            <span className="truncate text-muted-foreground text-xs italic">
               {preview}
             </span>
           )}

@@ -2629,6 +2629,7 @@ export function LatexEditor() {
               label="Close history diff"
               variant="ghost"
               size="icon"
+              aria-label="Close history diff"
               className="size-6"
               onClick={handleHistoryClose}
               title="Close history diff"
@@ -3085,7 +3086,7 @@ function DiffLines({ diff }: { diff: FileDiff }) {
                     ? "text-red-500/50"
                     : entry.line.type === "add"
                       ? "text-green-500/50"
-                      : "text-muted-foreground/50"
+                      : "text-muted-foreground"
                 }`}
               >
                 {entry.line.type !== "add" ? entry.line.oldNum : ""}
@@ -3096,7 +3097,7 @@ function DiffLines({ diff }: { diff: FileDiff }) {
                     ? "text-red-500/50"
                     : entry.line.type === "add"
                       ? "text-green-500/50"
-                      : "text-muted-foreground/50"
+                      : "text-muted-foreground"
                 }`}
               >
                 {entry.line.type !== "del" ? entry.line.newNum : ""}
@@ -3109,7 +3110,7 @@ function DiffLines({ diff }: { diff: FileDiff }) {
                       ? "text-red-500/50"
                       : entry.line.type === "add"
                         ? "text-green-500/50"
-                        : "text-muted-foreground/30"
+                        : "text-muted-foreground"
                 }`}
               >
                 {entry.wordPair

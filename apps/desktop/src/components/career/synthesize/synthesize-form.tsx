@@ -123,13 +123,18 @@ export function SynthesizeForm({
       </section>
 
       <div className="grid gap-4 sm:grid-cols-2">
-        <FormField as="section" className="space-y-2" label="Persona">
+        <FormField
+          id="synth-persona"
+          as="section"
+          className="space-y-2"
+          label="Persona"
+        >
           <Select
             value={personaId || undefined}
             onValueChange={onPersonaIdChange}
             disabled={running || personas.length === 0}
           >
-            <SelectTrigger className="w-full">
+            <SelectTrigger id="synth-persona" className="w-full">
               <SelectValue placeholder="Select persona" />
             </SelectTrigger>
             <SelectContent>
@@ -147,13 +152,18 @@ export function SynthesizeForm({
           )}
         </FormField>
 
-        <FormField as="section" className="space-y-2" label="Template">
+        <FormField
+          id="synth-template"
+          as="section"
+          className="space-y-2"
+          label="Template"
+        >
           <Select
             value={templateId}
             onValueChange={onTemplateIdChange}
             disabled={running}
           >
-            <SelectTrigger className="w-full">
+            <SelectTrigger id="synth-template" className="w-full">
               <SelectValue placeholder="Select template" />
             </SelectTrigger>
             <SelectContent>
@@ -168,13 +178,18 @@ export function SynthesizeForm({
       </div>
 
       <div className="grid gap-4 sm:grid-cols-2">
-        <FormField as="section" className="space-y-2" label="Save as">
+        <FormField
+          id="synth-save-as"
+          as="section"
+          className="space-y-2"
+          label="Save as"
+        >
           <Select
             value={masterPath}
             onValueChange={onMasterPathChange}
             disabled={running}
           >
-            <SelectTrigger className="w-full">
+            <SelectTrigger id="synth-save-as" className="w-full">
               <SelectValue placeholder="Destination" />
             </SelectTrigger>
             <SelectContent>

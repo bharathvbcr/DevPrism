@@ -68,14 +68,10 @@ function formatRelativeTime(timestamp: number): string {
 }
 
 function snapshotTypeBadgeColor(message: string): string {
-  if (isAgentSnapshotMessage(message))
-    return "bg-violet-500/15 text-violet-600 dark:text-violet-400";
-  if (message.startsWith("[restore]"))
-    return "bg-amber-500/15 text-amber-600 dark:text-amber-400";
-  if (message.startsWith("[manual]"))
-    return "bg-blue-500/15 text-blue-600 dark:text-blue-400";
-  if (message.startsWith("[compile]"))
-    return "bg-green-500/15 text-green-600 dark:text-green-400";
+  if (isAgentSnapshotMessage(message)) return "bg-ai/15 text-ai";
+  if (message.startsWith("[restore]")) return "bg-warning/15 text-warning";
+  if (message.startsWith("[manual]")) return "bg-info/15 text-info";
+  if (message.startsWith("[compile]")) return "bg-success/15 text-success";
   return "bg-muted text-muted-foreground";
 }
 
@@ -418,11 +414,12 @@ function SnapshotRow({
             isSelected ? "bg-accent" : "hover:bg-accent/50",
           )}
         >
-          <button
-            className="flex min-w-0 flex-1 items-start py-2 pr-9 pl-2.5 text-left outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset"
-            onClick={onClick}
-          >
-            <div className="min-w-0 flex-1">
+          <div className="min-w-0 flex-1 py-2 pr-9 pl-2.5">
+            <button
+              type="button"
+              className="block w-full rounded-sm text-left outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset"
+              onClick={onClick}
+            >
               <div className="flex items-center gap-1">
                 <span
                   className={cn(
@@ -437,31 +434,6 @@ function SnapshotRow({
                 </span>
               </div>
 
-              {/* Labels */}
-              {snapshot.labels.length > 0 && (
-                <div className="mt-0.5 flex flex-wrap gap-0.5">
-                  {snapshot.labels.map((label) => (
-                    <span
-                      key={label}
-                      className="inline-flex items-center gap-0.5 rounded bg-secondary px-1.5 py-0.5 text-secondary-foreground text-xs"
-                    >
-                      <TagIcon className="size-2" />
-                      {label}
-                      <button
-                        aria-label={`Remove label ${label}`}
-                        className="ml-0.5 rounded-sm opacity-0 hover:text-destructive group-hover:opacity-100"
-                        onClick={(e) => {
-                          e.stopPropagation();
-                          onRemoveLabel(label);
-                        }}
-                      >
-                        <XIcon className="size-2" />
-                      </button>
-                    </span>
-                  ))}
-                </div>
-              )}
-
               {/* Changed files summary */}
               {hasFiles && (
                 <div className="mt-0.5 truncate text-muted-foreground text-xs">
@@ -470,8 +442,34 @@ function SnapshotRow({
                     .join(", ")}
                 </div>
               )}
-            </div>
-          </button>
+            </button>
+
+            {/* Labels */}
+            {snapshot.labels.length > 0 && (
+              <div className="mt-0.5 flex flex-wrap gap-0.5">
+                {snapshot.labels.map((label) => (
+                  <span
+                    key={label}
+                    className="inline-flex items-center gap-0.5 rounded bg-secondary px-1.5 py-0.5 text-secondary-foreground text-xs"
+                  >
+                    <TagIcon className="size-2" />
+                    {label}
+                    <button
+                      type="button"
+                      aria-label={`Remove label ${label}`}
+                      className="ml-0.5 rounded-sm opacity-0 hover:text-destructive focus-visible:opacity-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/50 group-hover:opacity-100"
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        onRemoveLabel(label);
+                      }}
+                    >
+                      <XIcon className="size-2" />
+                    </button>
+                  </span>
+                ))}
+              </div>
+            )}
+          </div>
           <DropdownMenu>
             <DropdownMenuTrigger asChild>
               <Button

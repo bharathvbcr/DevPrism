@@ -256,7 +256,7 @@ export function PersonalizationSettings({
                   Affiliation
                 </label>
                 <div className="relative">
-                  <Building2Icon className="absolute top-2.5 left-3 z-10 size-4 text-muted-foreground/60" />
+                  <Building2Icon className="absolute top-2.5 left-3 z-10 size-4 text-muted-foreground" />
                   <Input
                     id="user-affiliation-input"
                     type="text"
@@ -280,7 +280,7 @@ export function PersonalizationSettings({
                 Writing Style Preference
               </label>
               <div className="relative">
-                <PenToolIcon className="absolute top-2.5 left-3 z-10 size-4 text-muted-foreground/60" />
+                <PenToolIcon className="absolute top-2.5 left-3 z-10 size-4 text-muted-foreground" />
                 <Input
                   id="user-style-input"
                   type="text"
@@ -293,7 +293,7 @@ export function PersonalizationSettings({
                   disabled={!personalizationEnabled}
                 />
               </div>
-              <p className="mt-0.5 pl-1 text-[10px] text-muted-foreground/80">
+              <p className="mt-0.5 pl-1 text-[10px] text-muted-foreground">
                 The assistant will prioritize this tone/style when writing or
                 editing.
               </p>
@@ -340,7 +340,7 @@ export function PersonalizationSettings({
           >
             <div className="flex min-h-[2rem] flex-wrap gap-1.5 rounded-md border border-border/40 bg-secondary/30 p-2">
               {profile.researchInterests.length === 0 ? (
-                <span className="p-1 text-muted-foreground/60 text-xs italic">
+                <span className="p-1 text-muted-foreground text-xs italic">
                   No interests added yet. (Discovered automatically as you write
                   papers).
                 </span>
@@ -462,14 +462,14 @@ export function PersonalizationSettings({
                       </div>
                     )}
 
-                    <p className="text-[10px] text-muted-foreground/70">
+                    <p className="text-[10px] text-muted-foreground">
                       Based on {behavioral.interactionCount} on-device
                       interactions. This shapes AI tone, depth, and suggestions
                       automatically.
                     </p>
                   </div>
                 ) : (
-                  <p className="text-muted-foreground/60 text-xs italic">
+                  <p className="text-muted-foreground text-xs italic">
                     Keep using chat, suggestions, and compilations — DevPrism
                     will learn your preferences after a few interactions.
                   </p>
@@ -510,7 +510,7 @@ export function PersonalizationSettings({
                     </div>
                   </div>
                 ) : (
-                  <p className="text-muted-foreground/60 text-xs italic">
+                  <p className="text-muted-foreground text-xs italic">
                     Habits are tracked automatically when you run document
                     compilations.
                   </p>

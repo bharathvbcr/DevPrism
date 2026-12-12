@@ -229,7 +229,7 @@ export function BindJdDialog({
                       </p>
                     </div>
                     {ats !== null && (
-                      <span className="rounded-md bg-emerald-500/10 px-2 py-0.5 font-medium text-emerald-600 dark:text-emerald-400">
+                      <span className="rounded-md bg-success/10 px-2 py-0.5 font-medium text-success">
                         {ats}% ATS
                       </span>
                     )}

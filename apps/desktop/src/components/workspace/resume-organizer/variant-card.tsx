@@ -52,29 +52,29 @@ export function VariantCard({
   const getStatusBadgeClass = (status: string) => {
     switch (status.toLowerCase()) {
       case "applied":
-        return "bg-blue-500/10 text-blue-600 dark:text-blue-400 border-blue-500/20";
+        return "bg-info/10 text-info border-info/20";
       case "interview":
       case "interviewing":
-        return "bg-purple-500/10 text-purple-600 dark:text-purple-400 border-purple-500/20";
+        return "bg-ai/10 text-ai border-ai/20";
       case "offer":
-        return "bg-emerald-500/10 text-emerald-600 dark:text-emerald-400 border-emerald-500/20";
+        return "bg-success/10 text-success border-success/20";
       case "rejected":
-        return "bg-red-500/10 text-red-600 dark:text-red-400 border-red-500/20";
+        return "bg-destructive/10 text-destructive-tint-foreground border-destructive/20";
       case "archived":
-        return "bg-zinc-500/10 text-zinc-600 dark:text-zinc-400 border-zinc-500/20";
+        return "bg-muted/10 text-muted-foreground border-border/20";
       default:
-        return "bg-amber-500/10 text-amber-600 dark:text-amber-400 border-amber-500/20";
+        return "bg-warning/10 text-warning border-warning/20";
     }
   };
 
   const getAtsBadgeClass = (score: number) => {
     if (score >= 80) {
-      return "bg-emerald-500/10 text-emerald-600 dark:text-emerald-400 border-emerald-500/30";
+      return "bg-success/10 text-success border-success/30";
     }
     if (score >= 60) {
-      return "bg-amber-500/10 text-amber-600 dark:text-amber-400 border-amber-500/30";
+      return "bg-warning/10 text-warning border-warning/30";
     }
-    return "bg-rose-500/10 text-rose-600 dark:text-rose-400 border-rose-500/30";
+    return "bg-destructive/10 text-destructive-tint-foreground border-destructive/30";
   };
 
   const formattedDate = new Date(
@@ -104,13 +104,8 @@ export function VariantCard({
 
   return (
     <div
-      onClick={() => {
-        if (!isActive) {
-          switchTo(variant.id, { resetTabs: true });
-        }
-      }}
       className={cn(
-        "group relative flex cursor-pointer flex-col gap-2 rounded-lg border p-3 transition-all",
+        "group relative flex flex-col gap-2 rounded-lg border p-3 transition-all",
         isActive
           ? "border-primary bg-primary/5 shadow-xs"
           : "border-border bg-card hover:border-primary/50 hover:bg-muted/40",
@@ -118,8 +113,17 @@ export function VariantCard({
     >
       {/* Header: Name, slug, status & menu */}
       <div className="flex items-start justify-between gap-2">
-        <div className="min-w-0 flex-1">
-          <div className="flex flex-wrap items-center gap-1.5">
+        <button
+          type="button"
+          aria-pressed={isActive}
+          onClick={() => {
+            if (!isActive) {
+              switchTo(variant.id, { resetTabs: true });
+            }
+          }}
+          className="min-w-0 flex-1 cursor-pointer rounded-sm text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/50"
+        >
+          <span className="flex flex-wrap items-center gap-1.5">
             <span className="font-semibold text-xs leading-none tracking-tight">
               {variant.name}
             </span>
@@ -136,11 +140,11 @@ export function VariantCard({
                 {variant.seniority}
               </span>
             )}
-          </div>
-          <p className="mt-0.5 truncate font-mono text-[10px] text-muted-foreground">
+          </span>
+          <span className="mt-0.5 block truncate font-mono text-[10px] text-muted-foreground">
             {variant.id}
-          </p>
-        </div>
+          </span>
+        </button>
 
         <div className="flex shrink-0 items-center gap-1">
           {isActive ? (
@@ -168,6 +172,7 @@ export function VariantCard({
                 label={`Actions for ${variant.name}`}
                 variant="ghost"
                 size="icon"
+                aria-label={`Actions for ${variant.name}`}
                 className="size-6 text-muted-foreground"
                 onClick={(e) => e.stopPropagation()}
               >
@@ -232,13 +237,13 @@ export function VariantCard({
         <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-muted-foreground text-xs">
           {variant.company && (
             <div className="flex items-center gap-1">
-              <BuildingIcon className="size-3 text-muted-foreground/70" />
+              <BuildingIcon className="size-3 text-muted-foreground" />
               <span className="truncate">{variant.company}</span>
             </div>
           )}
           {variant.role && (
             <div className="flex items-center gap-1">
-              <UserIcon className="size-3 text-muted-foreground/70" />
+              <UserIcon className="size-3 text-muted-foreground" />
               <span className="truncate">{variant.role}</span>
             </div>
           )}
@@ -258,9 +263,7 @@ export function VariantCard({
               {variant.atsScore}% ATS
             </span>
           ) : (
-            <span className="text-[10px] text-muted-foreground/70">
-              Unscored
-            </span>
+            <span className="text-[10px] text-muted-foreground">Unscored</span>
           )}
 
           <span className="flex items-center gap-1 text-[10px] text-muted-foreground">

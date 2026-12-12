@@ -90,7 +90,9 @@ describe("Accessible form controls and icon buttons", () => {
     expect(screen.getByLabelText("Start (YYYY-MM)")).toBeTruthy();
     expect(screen.getByLabelText("End (blank = present)")).toBeTruthy();
     expect(screen.getByLabelText("Domains (comma-separated)")).toBeTruthy();
-    expect(screen.getByRole("button", { name: "Delete bullet" })).toBeTruthy();
+    expect(
+      screen.getByRole("button", { name: "Remove bullet 1" }),
+    ).toBeTruthy();
   });
 
   it("exposes accessible labels in CreateVariantDialog", () => {
@@ -120,9 +122,7 @@ describe("Accessible form controls and icon buttons", () => {
     ).toBeTruthy();
 
     fireEvent.change(filterInput, { target: { value: "undefined" } });
-    expect(
-      screen.getByRole("button", { name: "Clear problems filter" }),
-    ).toBeTruthy();
+    expect(screen.getByRole("button", { name: "Clear filter" })).toBeTruthy();
   });
 
   it("exposes accessible filter input and icon buttons in OutlinePanel", () => {

@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useId, useState } from "react";
 import { Button } from "@/components/ui/button";
 import { FormField } from "@/components/ui/form-field";
 import { Input } from "@/components/ui/input";
@@ -35,6 +35,7 @@ export function PersonaEditor({
   const [weightsRaw, setWeightsRaw] = useState(() =>
     formatSkillWeights(persona.skillWeights),
   );
+  const sectionOrderLabelId = useId();
 
   const update = <K extends keyof Persona>(key: K, value: Persona[K]) => {
     setDraft((prev) => ({ ...prev, [key]: value }));
@@ -109,8 +110,15 @@ export function PersonaEditor({
         />
       </FormField>
 
-      <div className="space-y-2">
-        <span className="block font-medium text-sm leading-none">
+      <div
+        role="group"
+        aria-labelledby={sectionOrderLabelId}
+        className="space-y-2"
+      >
+        <span
+          id={sectionOrderLabelId}
+          className="block font-medium text-sm leading-none"
+        >
           Section order
         </span>
         <p className="text-[11px] text-muted-foreground">

@@ -118,6 +118,11 @@ export function SelectionToolbar({
           value={input}
           onChange={(e) => setInput(e.target.value)}
           onKeyDown={handleKeyDown}
+          aria-label={
+            resumeBulletAdjust
+              ? "Describe how to reshape bullets"
+              : "Edit selection with AI"
+          }
           placeholder={
             resumeBulletAdjust
               ? "Or describe how to reshape these bullets…"

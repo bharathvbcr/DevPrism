@@ -16,6 +16,7 @@ import {
   DialogTitle,
 } from "@/components/ui/dialog";
 import { Button } from "@/components/ui/button";
+import { FormField } from "@/components/ui/form-field";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Textarea } from "@/components/ui/textarea";
@@ -364,7 +365,7 @@ export function AddKnowledgeDialog({
 
             <div className="space-y-1.5">
               <div className="flex items-center justify-between gap-2">
-                <Label>Paste content</Label>
+                <Label htmlFor="add-kb-paste-content">Paste content</Label>
                 <div className="flex gap-1">
                   {(
                     [
@@ -386,6 +387,7 @@ export function AddKnowledgeDialog({
                 </div>
               </div>
               <Textarea
+                id="add-kb-paste-content"
                 value={pasteText}
                 onChange={(e) => setPasteText(e.target.value)}
                 placeholder={
@@ -419,8 +421,7 @@ export function AddKnowledgeDialog({
           </>
         ) : (
           <>
-            <div className="space-y-1.5">
-              <Label>Paste points</Label>
+            <FormField label="Paste points">
               <Textarea
                 value={quickPoints}
                 onChange={(e) => {
@@ -433,10 +434,9 @@ export function AddKnowledgeDialog({
                 className="min-h-[120px] font-mono text-xs"
                 disabled={busy || distilling}
               />
-            </div>
+            </FormField>
 
-            <div className="space-y-1.5">
-              <Label>Target block</Label>
+            <FormField label="Target block">
               <Select
                 value={targetBlockId}
                 onValueChange={setTargetBlockId}
@@ -455,30 +455,27 @@ export function AddKnowledgeDialog({
                   ))}
                 </SelectContent>
               </Select>
-            </div>
+            </FormField>
 
             {targetBlockId === CREATE_NEW ? (
               <div className="grid gap-2 sm:grid-cols-2">
-                <div className="space-y-1.5 sm:col-span-2">
-                  <Label>New block title</Label>
+                <FormField label="New block title" className="sm:col-span-2">
                   <Input
                     value={newTitle}
                     onChange={(e) => setNewTitle(e.target.value)}
                     placeholder="Project or role title"
                     disabled={busy || distilling}
                   />
-                </div>
-                <div className="space-y-1.5">
-                  <Label>Organization</Label>
+                </FormField>
+                <FormField label="Organization">
                   <Input
                     value={newOrg}
                     onChange={(e) => setNewOrg(e.target.value)}
                     placeholder="Optional"
                     disabled={busy || distilling}
                   />
-                </div>
-                <div className="space-y-1.5">
-                  <Label>Kind</Label>
+                </FormField>
+                <FormField label="Kind">
                   <Select
                     value={newKind}
                     onValueChange={(v) => setNewKind(v as BlockKind)}
@@ -495,7 +492,7 @@ export function AddKnowledgeDialog({
                       ))}
                     </SelectContent>
                   </Select>
-                </div>
+                </FormField>
               </div>
             ) : null}
 

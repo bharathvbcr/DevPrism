@@ -6,6 +6,7 @@ import { useSettingsStore } from "@/stores/settings-store";
 import { PdfPreview } from "./pdf-preview";
 import ReactMarkdown from "react-markdown";
 import { ScrollArea } from "@/components/ui/scroll-area";
+import { IconButton } from "@/components/ui/icon-button";
 
 // Simple code block syntax highlighting could be added here if needed
 
@@ -79,14 +80,16 @@ function ArtifactSummarize({ content }: { content: string }) {
               <SparklesIcon className="size-3" />
               AI summary
             </span>
-            <button
-              type="button"
+            <IconButton
+              label="Dismiss"
+              variant="ghost"
+              size="icon-xs"
               onClick={dismiss}
               title="Dismiss"
-              className="rounded-sm p-0.5 text-muted-foreground transition-colors hover:text-foreground"
+              className="size-auto rounded-sm p-0.5 text-muted-foreground transition-colors hover:text-foreground"
             >
               <XIcon className="size-3.5" />
-            </button>
+            </IconButton>
           </div>
           <p className="whitespace-pre-wrap break-words leading-relaxed">
             {summary || "No summary available."}

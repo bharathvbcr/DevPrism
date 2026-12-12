@@ -647,6 +647,7 @@ function RenameDialog({
         </DialogHeader>
         <Input
           autoFocus
+          aria-label="Version name"
           value={name}
           onChange={(e) => setName(e.target.value)}
           onKeyDown={(e) => {

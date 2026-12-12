@@ -1622,6 +1622,7 @@ export function PdfViewer({
           <SearchIcon className="size-3.5 shrink-0 text-muted-foreground" />
           <input
             ref={searchInputRef}
+            aria-label="Find in document"
             value={searchQuery}
             onChange={(e) => setSearchQuery(e.target.value)}
             onKeyDown={(e) => {

@@ -11,6 +11,7 @@ import {
 } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { Button } from "@/components/ui/button";
+import { IconButton } from "@/components/ui/icon-button";
 import { Input } from "@/components/ui/input";
 import { useDocumentStore } from "@/stores/document-store";
 import { useClaudeChatStore } from "@/stores/claude-chat-store";
@@ -243,19 +244,21 @@ export const ProblemsDock: React.FC<ProblemsDockProps> = ({
           <div className="relative flex items-center">
             <SearchIcon className="pointer-events-none absolute left-2 size-3 text-muted-foreground" />
             <Input
+              aria-label="Filter problems"
               value={search}
               onChange={(e) => setSearch(e.target.value)}
               placeholder="Filter problems..."
               className="h-6 w-36 bg-background/80 pl-6 text-xs"
             />
             {search && (
-              <button
-                type="button"
+              <IconButton
+                label="Clear problems filter"
+                size="icon-xs"
                 onClick={() => setSearch("")}
-                className="absolute right-1 text-muted-foreground hover:text-foreground"
+                className="absolute right-1 size-4 p-0 text-muted-foreground hover:bg-transparent hover:text-foreground"
               >
                 <XIcon className="size-3" />
-              </button>
+              </IconButton>
             )}
           </div>
 
@@ -272,7 +275,8 @@ export const ProblemsDock: React.FC<ProblemsDockProps> = ({
             </Button>
           )}
 
-          <Button
+          <IconButton
+            label="Close Problems Dock"
             variant="ghost"
             size="sm"
             onClick={onToggle}
@@ -280,7 +284,7 @@ export const ProblemsDock: React.FC<ProblemsDockProps> = ({
             title="Close Problems Dock"
           >
             <ChevronDownIcon className="size-3.5" />
-          </Button>
+          </IconButton>
         </div>
       </div>
 

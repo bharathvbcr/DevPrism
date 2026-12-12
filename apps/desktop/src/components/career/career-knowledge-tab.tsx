@@ -10,6 +10,7 @@ import {
 } from "lucide-react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
+import { IconButton } from "@/components/ui/icon-button";
 import { Badge } from "@/components/ui/badge";
 import { ConfirmDialog } from "@/components/ui/confirm-dialog";
 import { ScrollArea } from "@/components/ui/scroll-area";
@@ -463,7 +464,7 @@ export function CareerKnowledgeTab() {
 
         <div className="space-y-1.5">
           <div className="flex items-center justify-between gap-2">
-            <Label>Paste content</Label>
+            <Label htmlFor="kb-paste-content">Paste content</Label>
             <div className="flex gap-1">
               {(
                 [
@@ -486,6 +487,7 @@ export function CareerKnowledgeTab() {
             </div>
           </div>
           <Textarea
+            id="kb-paste-content"
             value={pasteText}
             onChange={(e) => setPasteText(e.target.value)}
             placeholder={
@@ -512,7 +514,8 @@ export function CareerKnowledgeTab() {
       <aside className="flex w-[min(100%,340px)] shrink-0 flex-col gap-2">
         <div className="flex items-center justify-between">
           <h2 className="font-medium text-sm">Sources</h2>
-          <Button
+          <IconButton
+            label="Refresh sources"
             size="sm"
             variant="ghost"
             className="h-7 px-2"
@@ -520,7 +523,7 @@ export function CareerKnowledgeTab() {
             disabled={loading}
           >
             <RefreshCwIcon className="size-3.5" />
-          </Button>
+          </IconButton>
         </div>
         {missingBySource == null && sources.length > 0 && !loading && (
           <p className="text-[11px] text-amber-600 dark:text-amber-400">

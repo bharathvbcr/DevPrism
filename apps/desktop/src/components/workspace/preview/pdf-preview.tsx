@@ -1923,6 +1923,7 @@ export function PdfPreview() {
                   >
                     <SelectTrigger
                       size="sm"
+                      aria-label="Compile and preview target"
                       className="h-8! @[40rem]/pv:w-[17rem] w-[13rem] max-w-[20rem] border-0 bg-muted/40 px-2 shadow-none hover:bg-accent"
                       title="Compile / preview target"
                     >

@@ -254,6 +254,7 @@ export function PublicationImportWizard({
               </span>
             </div>
             <Textarea
+              aria-label="BibTeX source"
               value={source}
               onChange={(e) => {
                 setSource(e.target.value);

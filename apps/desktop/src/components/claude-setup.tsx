@@ -754,11 +754,11 @@ export function ClaudeSetup({
           }}
         >
           <div className="min-w-0 space-y-2">
-            <Label className="text-xs">
+            <span className="block font-medium text-xs leading-none">
               {selectedProvider === "openai-compatible"
                 ? "Model Provider"
                 : "Provider"}
-            </Label>
+            </span>
             <div className="grid min-w-0 grid-cols-2 gap-2">
               {providerCards.map((card) => {
                 const iconSrc = getProviderIconSrc(card);

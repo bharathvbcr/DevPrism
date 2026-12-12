@@ -1,7 +1,7 @@
-import { useState, type ReactNode } from "react";
+import { useState } from "react";
 import { Button } from "@/components/ui/button";
+import { FormField } from "@/components/ui/form-field";
 import { Input } from "@/components/ui/input";
-import { Label } from "@/components/ui/label";
 import { Textarea } from "@/components/ui/textarea";
 import { Checkbox } from "@/components/ui/checkbox";
 import {
@@ -62,18 +62,18 @@ export function PersonaEditor({
       }}
     >
       <div className="grid gap-3 sm:grid-cols-2">
-        <Field label="ID">
+        <FormField label="ID">
           <Input value={draft.id} disabled readOnly />
-        </Field>
-        <Field label="Label">
+        </FormField>
+        <FormField label="Label">
           <Input
             value={draft.label}
             onChange={(e) => update("label", e.target.value)}
             placeholder="AI / ML"
             required
           />
-        </Field>
-        <Field label="Default template">
+        </FormField>
+        <FormField label="Default template">
           <Select
             value={draft.defaultTemplateId}
             onValueChange={(v) => update("defaultTemplateId", v)}
@@ -89,28 +89,30 @@ export function PersonaEditor({
               ))}
             </SelectContent>
           </Select>
-        </Field>
+        </FormField>
       </div>
 
-      <Field label="Tone directive">
+      <FormField label="Tone directive">
         <Textarea
           value={draft.toneDirective}
           onChange={(e) => update("toneDirective", e.target.value)}
           placeholder="Emphasize technical depth and measurable outcomes…"
           rows={3}
         />
-      </Field>
+      </FormField>
 
-      <Field label="Skill weights (skill:weight, comma-separated)">
+      <FormField label="Skill weights (skill:weight, comma-separated)">
         <Input
           value={weightsRaw}
           onChange={(e) => setWeightsRaw(e.target.value)}
           placeholder="python:1.2, mlops:1.3"
         />
-      </Field>
+      </FormField>
 
       <div className="space-y-2">
-        <Label>Section order</Label>
+        <span className="block font-medium text-sm leading-none">
+          Section order
+        </span>
         <p className="text-[11px] text-muted-foreground">
           Order is a sort key, not a filter. Sections with content still print
           if unchecked, inserted at their default relative position.
@@ -131,7 +133,7 @@ export function PersonaEditor({
             Order: {draft.sectionOrder.join(" → ")}
           </p>
         )}
-        <Field label="Reorder (comma-separated section ids)">
+        <FormField label="Reorder (comma-separated section ids)">
           <Input
             value={formatCommaList(draft.sectionOrder)}
             onChange={(e) => {
@@ -142,7 +144,7 @@ export function PersonaEditor({
               update("sectionOrder", next);
             }}
           />
-        </Field>
+        </FormField>
       </div>
 
       <div className="flex justify-end pt-2">
@@ -154,15 +156,6 @@ export function PersonaEditor({
         </Button>
       </div>
     </form>
-  );
-}
-
-function Field({ label, children }: { label: string; children: ReactNode }) {
-  return (
-    <div className="space-y-1.5">
-      <Label>{label}</Label>
-      {children}
-    </div>
   );
 }
 

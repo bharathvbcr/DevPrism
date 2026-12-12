@@ -75,6 +75,8 @@ import { showWorkspaceError } from "@/stores/workspace-banner-store";
 import { EditorToolbar } from "./editor-toolbar";
 import { SelectionToolbar, type ToolbarAction } from "./selection-toolbar";
 import { Button } from "@/components/ui/button";
+import { FormField } from "@/components/ui/form-field";
+import { IconButton } from "@/components/ui/icon-button";
 import { Input } from "@/components/ui/input";
 import { isTextContent } from "@/lib/tauri/fs";
 import { compileActiveProject } from "@/lib/compile-orchestrator";
@@ -2623,14 +2625,16 @@ export function LatexEditor() {
               </>
             )}
             <div className="mx-0.5 h-4 w-px bg-border" />
-            <Button
+            <IconButton
+              label="Close history diff"
               variant="ghost"
               size="icon"
               className="size-6"
               onClick={handleHistoryClose}
+              title="Close history diff"
             >
               <XIcon className="size-3.5" />
-            </Button>
+            </IconButton>
           </div>
         </div>
       )}
@@ -2858,15 +2862,17 @@ export function LatexEditor() {
             <DialogTitle>Add Label</DialogTitle>
           </DialogHeader>
           <div className="py-4">
-            <Input
-              placeholder="e.g. Draft v1"
-              value={historyLabelValue}
-              onChange={(e) => setHistoryLabelValue(e.target.value)}
-              onKeyDown={(e) => {
-                if (e.key === "Enter") handleHistoryAddLabel();
-              }}
-              autoFocus
-            />
+            <FormField label="Label name">
+              <Input
+                placeholder="e.g. Draft v1"
+                value={historyLabelValue}
+                onChange={(e) => setHistoryLabelValue(e.target.value)}
+                onKeyDown={(e) => {
+                  if (e.key === "Enter") handleHistoryAddLabel();
+                }}
+                autoFocus
+              />
+            </FormField>
           </div>
           <DialogFooter>
             <Button

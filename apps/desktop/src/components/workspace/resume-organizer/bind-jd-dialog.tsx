@@ -8,6 +8,7 @@ import {
   DialogTitle,
 } from "@/components/ui/dialog";
 import { Button } from "@/components/ui/button";
+import { FormField } from "@/components/ui/form-field";
 import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
 import {
@@ -241,37 +242,40 @@ export function BindJdDialog({
 
         {/* Metadata Inputs */}
         <div className="grid grid-cols-2 gap-3 pt-1">
-          <div>
-            <span className="block font-medium text-muted-foreground text-xs">
-              Target Company
-            </span>
+          <FormField
+            label="Target Company"
+            className="space-y-1"
+            labelClassName="text-muted-foreground text-xs"
+          >
             <Input
               value={company}
               onChange={(e) => setCompany(e.target.value)}
               placeholder="e.g. Stripe, Datadog"
-              className="mt-1 h-8 text-xs"
+              className="h-8 text-xs"
             />
-          </div>
-          <div>
-            <span className="block font-medium text-muted-foreground text-xs">
-              Target Role
-            </span>
+          </FormField>
+          <FormField
+            label="Target Role"
+            className="space-y-1"
+            labelClassName="text-muted-foreground text-xs"
+          >
             <Input
               value={role}
               onChange={(e) => setRole(e.target.value)}
               placeholder="e.g. Staff Infrastructure Engineer"
-              className="mt-1 h-8 text-xs"
+              className="h-8 text-xs"
             />
-          </div>
+          </FormField>
         </div>
 
         <div className="grid grid-cols-2 gap-3">
-          <div>
-            <span className="block font-medium text-muted-foreground text-xs">
-              Seniority Level
-            </span>
+          <FormField
+            label="Seniority Level"
+            className="space-y-1"
+            labelClassName="text-muted-foreground text-xs"
+          >
             <Select value={seniority} onValueChange={setSeniority}>
-              <SelectTrigger className="mt-1 h-8 text-xs">
+              <SelectTrigger className="h-8 text-xs">
                 <SelectValue placeholder="Select seniority" />
               </SelectTrigger>
               <SelectContent>
@@ -282,25 +286,26 @@ export function BindJdDialog({
                 <SelectItem value="director">Director / Executive</SelectItem>
               </SelectContent>
             </Select>
-          </div>
+          </FormField>
           <div className="flex items-end justify-end pb-1 text-muted-foreground text-xs">
             <span>{wordCount} words</span>
           </div>
         </div>
 
         {/* Raw JD Textarea */}
-        <div>
-          <span className="block font-medium text-muted-foreground text-xs">
-            Job Description Text
-          </span>
+        <FormField
+          label="Job Description Text"
+          className="space-y-1"
+          labelClassName="text-muted-foreground text-xs"
+        >
           <Textarea
             value={jdText}
             onChange={(e) => setJdText(e.target.value)}
             placeholder="Paste target job description requirements, responsibilities, and qualifications..."
             rows={6}
-            className="mt-1 font-mono text-xs"
+            className="font-mono text-xs"
           />
-        </div>
+        </FormField>
 
         <DialogFooter className="gap-2 sm:gap-0">
           <Button

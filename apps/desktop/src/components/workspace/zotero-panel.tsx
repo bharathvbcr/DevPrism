@@ -483,6 +483,7 @@ function SuggestCollection({ collectionNames }: { collectionNames: string[] }) {
           <div className="flex items-center gap-1">
             <Input
               className="h-6 text-xs"
+              aria-label="Topic or paper title"
               placeholder="Topic or paper title…"
               value={topic}
               onChange={(e) => setTopic(e.target.value)}
@@ -564,6 +565,7 @@ function ZoteroApiKeyDialog({
           </p>
           <Input
             type="password"
+            aria-label="Zotero API Key"
             placeholder="Zotero API Key"
             value={apiKey}
             onChange={(e) => setApiKey(e.target.value)}

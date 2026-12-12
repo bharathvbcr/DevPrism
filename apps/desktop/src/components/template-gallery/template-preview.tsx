@@ -28,6 +28,7 @@ import {
   DialogDescription,
 } from "@/components/ui/dialog";
 import { Button } from "@/components/ui/button";
+import { Label } from "@/components/ui/label";
 import { Textarea } from "@/components/ui/textarea";
 import { Input } from "@/components/ui/input";
 import { useTemplateStore } from "@/stores/template-store";
@@ -571,17 +572,21 @@ export function TemplatePreview({
               <div className="space-y-4 p-5">
                 <div className="space-y-2">
                   <div>
-                    <span className="flex items-center gap-1.5 font-semibold text-sm">
+                    <Label
+                      htmlFor="template-project-name"
+                      className="flex items-center gap-1.5 font-semibold text-sm"
+                    >
                       Project name
                       {nameSuggesting && (
                         <Loader2Icon className="size-3 animate-spin text-muted-foreground" />
                       )}
-                    </span>
+                    </Label>
                     <p className="mt-0.5 text-muted-foreground text-xs leading-relaxed">
                       This becomes the folder name on disk.
                     </p>
                   </div>
                   <Input
+                    id="template-project-name"
                     ref={projectNameRef}
                     placeholder="e.g., conference-paper"
                     value={projectName}
@@ -606,15 +611,19 @@ export function TemplatePreview({
                 {/* Purpose — hero element */}
                 <div className="space-y-2">
                   <div>
-                    <span className="font-semibold text-sm">
+                    <Label
+                      htmlFor="template-project-purpose"
+                      className="font-semibold text-sm"
+                    >
                       What are you writing?
-                    </span>
+                    </Label>
                     <p className="mt-0.5 text-muted-foreground text-xs leading-relaxed">
                       Describe your document and Claude will generate tailored
                       content.
                     </p>
                   </div>
                   <Textarea
+                    id="template-project-purpose"
                     ref={textareaRef}
                     placeholder="e.g., A research paper on transformer architectures for protein structure prediction, targeting NeurIPS 2025..."
                     value={purpose}

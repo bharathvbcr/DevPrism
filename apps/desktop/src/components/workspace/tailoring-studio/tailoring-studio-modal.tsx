@@ -10,6 +10,7 @@ import {
 } from "@/components/ui/dialog";
 import { ConfirmDialog } from "@/components/ui/confirm-dialog";
 import { Button } from "@/components/ui/button";
+import { FormField } from "@/components/ui/form-field";
 import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
 import {
@@ -607,55 +608,59 @@ export function TailoringStudioModal({
                 </div>
 
                 <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
-                  <div>
-                    <span className="block font-medium text-muted-foreground text-xs">
-                      Variant Name
-                    </span>
+                  <FormField
+                    label="Variant Name"
+                    className="space-y-1"
+                    labelClassName="text-muted-foreground text-xs"
+                  >
                     <Input
                       value={variantName}
                       onChange={(e) => setVariantName(e.target.value)}
                       placeholder="e.g. Datadog - Staff SRE"
-                      className="mt-1 h-8 text-xs"
+                      className="h-8 text-xs"
                     />
-                  </div>
+                  </FormField>
 
-                  <div>
-                    <span className="block font-medium text-muted-foreground text-xs">
-                      Target Company
-                    </span>
+                  <FormField
+                    label="Target Company"
+                    className="space-y-1"
+                    labelClassName="text-muted-foreground text-xs"
+                  >
                     <Input
                       value={targetCompany}
                       onChange={(e) => setTargetCompany(e.target.value)}
                       placeholder="e.g. Datadog, Stripe"
-                      className="mt-1 h-8 text-xs"
+                      className="h-8 text-xs"
                     />
-                  </div>
+                  </FormField>
                 </div>
 
                 <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
-                  <div>
-                    <span className="block font-medium text-muted-foreground text-xs">
-                      Target Role
-                    </span>
+                  <FormField
+                    label="Target Role"
+                    className="space-y-1"
+                    labelClassName="text-muted-foreground text-xs"
+                  >
                     <Input
                       value={targetRole}
                       onChange={(e) => setRole(e.target.value)}
                       placeholder="e.g. Staff Infrastructure Engineer"
-                      className="mt-1 h-8 text-xs"
+                      className="h-8 text-xs"
                     />
-                  </div>
+                  </FormField>
 
-                  <div>
-                    <span className="block font-medium text-muted-foreground text-xs">
-                      Seniority Level
-                    </span>
+                  <FormField
+                    label="Seniority Level"
+                    className="space-y-1"
+                    labelClassName="text-muted-foreground text-xs"
+                  >
                     <Select
                       value={seniority}
                       onValueChange={(val) =>
                         setSeniority(val as SeniorityLevel)
                       }
                     >
-                      <SelectTrigger className="mt-1 h-8 text-xs">
+                      <SelectTrigger className="h-8 text-xs">
                         <SelectValue placeholder="Seniority" />
                       </SelectTrigger>
                       <SelectContent>
@@ -666,14 +671,15 @@ export function TailoringStudioModal({
                         <SelectItem value="director">Director</SelectItem>
                       </SelectContent>
                     </Select>
-                  </div>
+                  </FormField>
 
-                  <div>
-                    <span className="block font-medium text-muted-foreground text-xs">
-                      Persona Spin
-                    </span>
+                  <FormField
+                    label="Persona Spin"
+                    className="space-y-1"
+                    labelClassName="text-muted-foreground text-xs"
+                  >
                     <Select value={personaId} onValueChange={setPersonaId}>
-                      <SelectTrigger className="mt-1 h-8 text-xs">
+                      <SelectTrigger className="h-8 text-xs">
                         <SelectValue placeholder="Persona" />
                       </SelectTrigger>
                       <SelectContent>
@@ -694,21 +700,22 @@ export function TailoringStudioModal({
                         )}
                       </SelectContent>
                     </Select>
-                  </div>
+                  </FormField>
                 </div>
 
                 <div className="grid grid-cols-1 gap-3 border-t pt-1 sm:grid-cols-2">
-                  <div>
-                    <span className="block font-medium text-muted-foreground text-xs">
-                      Page Budget
-                    </span>
+                  <FormField
+                    label="Page Budget"
+                    className="space-y-1"
+                    labelClassName="text-muted-foreground text-xs"
+                  >
                     <Select
                       value={String(pageBudget)}
                       onValueChange={(val) =>
                         setPageBudget(Number.parseInt(val, 10))
                       }
                     >
-                      <SelectTrigger className="mt-1 h-8 text-xs">
+                      <SelectTrigger className="h-8 text-xs">
                         <SelectValue placeholder="Page Budget" />
                       </SelectTrigger>
                       <SelectContent>
@@ -716,7 +723,7 @@ export function TailoringStudioModal({
                         <SelectItem value="2">2 Pages (~72 lines)</SelectItem>
                       </SelectContent>
                     </Select>
-                  </div>
+                  </FormField>
 
                   <div className="flex items-center gap-2 pt-5">
                     <input
@@ -737,18 +744,19 @@ export function TailoringStudioModal({
                 </div>
               </div>
 
-              <div>
-                <span className="block font-medium text-muted-foreground text-xs">
-                  Target Job Description *
-                </span>
+              <FormField
+                label="Target Job Description *"
+                className="space-y-1"
+                labelClassName="text-muted-foreground text-xs"
+              >
                 <Textarea
                   value={jobDescription}
                   onChange={(e) => setJobDescription(e.target.value)}
                   placeholder="Paste the full job posting responsibilities, qualifications, and requirements..."
                   rows={8}
-                  className="mt-1 font-mono text-xs"
+                  className="font-mono text-xs"
                 />
-              </div>
+              </FormField>
 
               <div className="flex justify-end gap-2 pt-2">
                 <Button

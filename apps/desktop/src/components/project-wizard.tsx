@@ -24,6 +24,7 @@ import {
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { InlineBanner } from "@/components/ui/inline-banner";
+import { Label } from "@/components/ui/label";
 import { useSetupFlowStore } from "@/stores/setup-flow-store";
 import { Textarea } from "@/components/ui/textarea";
 import { Input } from "@/components/ui/input";
@@ -438,17 +439,21 @@ function ScratchForm({
           {/* Project name */}
           <div className="space-y-2.5">
             <div>
-              <span className="flex items-center gap-1.5 font-semibold text-sm">
+              <Label
+                htmlFor="wizard-project-name"
+                className="flex items-center gap-1.5 font-semibold text-sm"
+              >
                 Project name
                 {nameSuggesting && (
                   <Loader2Icon className="size-3 animate-spin text-muted-foreground" />
                 )}
-              </span>
+              </Label>
               <p className="mt-0.5 text-muted-foreground text-xs leading-relaxed">
                 This becomes the folder name on disk.
               </p>
             </div>
             <Input
+              id="wizard-project-name"
               ref={projectNameRef}
               placeholder="e.g., flashvid-paper"
               value={projectName}
@@ -470,15 +475,19 @@ function ScratchForm({
           {/* Purpose */}
           <div className="space-y-2.5">
             <div>
-              <span className="font-semibold text-sm">
+              <Label
+                htmlFor="wizard-project-purpose"
+                className="font-semibold text-sm"
+              >
                 What are you writing?
-              </span>
+              </Label>
               <p className="mt-0.5 text-muted-foreground text-xs leading-relaxed">
                 Describe your document and Claude will generate tailored
                 content.
               </p>
             </div>
             <Textarea
+              id="wizard-project-purpose"
               ref={textareaRef}
               placeholder="e.g., A research paper on transformer architectures for protein structure prediction, targeting NeurIPS 2025..."
               value={purpose}

@@ -1,6 +1,7 @@
 import { useState, useEffect, useRef, useCallback } from "react";
 import { invoke } from "@tauri-apps/api/core";
 import { BugIcon, CopyIcon, TrashIcon, CheckIcon } from "lucide-react";
+import { IconButton } from "@/components/ui/icon-button";
 import {
   useLogStore,
   getGpuRenderer,
@@ -143,6 +144,7 @@ export function DebugPage() {
           <div className="flex h-full flex-col gap-2">
             <div className="flex gap-2">
               <select
+                aria-label="Filter logs by level"
                 value={levelFilter}
                 onChange={(e) =>
                   setLevelFilter(e.target.value as LogLevel | "all")
@@ -156,6 +158,7 @@ export function DebugPage() {
                 <option value="error">Error</option>
               </select>
               <select
+                aria-label="Filter logs by source"
                 value={sourceFilter}
                 onChange={(e) => setSourceFilter(e.target.value)}
                 className="rounded border bg-background px-2 py-1 text-xs"
@@ -169,19 +172,22 @@ export function DebugPage() {
               </select>
               <input
                 type="text"
+                aria-label="Search logs"
                 placeholder="Search..."
                 value={search}
                 onChange={(e) => setSearch(e.target.value)}
                 className="flex-1 rounded border bg-background px-2 py-1 text-xs"
               />
-              <button
-                type="button"
+              <IconButton
+                label="Clear logs"
+                variant="outline"
+                size="icon-xs"
                 onClick={store.clear}
                 title="Clear logs"
-                className="rounded border p-1 text-muted-foreground hover:text-foreground"
+                className="size-auto rounded border p-1 text-muted-foreground hover:text-foreground"
               >
                 <TrashIcon className="size-3.5" />
-              </button>
+              </IconButton>
             </div>
 
             <div

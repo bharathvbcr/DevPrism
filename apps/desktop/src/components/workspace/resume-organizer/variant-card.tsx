@@ -15,6 +15,7 @@ import {
   FileTextIcon,
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
+import { IconButton } from "@/components/ui/icon-button";
 import { ConfirmDialog } from "@/components/ui/confirm-dialog";
 import {
   DropdownMenu,
@@ -163,14 +164,15 @@ export function VariantCard({
 
           <DropdownMenu>
             <DropdownMenuTrigger asChild>
-              <Button
+              <IconButton
+                label={`Actions for ${variant.name}`}
                 variant="ghost"
                 size="icon"
                 className="size-6 text-muted-foreground"
                 onClick={(e) => e.stopPropagation()}
               >
                 <MoreVerticalIcon className="size-3.5" />
-              </Button>
+              </IconButton>
             </DropdownMenuTrigger>
             <DropdownMenuContent align="end" className="w-44">
               <DropdownMenuItem

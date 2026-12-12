@@ -469,6 +469,7 @@ export function EditorToolbar({
               onValueChange={(v) => onImageScaleChange?.(Number(v))}
             >
               <SelectTrigger
+                aria-label="Image zoom level"
                 size="sm"
                 className="h-6! w-auto border-0 bg-transparent px-1.5 text-xs tabular-nums shadow-none hover:bg-accent"
               >
@@ -787,6 +788,7 @@ export function EditorToolbar({
             onValueChange={handleProfileChange}
           >
             <SelectTrigger
+              aria-label="Document class preset"
               size="sm"
               className="h-7! w-[7.5rem] border-0 bg-transparent text-xs shadow-none hover:bg-accent"
               title="Document class preset for this space type"

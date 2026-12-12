@@ -207,6 +207,7 @@ export function CommentsPanel() {
         <div className="relative flex-1">
           <SearchIcon className="absolute top-1.5 left-1.5 size-3 text-muted-foreground" />
           <Input
+            aria-label="Search comments"
             value={search}
             onChange={(e) => setSearch(e.target.value)}
             placeholder="Search comments..."
@@ -714,6 +715,7 @@ function CommentRow({ comment, isFocused, isActive }: CommentRowProps) {
           {editingComment ? (
             <div className="space-y-1">
               <Textarea
+                aria-label="Edit comment"
                 value={commentDraft}
                 onChange={(e) => setCommentDraft(e.target.value)}
                 className="min-h-[60px] text-[11px]"
@@ -731,6 +733,7 @@ function CommentRow({ comment, isFocused, isActive }: CommentRowProps) {
               />
               {isSuggestion && (
                 <Textarea
+                  aria-label="Proposed replacement"
                   value={suggestionDraft}
                   onChange={(e) => setSuggestionDraft(e.target.value)}
                   className="min-h-[60px] font-mono text-[10px]"
@@ -804,6 +807,7 @@ function CommentRow({ comment, isFocused, isActive }: CommentRowProps) {
                   {editingReplyIdx === i ? (
                     <div className="space-y-1 pl-3">
                       <Textarea
+                        aria-label="Edit reply"
                         value={replyDraft}
                         onChange={(e) => setReplyDraft(e.target.value)}
                         className="min-h-[40px] text-[11px]"
@@ -956,6 +960,7 @@ function CommentRow({ comment, isFocused, isActive }: CommentRowProps) {
             <div className="space-y-1 pt-1">
               <Textarea
                 ref={replyAreaRef}
+                aria-label="Reply to comment"
                 value={replyText}
                 onChange={(e) => setReplyText(e.target.value)}
                 placeholder="Reply..."

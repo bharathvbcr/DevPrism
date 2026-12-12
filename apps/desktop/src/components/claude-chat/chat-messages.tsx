@@ -754,6 +754,7 @@ const UserMessage: FC<{
       <div className="grid w-full auto-rows-auto grid-cols-[minmax(72px,1fr)_auto] content-start gap-y-2 px-2 py-3 [&:where(>*)]:col-start-2">
         <div className="col-start-2 min-w-0">
           <textarea
+            aria-label="Edit message"
             value={draft}
             onChange={(e) => setDraft(e.target.value)}
             onKeyDown={(e) => {

@@ -1,5 +1,6 @@
 import { BookOpenIcon, Loader2Icon, SparklesIcon, XIcon } from "lucide-react";
 import { Button } from "@/components/ui/button";
+import { FormField } from "@/components/ui/form-field";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Textarea } from "@/components/ui/textarea";
@@ -122,8 +123,7 @@ export function SynthesizeForm({
       </section>
 
       <div className="grid gap-4 sm:grid-cols-2">
-        <section className="space-y-2">
-          <Label>Persona</Label>
+        <FormField as="section" className="space-y-2" label="Persona">
           <Select
             value={personaId || undefined}
             onValueChange={onPersonaIdChange}
@@ -145,10 +145,9 @@ export function SynthesizeForm({
               Create a persona in the Database tab.
             </p>
           )}
-        </section>
+        </FormField>
 
-        <section className="space-y-2">
-          <Label>Template</Label>
+        <FormField as="section" className="space-y-2" label="Template">
           <Select
             value={templateId}
             onValueChange={onTemplateIdChange}
@@ -165,12 +164,11 @@ export function SynthesizeForm({
               ))}
             </SelectContent>
           </Select>
-        </section>
+        </FormField>
       </div>
 
       <div className="grid gap-4 sm:grid-cols-2">
-        <section className="space-y-2">
-          <Label>Save as</Label>
+        <FormField as="section" className="space-y-2" label="Save as">
           <Select
             value={masterPath}
             onValueChange={onMasterPathChange}
@@ -195,7 +193,7 @@ export function SynthesizeForm({
               ? "Creates a folder with resume.tex under your last project location."
               : "Creates a tailored variant under the master — master stays untouched."}
           </p>
-        </section>
+        </FormField>
 
         <section className="space-y-2">
           <Label htmlFor="synth-version-name">Version name</Label>

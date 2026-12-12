@@ -2,6 +2,7 @@ import * as React from "react";
 import { Select as SelectPrimitive } from "radix-ui";
 import { CheckIcon, ChevronDownIcon, ChevronUpIcon } from "lucide-react";
 
+import { useFormFieldContext } from "@/components/ui/form-field";
 import { cn } from "@/lib/utils";
 
 function Select({
@@ -25,15 +26,24 @@ function SelectValue({
 function SelectTrigger({
   className,
   size = "default",
+  id,
+  "aria-labelledby": ariaLabelledBy,
   children,
   ...props
 }: React.ComponentProps<typeof SelectPrimitive.Trigger> & {
   size?: "sm" | "default";
 }) {
+  const field = useFormFieldContext();
+  const resolvedId = id ?? field?.id;
+  const resolvedAriaLabelledBy =
+    ariaLabelledBy ?? (props["aria-label"] ? undefined : field?.labelId);
+
   return (
     <SelectPrimitive.Trigger
+      id={resolvedId}
       data-slot="select-trigger"
       data-size={size}
+      aria-labelledby={resolvedAriaLabelledBy}
       className={cn(
         "flex w-fit items-center justify-between gap-2 whitespace-nowrap rounded-md border border-input bg-transparent px-3 py-2 text-sm shadow-xs outline-none transition-[color,box-shadow] focus-visible:border-ring focus-visible:ring-[3px] focus-visible:ring-ring/50 disabled:cursor-not-allowed disabled:opacity-50 aria-invalid:border-destructive aria-invalid:ring-destructive/20 data-[size=default]:h-9 data-[size=sm]:h-8 data-[placeholder]:text-muted-foreground *:data-[slot=select-value]:line-clamp-1 *:data-[slot=select-value]:flex *:data-[slot=select-value]:items-center *:data-[slot=select-value]:gap-2 dark:bg-input/30 dark:aria-invalid:ring-destructive/40 dark:hover:bg-input/50 [&_svg:not([class*='size-'])]:size-4 [&_svg:not([class*='text-'])]:text-muted-foreground [&_svg]:pointer-events-none [&_svg]:shrink-0",
         className,
@@ -90,6 +100,7 @@ function SelectLabel({
   ...props
 }: React.ComponentProps<typeof SelectPrimitive.Label>) {
   return (
+    // biome-ignore lint/a11y/noLabelWithoutControl: Radix select group heading renders a div, not an HTML label
     <SelectPrimitive.Label
       data-slot="select-label"
       className={cn("px-2 py-1.5 text-muted-foreground text-xs", className)}

@@ -10,6 +10,7 @@ import { EditVariantDialog } from "./edit-variant-dialog";
 import { VersionCompare } from "@/components/workspace/version-compare";
 import { TailoringStudioModal } from "@/components/workspace/tailoring-studio/tailoring-studio-modal";
 import { Button } from "@/components/ui/button";
+import { IconButton } from "@/components/ui/icon-button";
 import { Input } from "@/components/ui/input";
 import {
   Select,
@@ -91,7 +92,8 @@ export function ResumeOrganizerPanel() {
           </div>
 
           <div className="flex items-center gap-1">
-            <Button
+            <IconButton
+              label="Refresh variants"
               variant="ghost"
               size="icon"
               className="size-6 text-muted-foreground hover:text-foreground"
@@ -101,7 +103,7 @@ export function ResumeOrganizerPanel() {
               <RefreshCwIcon
                 className={cn("size-3.5", loading && "animate-spin")}
               />
-            </Button>
+            </IconButton>
             <Button
               variant="default"
               size="sm"
@@ -131,6 +133,7 @@ export function ResumeOrganizerPanel() {
           <div className="relative min-w-0 flex-1">
             <SearchIcon className="absolute top-1/2 left-2 size-3 -translate-y-1/2 text-muted-foreground" />
             <Input
+              aria-label="Search variants"
               value={searchQuery}
               onChange={(e) => setSearchQuery(e.target.value)}
               placeholder="Search variants..."
@@ -139,7 +142,10 @@ export function ResumeOrganizerPanel() {
           </div>
 
           <Select value={statusFilter} onValueChange={setStatusFilter}>
-            <SelectTrigger className="h-7 w-28 text-[11px]">
+            <SelectTrigger
+              aria-label="Filter variants by status"
+              className="h-7 w-28 text-[11px]"
+            >
               <SelectValue placeholder="Status" />
             </SelectTrigger>
             <SelectContent>

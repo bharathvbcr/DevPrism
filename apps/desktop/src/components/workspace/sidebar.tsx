@@ -112,6 +112,7 @@ import {
   ContextMenuSubTrigger,
   ContextMenuSubContent,
 } from "@/components/ui/context-menu";
+import { FormField } from "@/components/ui/form-field";
 import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
 import { Card } from "@/components/ui/card";
@@ -2033,18 +2034,20 @@ export function Sidebar({
                 </DialogTitle>
               </DialogHeader>
               <div className="space-y-2 py-4">
-                <Input
-                  placeholder="filename.tex"
-                  value={newFileName}
-                  onChange={(e) => {
-                    setNewFileName(e.target.value);
-                    setNameError("");
-                  }}
-                  onKeyDown={(e) => {
-                    if (e.key === "Enter") handleAddFile();
-                  }}
-                  autoFocus
-                />
+                <FormField label="File name">
+                  <Input
+                    placeholder="filename.tex"
+                    value={newFileName}
+                    onChange={(e) => {
+                      setNewFileName(e.target.value);
+                      setNameError("");
+                    }}
+                    onKeyDown={(e) => {
+                      if (e.key === "Enter") handleAddFile();
+                    }}
+                    autoFocus
+                  />
+                </FormField>
                 {nameError && (
                   <p className="text-destructive text-xs">{nameError}</p>
                 )}
@@ -2073,18 +2076,20 @@ export function Sidebar({
                 </DialogTitle>
               </DialogHeader>
               <div className="space-y-2 py-4">
-                <Input
-                  placeholder="folder name"
-                  value={newFolderName}
-                  onChange={(e) => {
-                    setNewFolderName(e.target.value);
-                    setNameError("");
-                  }}
-                  onKeyDown={(e) => {
-                    if (e.key === "Enter") handleCreateFolder();
-                  }}
-                  autoFocus
-                />
+                <FormField label="Folder name">
+                  <Input
+                    placeholder="folder name"
+                    value={newFolderName}
+                    onChange={(e) => {
+                      setNewFolderName(e.target.value);
+                      setNameError("");
+                    }}
+                    onKeyDown={(e) => {
+                      if (e.key === "Enter") handleCreateFolder();
+                    }}
+                    autoFocus
+                  />
+                </FormField>
                 {nameError && (
                   <p className="text-destructive text-xs">{nameError}</p>
                 )}
@@ -2118,17 +2123,19 @@ export function Sidebar({
                 <DialogTitle>Rename Project</DialogTitle>
               </DialogHeader>
               <div className="space-y-2 py-4">
-                <Input
-                  value={projectRenameValue}
-                  onChange={(e) => {
-                    setProjectRenameValue(e.target.value);
-                    setProjectRenameError("");
-                  }}
-                  onKeyDown={(e) => {
-                    if (e.key === "Enter") handleProjectRename();
-                  }}
-                  autoFocus
-                />
+                <FormField label="Project name">
+                  <Input
+                    value={projectRenameValue}
+                    onChange={(e) => {
+                      setProjectRenameValue(e.target.value);
+                      setProjectRenameError("");
+                    }}
+                    onKeyDown={(e) => {
+                      if (e.key === "Enter") handleProjectRename();
+                    }}
+                    autoFocus
+                  />
+                </FormField>
                 {projectRenameError && (
                   <p className="text-destructive text-xs">
                     {projectRenameError}
@@ -2160,17 +2167,19 @@ export function Sidebar({
                 <DialogTitle>Rename</DialogTitle>
               </DialogHeader>
               <div className="space-y-2 py-4">
-                <Input
-                  value={renameValue}
-                  onChange={(e) => {
-                    setRenameValue(e.target.value);
-                    setNameError("");
-                  }}
-                  onKeyDown={(e) => {
-                    if (e.key === "Enter") handleRename();
-                  }}
-                  autoFocus
-                />
+                <FormField label="New name">
+                  <Input
+                    value={renameValue}
+                    onChange={(e) => {
+                      setRenameValue(e.target.value);
+                      setNameError("");
+                    }}
+                    onKeyDown={(e) => {
+                      if (e.key === "Enter") handleRename();
+                    }}
+                    autoFocus
+                  />
+                </FormField>
                 {nameError && (
                   <p className="text-destructive text-xs">{nameError}</p>
                 )}

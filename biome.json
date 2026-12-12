@@ -79,7 +79,14 @@
         "noLabelWithoutControl": {
           "level": "error",
           "options": {
-            "inputComponents": ["Checkbox"]
+            "labelComponents": ["Label"],
+            "inputComponents": [
+              "Input",
+              "Textarea",
+              "SelectTrigger",
+              "Checkbox",
+              "Switch"
+            ]
           }
         },
         "useKeyWithClickEvents": "off",

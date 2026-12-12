@@ -21,6 +21,7 @@ import { SettingsToggleRow } from "@/components/settings-toggle-row";
 import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
 import { Button } from "@/components/ui/button";
+import { IconButton } from "@/components/ui/icon-button";
 import {
   Dialog,
   DialogContent,
@@ -350,14 +351,15 @@ export function PersonalizationSettings({
                     className="group inline-flex items-center gap-1 rounded-full border border-primary/20 bg-primary/10 px-2.5 py-0.5 font-medium text-primary text-xs transition-colors hover:bg-primary/15"
                   >
                     {interest}
-                    <button
-                      type="button"
+                    <IconButton
+                      label={`Remove ${interest}`}
                       onClick={() => removeResearchInterest(interest)}
-                      className="ml-0.5 cursor-pointer rounded-full p-0.5 text-primary/60 transition-all hover:bg-primary/20 hover:text-primary"
+                      size="icon-xs"
+                      className="ml-0.5 size-auto cursor-pointer rounded-full p-0.5 text-primary/60 transition-all hover:bg-primary/20 hover:text-primary"
                       title={`Remove ${interest}`}
                     >
                       <XIcon className="size-3" />
-                    </button>
+                    </IconButton>
                   </span>
                 ))
               )}
@@ -366,6 +368,7 @@ export function PersonalizationSettings({
             <div className="flex gap-2">
               <Input
                 type="text"
+                aria-label="Add new research interest"
                 className="h-8 flex-1 bg-background/50 text-xs"
                 placeholder="Add new research interest..."
                 value={newInterest}

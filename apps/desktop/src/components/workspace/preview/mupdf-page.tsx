@@ -63,6 +63,7 @@ function HighlightNoteButton({
       >
         <Textarea
           autoFocus
+          aria-label="Highlight note"
           value={draft}
           onChange={(e) => setDraft(e.target.value)}
           onKeyDown={(e) => {

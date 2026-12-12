@@ -24,6 +24,7 @@ import {
   type BibEntry,
 } from "@/lib/bibtex";
 import { Button } from "@/components/ui/button";
+import { FormField } from "@/components/ui/form-field";
 import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
 import {
@@ -336,6 +337,7 @@ export function BibliographyPanel() {
       <div className="flex shrink-0 items-center gap-1.5 rounded-md border-sidebar-border border-b px-2 py-1.5 focus-within:ring-1 focus-within:ring-ring">
         <SearchIcon className="size-3.5 shrink-0 text-muted-foreground" />
         <Input
+          aria-label="Search citations"
           value={query}
           onChange={(e) => setQuery(e.target.value)}
           placeholder="Search citations…"
@@ -456,6 +458,7 @@ export function BibliographyPanel() {
             {aiBibAssist && canUseAiAssist() && (
               <div className="flex gap-2 rounded-lg border border-border bg-muted/20 p-2.5">
                 <Input
+                  aria-label="DOI, URL, or citation hint"
                   className="h-8 flex-1 bg-background text-xs"
                   placeholder="DOI, URL, or citation hint"
                   value={addAiHint}
@@ -484,8 +487,11 @@ export function BibliographyPanel() {
                 </Button>
               </div>
             )}
-            <div className="grid gap-1.5">
-              <span className="text-muted-foreground text-xs">Bib file</span>
+            <FormField
+              label="Bib file"
+              className="grid gap-1.5 space-y-0"
+              labelClassName="font-normal text-muted-foreground text-xs"
+            >
               <Select
                 value={newEntry.bibFileId || bibFiles[0]?.id}
                 onValueChange={(v) =>
@@ -503,10 +509,13 @@ export function BibliographyPanel() {
                   ))}
                 </SelectContent>
               </Select>
-            </div>
+            </FormField>
             <div className="grid grid-cols-2 gap-2">
-              <div className="grid gap-1.5">
-                <span className="text-muted-foreground text-xs">Type</span>
+              <FormField
+                label="Type"
+                className="grid gap-1.5 space-y-0"
+                labelClassName="font-normal text-muted-foreground text-xs"
+              >
                 <Select
                   value={newEntry.type}
                   onValueChange={(v) => setNewEntry((n) => ({ ...n, type: v }))}
@@ -522,9 +531,12 @@ export function BibliographyPanel() {
                     ))}
                   </SelectContent>
                 </Select>
-              </div>
-              <div className="grid gap-1.5">
-                <span className="text-muted-foreground text-xs">Cite key</span>
+              </FormField>
+              <FormField
+                label="Cite key"
+                className="grid gap-1.5 space-y-0"
+                labelClassName="font-normal text-muted-foreground text-xs"
+              >
                 <Input
                   className="h-8 font-mono text-xs"
                   value={newEntry.key}
@@ -544,9 +556,10 @@ export function BibliographyPanel() {
                     Key already exists in this file
                   </span>
                 )}
-              </div>
+              </FormField>
             </div>
             <Input
+              aria-label="Title"
               className="h-8 text-xs"
               placeholder="Title"
               value={newEntry.title}
@@ -555,6 +568,7 @@ export function BibliographyPanel() {
               }
             />
             <Input
+              aria-label="Author"
               className="h-8 text-xs"
               placeholder="Author"
               value={newEntry.author}
@@ -563,6 +577,7 @@ export function BibliographyPanel() {
               }
             />
             <Input
+              aria-label="Year"
               className="h-8 text-xs"
               placeholder="Year"
               value={newEntry.year}
@@ -619,7 +634,10 @@ export function BibliographyPanel() {
                 value={pasteTargetId || bibFiles[0]?.id}
                 onValueChange={setPasteTargetId}
               >
-                <SelectTrigger className="h-8 text-xs">
+                <SelectTrigger
+                  aria-label="Target bibliography file"
+                  className="h-8 text-xs"
+                >
                   <SelectValue placeholder="Target .bib file" />
                 </SelectTrigger>
                 <SelectContent>
@@ -635,6 +653,7 @@ export function BibliographyPanel() {
               <div className="flex gap-2 rounded-lg border border-border bg-muted/20 p-2.5">
                 <div className="min-w-0 flex-1">
                   <Input
+                    aria-label="Paper description, title, or DOI for AI citation generation"
                     className="h-8 bg-background text-xs"
                     placeholder="Describe paper, paste title, or enter DOI..."
                     value={aiCitation}
@@ -664,6 +683,7 @@ export function BibliographyPanel() {
               </div>
             )}
             <Textarea
+              aria-label="BibTeX entries"
               className="min-h-[200px] font-mono text-xs"
               placeholder={
                 "@article{key,\n  title = {…},\n  author = {…},\n  year = {…},\n}"
@@ -717,10 +737,12 @@ function EntryEditor({
   return (
     <div className="space-y-2 border-sidebar-border border-t px-2 py-2">
       {EDIT_FIELDS.map((name) => (
-        <div key={name} className="grid gap-0.5">
-          <span className="text-[10px] text-muted-foreground capitalize">
-            {name}
-          </span>
+        <FormField
+          key={name}
+          label={name}
+          className="grid gap-0.5 space-y-0"
+          labelClassName="font-normal text-[10px] text-muted-foreground capitalize"
+        >
           {name === "title" || name === "author" ? (
             <Textarea
               className="min-h-[52px] text-xs"
@@ -738,7 +760,7 @@ function EntryEditor({
               }
             />
           )}
-        </div>
+        </FormField>
       ))}
       <div className="flex flex-wrap gap-1 pt-1">
         <Button size="sm" className="h-7 text-xs" onClick={() => onSave(draft)}>

@@ -26,6 +26,7 @@ import {
   DialogFooter,
 } from "@/components/ui/dialog";
 import { Button } from "@/components/ui/button";
+import { IconButton } from "@/components/ui/icon-button";
 import {
   DropdownMenu,
   DropdownMenuTrigger,
@@ -288,13 +289,15 @@ export const EditorTabStrip: React.FC = () => {
           {/* Quick tab switcher dropdown */}
           <DropdownMenu>
             <DropdownMenuTrigger asChild>
-              <button
-                type="button"
-                className="flex size-6 items-center justify-center rounded-sm text-muted-foreground hover:bg-muted hover:text-foreground"
+              <IconButton
+                label="Open Editors"
+                variant="ghost"
+                size="icon-xs"
+                className="size-6 rounded-sm text-muted-foreground hover:bg-muted hover:text-foreground"
                 title="Open Editors"
               >
                 <ChevronDownIcon className="size-3.5" />
-              </button>
+              </IconButton>
             </DropdownMenuTrigger>
             <DropdownMenuContent align="end" className="w-56">
               {tabs.map((tab) => (

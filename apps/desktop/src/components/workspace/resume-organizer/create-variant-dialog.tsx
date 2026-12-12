@@ -8,6 +8,7 @@ import {
   DialogTitle,
 } from "@/components/ui/dialog";
 import { Button } from "@/components/ui/button";
+import { FormField } from "@/components/ui/form-field";
 import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
 import {
@@ -92,54 +93,58 @@ export function CreateVariantDialog({
         </DialogHeader>
 
         <div className="space-y-3 pt-1">
-          <div>
-            <span className="block font-medium text-muted-foreground text-xs">
-              Variant Name *
-            </span>
+          <FormField
+            label="Variant Name *"
+            className="space-y-1"
+            labelClassName="text-muted-foreground text-xs"
+          >
             <Input
               value={name}
               onChange={(e) => setName(e.target.value)}
               placeholder="e.g. Datadog - Staff SRE"
-              className="mt-1 h-8 text-xs"
+              className="h-8 text-xs"
               autoFocus
             />
-          </div>
+          </FormField>
 
           <div className="grid grid-cols-2 gap-3">
-            <div>
-              <span className="block font-medium text-muted-foreground text-xs">
-                Target Company
-              </span>
+            <FormField
+              label="Target Company"
+              className="space-y-1"
+              labelClassName="text-muted-foreground text-xs"
+            >
               <Input
                 value={company}
                 onChange={(e) => setCompany(e.target.value)}
                 placeholder="e.g. Datadog"
-                className="mt-1 h-8 text-xs"
+                className="h-8 text-xs"
               />
-            </div>
-            <div>
-              <span className="block font-medium text-muted-foreground text-xs">
-                Target Role
-              </span>
+            </FormField>
+            <FormField
+              label="Target Role"
+              className="space-y-1"
+              labelClassName="text-muted-foreground text-xs"
+            >
               <Input
                 value={role}
                 onChange={(e) => setRole(e.target.value)}
                 placeholder="e.g. Staff SRE"
-                className="mt-1 h-8 text-xs"
+                className="h-8 text-xs"
               />
-            </div>
+            </FormField>
           </div>
 
           <div className="grid grid-cols-2 gap-3">
-            <div>
-              <span className="block font-medium text-muted-foreground text-xs">
-                Seniority Level
-              </span>
+            <FormField
+              label="Seniority Level"
+              className="space-y-1"
+              labelClassName="text-muted-foreground text-xs"
+            >
               <Select
                 value={seniority}
                 onValueChange={(val) => setSeniority(val as SeniorityLevel)}
               >
-                <SelectTrigger className="mt-1 h-8 text-xs">
+                <SelectTrigger className="h-8 text-xs">
                   <SelectValue placeholder="Select seniority" />
                 </SelectTrigger>
                 <SelectContent>
@@ -150,13 +155,14 @@ export function CreateVariantDialog({
                   <SelectItem value="director">Director</SelectItem>
                 </SelectContent>
               </Select>
-            </div>
-            <div>
-              <span className="block font-medium text-muted-foreground text-xs">
-                Initial Status
-              </span>
+            </FormField>
+            <FormField
+              label="Initial Status"
+              className="space-y-1"
+              labelClassName="text-muted-foreground text-xs"
+            >
               <Select value={status} onValueChange={setStatus}>
-                <SelectTrigger className="mt-1 h-8 text-xs">
+                <SelectTrigger className="h-8 text-xs">
                   <SelectValue placeholder="Status" />
                 </SelectTrigger>
                 <SelectContent>
@@ -166,21 +172,22 @@ export function CreateVariantDialog({
                   <SelectItem value="archived">Archived</SelectItem>
                 </SelectContent>
               </Select>
-            </div>
+            </FormField>
           </div>
 
-          <div>
-            <span className="block font-medium text-muted-foreground text-xs">
-              Target Job Description (Optional)
-            </span>
+          <FormField
+            label="Target Job Description (Optional)"
+            className="space-y-1"
+            labelClassName="text-muted-foreground text-xs"
+          >
             <Textarea
               value={jd}
               onChange={(e) => setJd(e.target.value)}
               placeholder="Paste target job description..."
               rows={4}
-              className="mt-1 font-mono text-xs"
+              className="font-mono text-xs"
             />
-          </div>
+          </FormField>
         </div>
 
         <DialogFooter className="gap-2 sm:gap-0">

@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState, type ReactNode } from "react";
+import { useEffect, useMemo, useState } from "react";
 import {
   BookOpenIcon,
   Loader2Icon,
@@ -10,8 +10,9 @@ import {
 } from "lucide-react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
+import { FormField } from "@/components/ui/form-field";
+import { IconButton } from "@/components/ui/icon-button";
 import { Input } from "@/components/ui/input";
-import { Label } from "@/components/ui/label";
 import { Textarea } from "@/components/ui/textarea";
 import { Checkbox } from "@/components/ui/checkbox";
 import { Badge } from "@/components/ui/badge";
@@ -233,36 +234,36 @@ export function BlockEditor({
       }}
     >
       <div className="grid gap-3 sm:grid-cols-2">
-        <Field label="Title">
+        <FormField label="Title">
           <Input
             value={draft.title}
             onChange={(e) => update("title", e.target.value)}
             placeholder="Senior ML Engineer"
             required
           />
-        </Field>
-        <Field label="Organization">
+        </FormField>
+        <FormField label="Organization">
           <Input
             value={draft.org}
             onChange={(e) => update("org", e.target.value)}
             placeholder="Acme Labs"
           />
-        </Field>
-        <Field label="Location">
+        </FormField>
+        <FormField label="Location">
           <Input
             value={draft.location ?? ""}
             onChange={(e) => update("location", e.target.value)}
             placeholder="Remote · New York, NY"
           />
-        </Field>
-        <Field label="Link (optional)">
+        </FormField>
+        <FormField label="Link (optional)">
           <Input
             value={draft.url ?? ""}
             onChange={(e) => update("url", e.target.value)}
             placeholder="https://acme.example"
           />
-        </Field>
-        <Field label="Kind">
+        </FormField>
+        <FormField label="Kind">
           <Select
             value={draft.kind}
             onValueChange={(v) => update("kind", v as BlockKind)}
@@ -278,8 +279,8 @@ export function BlockEditor({
               ))}
             </SelectContent>
           </Select>
-        </Field>
-        <Field label="Seniority">
+        </FormField>
+        <FormField label="Seniority">
           <Select
             value={draft.seniorityLevel}
             onValueChange={(v) => update("seniorityLevel", v as SeniorityLevel)}
@@ -295,8 +296,8 @@ export function BlockEditor({
               ))}
             </SelectContent>
           </Select>
-        </Field>
-        <Field label="Start (YYYY-MM)">
+        </FormField>
+        <FormField label="Start (YYYY-MM)">
           <Input
             value={draft.dateRange.start}
             onChange={(e) =>
@@ -307,8 +308,8 @@ export function BlockEditor({
             }
             placeholder="2021-03"
           />
-        </Field>
-        <Field label="End (blank = present)">
+        </FormField>
+        <FormField label="End (blank = present)">
           <Input
             value={draft.dateRange.end ?? ""}
             onChange={(e) =>
@@ -319,20 +320,20 @@ export function BlockEditor({
             }
             placeholder="2024-06"
           />
-        </Field>
+        </FormField>
       </div>
 
-      <Field label="Domains (comma-separated)">
+      <FormField label="Domains (comma-separated)">
         <Input
           value={formatCommaList(draft.domains)}
           onChange={(e) => update("domains", parseCommaList(e.target.value))}
           placeholder="mlops, genomics"
         />
-      </Field>
+      </FormField>
 
       <div className="space-y-2">
         <div className="flex items-center justify-between">
-          <Label>Skills</Label>
+          <span className="font-medium text-sm leading-none">Skills</span>
           <Button
             type="button"
             size="sm"
@@ -357,16 +358,19 @@ export function BlockEditor({
                 key={`skill-${index}`}
                 className="grid grid-cols-[1fr_5.5rem_5rem_auto] items-end gap-2"
               >
-                <Field label={index === 0 ? "Name" : undefined}>
+                <FormField label={index === 0 ? "Name" : undefined}>
                   <Input
+                    aria-label={
+                      index > 0 ? `Skill ${index + 1} name` : undefined
+                    }
                     value={skill.name}
                     onChange={(e) =>
                       updateSkill(index, { name: e.target.value })
                     }
                     placeholder="python"
                   />
-                </Field>
-                <Field label={index === 0 ? "Level" : undefined}>
+                </FormField>
+                <FormField label={index === 0 ? "Level" : undefined}>
                   <Select
                     value={String(skill.level)}
                     onValueChange={(v) =>
@@ -375,7 +379,12 @@ export function BlockEditor({
                       })
                     }
                   >
-                    <SelectTrigger className="w-full">
+                    <SelectTrigger
+                      aria-label={
+                        index > 0 ? `Skill ${index + 1} level` : undefined
+                      }
+                      className="w-full"
+                    >
                       <SelectValue />
                     </SelectTrigger>
                     <SelectContent>
@@ -386,9 +395,12 @@ export function BlockEditor({
                       ))}
                     </SelectContent>
                   </Select>
-                </Field>
-                <Field label={index === 0 ? "Years" : undefined}>
+                </FormField>
+                <FormField label={index === 0 ? "Years" : undefined}>
                   <Input
+                    aria-label={
+                      index > 0 ? `Skill ${index + 1} years` : undefined
+                    }
                     type="number"
                     min={0}
                     step={0.5}
@@ -406,11 +418,9 @@ export function BlockEditor({
                     }}
                     placeholder="—"
                   />
-                </Field>
-                <Button
-                  type="button"
-                  size="icon"
-                  variant="ghost"
+                </FormField>
+                <IconButton
+                  label={`Remove skill ${skill.name || index + 1}`}
                   className="mb-0.5 size-8 text-destructive"
                   onClick={() =>
                     update(
@@ -420,7 +430,7 @@ export function BlockEditor({
                   }
                 >
                   <Trash2Icon className="size-3.5" />
-                </Button>
+                </IconButton>
               </div>
             ))}
           </div>
@@ -428,7 +438,7 @@ export function BlockEditor({
       </div>
 
       <div className="space-y-2">
-        <Label>Personas</Label>
+        <span className="block font-medium text-sm leading-none">Personas</span>
         <div className="flex flex-wrap gap-3">
           {personas.length === 0 ? (
             <p className="text-muted-foreground text-xs">No personas loaded.</p>
@@ -462,7 +472,7 @@ export function BlockEditor({
 
       <div className="space-y-2">
         <div className="flex items-center justify-between">
-          <Label>Bullets</Label>
+          <span className="font-medium text-sm leading-none">Bullets</span>
           <Button
             type="button"
             size="sm"
@@ -495,10 +505,8 @@ export function BlockEditor({
                     <LockIcon className="size-3" />
                     Locked
                   </label>
-                  <Button
-                    type="button"
-                    size="icon"
-                    variant="ghost"
+                  <IconButton
+                    label={`Remove bullet ${index + 1}`}
                     className="size-7 text-destructive"
                     disabled={draft.bullets.length <= 1}
                     onClick={() =>
@@ -509,10 +517,11 @@ export function BlockEditor({
                     }
                   >
                     <Trash2Icon className="size-3.5" />
-                  </Button>
+                  </IconButton>
                 </div>
               </div>
               <Textarea
+                aria-label={`Bullet ${index + 1} canonical text`}
                 value={bullet.canonical}
                 onChange={(e) => {
                   updateBullet(bullet.id, { canonical: e.target.value });
@@ -521,6 +530,7 @@ export function BlockEditor({
                 rows={2}
               />
               <Input
+                aria-label={`Bullet ${index + 1} metrics`}
                 value={bullet.metrics.map((m) => m.value).join(", ")}
                 onChange={(e) => {
                   const metrics = parseCommaList(e.target.value).map(
@@ -533,15 +543,15 @@ export function BlockEditor({
 
               {personas.length > 0 && (
                 <div className="space-y-2 border-border/40 border-t pt-2">
-                  <Label className="text-muted-foreground text-xs">
+                  <span className="block font-medium text-muted-foreground text-xs leading-none">
                     Persona variants
-                  </Label>
+                  </span>
                   <p className="text-[11px] text-muted-foreground">
                     Optional rewrites used when synthesizing for that persona.
                   </p>
                   <div className="space-y-2">
                     {personas.map((persona) => (
-                      <Field key={persona.id} label={persona.label}>
+                      <FormField key={persona.id} label={persona.label}>
                         <Textarea
                           value={bullet.variants[persona.id] ?? ""}
                           onChange={(e) => {
@@ -554,7 +564,7 @@ export function BlockEditor({
                           placeholder={`Variant for ${persona.label}…`}
                           rows={2}
                         />
-                      </Field>
+                      </FormField>
                     ))}
                   </div>
                 </div>
@@ -578,7 +588,9 @@ export function BlockEditor({
       <div className="space-y-3 rounded-md border border-border/50 bg-muted/10 p-3">
         <div className="flex items-center justify-between gap-2">
           <div>
-            <Label>Knowledge / raw points</Label>
+            <span className="block font-medium text-sm leading-none">
+              Knowledge / raw points
+            </span>
             <p className="mt-0.5 text-[11px] text-muted-foreground">
               Fact pool for synthesis — dump raw details here; AI distills them
               into tailored bullets per JD.
@@ -598,14 +610,14 @@ export function BlockEditor({
           </Button>
         </div>
 
-        <Field label="Extra line (GPA, honors, coursework)">
+        <FormField label="Extra line (GPA, honors, coursework)">
           <Input
             value={draft.extra ?? ""}
             onChange={(e) => update("extra", e.target.value)}
             placeholder="GPA 3.9/4.0 · Dean's List"
           />
-        </Field>
-        <Field label="Notes scratchpad">
+        </FormField>
+        <FormField label="Notes scratchpad">
           <Textarea
             value={draft.notes ?? ""}
             onChange={(e) => update("notes", e.target.value)}
@@ -613,7 +625,7 @@ export function BlockEditor({
             rows={3}
             className="font-mono text-xs"
           />
-        </Field>
+        </FormField>
 
         <div className="flex flex-wrap items-center gap-2">
           <Button
@@ -705,10 +717,8 @@ export function BlockEditor({
                     Fact {index + 1}
                     {fact.source !== "manual" ? ` · ${fact.source}` : ""}
                   </span>
-                  <Button
-                    type="button"
-                    size="icon"
-                    variant="ghost"
+                  <IconButton
+                    label={`Remove fact ${index + 1}`}
                     className="size-7 text-destructive"
                     onClick={() =>
                       update(
@@ -718,9 +728,10 @@ export function BlockEditor({
                     }
                   >
                     <Trash2Icon className="size-3.5" />
-                  </Button>
+                  </IconButton>
                 </div>
                 <Textarea
+                  aria-label={`Fact ${index + 1} text`}
                   value={fact.text}
                   onChange={(e) =>
                     updateFact(fact.id, { text: e.target.value })
@@ -730,6 +741,7 @@ export function BlockEditor({
                 />
                 <div className="grid gap-2 sm:grid-cols-2">
                   <Input
+                    aria-label={`Fact ${index + 1} skills`}
                     value={formatCommaList(fact.skills)}
                     onChange={(e) =>
                       updateFact(fact.id, {
@@ -739,6 +751,7 @@ export function BlockEditor({
                     placeholder="Skills (e.g. python, k8s)"
                   />
                   <Input
+                    aria-label={`Fact ${index + 1} metrics`}
                     value={fact.metrics.map((m) => m.value).join(", ")}
                     onChange={(e) =>
                       updateFact(fact.id, {
@@ -807,7 +820,9 @@ function EvidenceRefsEditor({
   return (
     <div className="space-y-2 border-border/40 border-t pt-2">
       <div className="flex items-center justify-between gap-2">
-        <Label className="text-muted-foreground text-xs">Evidence (KB)</Label>
+        <span className="font-medium text-muted-foreground text-xs leading-none">
+          Evidence (KB)
+        </span>
         <Popover open={open} onOpenChange={setOpen}>
           <PopoverTrigger asChild>
             <Button
@@ -823,6 +838,7 @@ function EvidenceRefsEditor({
           </PopoverTrigger>
           <PopoverContent align="end" className="w-80 p-2">
             <Input
+              aria-label="Search knowledge base chunks"
               value={query}
               onChange={(e) => setQuery(e.target.value)}
               placeholder="Search chunks…"
@@ -914,13 +930,4 @@ function EvidenceRefsEditor({
 function blankToUndefined(value: string | undefined): string | undefined {
   const trimmed = value?.trim();
   return trimmed ? trimmed : undefined;
-}
-
-function Field({ label, children }: { label?: string; children: ReactNode }) {
-  return (
-    <div className="space-y-1.5">
-      {label ? <Label>{label}</Label> : null}
-      {children}
-    </div>
-  );
 }

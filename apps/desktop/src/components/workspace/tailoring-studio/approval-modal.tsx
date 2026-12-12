@@ -8,6 +8,7 @@ import {
   DialogTitle,
 } from "@/components/ui/dialog";
 import { Button } from "@/components/ui/button";
+import { FormField } from "@/components/ui/form-field";
 import { Input } from "@/components/ui/input";
 import type { VaniApprovalRequiredPayload } from "./types";
 import {
@@ -139,30 +140,32 @@ export function ApprovalModal({
           </div>
 
           {/* Optional Write-in override */}
-          <div>
-            <span className="block font-medium text-muted-foreground text-xs">
-              Write-in Override (Optional)
-            </span>
+          <FormField
+            label="Write-in Override (Optional)"
+            className="space-y-1"
+            labelClassName="text-muted-foreground text-xs"
+          >
             <Input
               value={writeIn}
               onChange={(e) => setWriteIn(e.target.value)}
               placeholder="Custom bullet phrasing or modification..."
-              className="mt-1 h-8 text-xs"
+              className="h-8 text-xs"
             />
-          </div>
+          </FormField>
 
           {/* Reason */}
-          <div>
-            <span className="block font-medium text-muted-foreground text-xs">
-              Decision Reason (Optional)
-            </span>
+          <FormField
+            label="Decision Reason (Optional)"
+            className="space-y-1"
+            labelClassName="text-muted-foreground text-xs"
+          >
             <Input
               value={reason}
               onChange={(e) => setReason(e.target.value)}
               placeholder="e.g. Aligns better with role's primary latency objective"
-              className="mt-1 h-8 text-xs"
+              className="h-8 text-xs"
             />
-          </div>
+          </FormField>
         </div>
 
         <DialogFooter className="gap-2 sm:gap-0">

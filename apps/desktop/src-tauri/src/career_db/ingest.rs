@@ -663,11 +663,9 @@ pub fn delete_kb_source(conn: &Connection, source_id: &str) -> Result<(), String
 mod tests {
 
     use super::*;
-    use sha1::{Digest, Sha1};
 
     fn content_hash(bytes: &[u8]) -> String {
-        let digest = Sha1::digest(bytes);
-        format!("{digest:x}")
+        crate::plugins::path_guard::sha1_hex(bytes)
     }
 
     fn mem_conn() -> Connection {

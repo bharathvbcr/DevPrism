@@ -1,5 +1,5 @@
 use base64::{engine::general_purpose::STANDARD as BASE64, Engine};
-use hmac::{Hmac, Mac};
+use hmac::{Hmac, KeyInit, Mac};
 use serde::Serialize;
 use sha1::Sha1;
 use std::collections::HashMap;
@@ -449,6 +449,15 @@ pub async fn zotero_cancel_oauth(state: tauri::State<'_, ZoteroOAuthState>) -> R
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn hmac_sha1_matches_rfc_2202_vector() {
+        // RFC 2202 test case 2; signature is base64 of effcdf6ae5eb2fa2d27416d5f184df9c259a7c79.
+        assert_eq!(
+            super::hmac_sha1("Jefe", "what do ya want for nothing?").unwrap(),
+            "7/zfauXrL6LSdBbV8YTfnCWafHk="
+        );
+    }
+
     use super::*;
     use tokio::io::{AsyncReadExt, AsyncWriteExt};
 

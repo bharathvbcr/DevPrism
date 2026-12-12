@@ -23,7 +23,6 @@ use crate::mcp::protocol::{
     ToolDefinition,
 };
 use serde_json::{json, Value};
-use sha1::Digest;
 use std::collections::HashMap;
 use uuid::Uuid;
 
@@ -143,8 +142,8 @@ fn overwrite_loss(prior: &ExperienceBlock, next: &ExperienceBlock) -> OverwriteL
 /// approved write the only write the token authorises.
 fn overwrite_subject(block_id: &str, block: &Value) -> String {
     let canonical = serde_json::to_string(block).unwrap_or_default();
-    let digest = sha1::Sha1::digest(canonical.as_bytes());
-    format!("{block_id}:{digest:x}")
+    let digest = crate::plugins::path_guard::sha1_hex(canonical.as_bytes());
+    format!("{block_id}:{digest}")
 }
 
 /// Read a required string argument.
@@ -1372,8 +1371,7 @@ pub async fn execute_career_tool(
 
             let report = tokio::task::spawn_blocking(move || {
                 db_clone.with_conn(|conn| {
-                    let digest = sha1::Sha1::digest(text_owned.as_bytes());
-                    let hash = format!("{digest:x}");
+                    let hash = crate::plugins::path_guard::sha1_hex(text_owned.as_bytes());
 
                     // Chunk paragraphs
                     let paragraphs: Vec<&str> = text_owned
@@ -1382,11 +1380,11 @@ pub async fn execute_career_tool(
                         .collect();
                     let mut prepared_chunks = Vec::new();
                     for (i, p) in paragraphs.iter().enumerate() {
-                        let cdigest = sha1::Sha1::digest(p.as_bytes());
+                        let cdigest = crate::plugins::path_guard::sha1_hex(p.as_bytes());
                         prepared_chunks.push(career_db::ingest::PreparedChunk {
                             text: p.to_string(),
                             meta: json!({
-                                "contentHash": format!("{cdigest:x}"),
+                                "contentHash": cdigest,
                                 "index": i
                             }),
                         });

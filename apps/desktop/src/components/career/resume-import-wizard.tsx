@@ -284,6 +284,7 @@ export function ResumeImportWizard({
               </p>
             )}
             <Textarea
+              aria-label="Resume source text"
               value={source}
               onChange={(e) => setSource(e.target.value)}
               placeholder="\documentclass{article} …"

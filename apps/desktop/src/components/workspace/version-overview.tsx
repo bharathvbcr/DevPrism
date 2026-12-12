@@ -199,7 +199,10 @@ export function VersionOverview({
                                 void setStatus(v.id, value)
                               }
                             >
-                              <SelectTrigger className="h-7 w-[130px] text-xs">
+                              <SelectTrigger
+                                aria-label={`Status for ${v.name}`}
+                                className="h-7 w-[130px] text-xs"
+                              >
                                 <SelectValue />
                               </SelectTrigger>
                               <SelectContent>

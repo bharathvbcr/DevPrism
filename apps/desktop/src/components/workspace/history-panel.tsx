@@ -314,6 +314,7 @@ export function HistoryPanel({ maxHeight }: { maxHeight?: string }) {
           </DialogHeader>
           <div className="py-4">
             <Input
+              aria-label="Snapshot label"
               placeholder="e.g. Draft v1"
               value={labelValue}
               onChange={(e) => setLabelValue(e.target.value)}

@@ -5,6 +5,7 @@ import { cn } from "@/lib/utils";
 
 export interface SettingsFieldControlProps {
   id: string;
+  "aria-labelledby": string;
   "aria-describedby"?: string;
   "aria-invalid"?: boolean;
 }
@@ -38,6 +39,7 @@ export function SettingsField({
 }: SettingsFieldProps) {
   const generatedId = useId();
   const controlId = id ?? generatedId;
+  const labelId = `${controlId}-label`;
   const descriptionId = description ? `${controlId}-description` : undefined;
   const helperId = helperText ? `${controlId}-helper` : undefined;
   const errorId = error ? `${controlId}-error` : undefined;
@@ -47,6 +49,7 @@ export function SettingsField({
   return (
     <div className={cn("grid min-w-0 content-start gap-1.5", className)}>
       <Label
+        id={labelId}
         htmlFor={controlId}
         className={cn(
           "font-medium text-muted-foreground text-xs leading-snug",
@@ -65,6 +68,7 @@ export function SettingsField({
       )}
       {children({
         id: controlId,
+        "aria-labelledby": labelId,
         "aria-describedby": describedBy,
         "aria-invalid": error ? true : undefined,
       })}

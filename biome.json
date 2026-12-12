@@ -62,7 +62,7 @@
         "useHookAtTopLevel": "off",
         "noSwitchDeclarations": "off",
         "noUnsafeOptionalChaining": "off",
-        "useUniqueElementIds": "off",
+        "useUniqueElementIds": "error",
         "noNestedComponentDefinitions": "off"
       },
       "complexity": {
@@ -79,7 +79,14 @@
         "noLabelWithoutControl": {
           "level": "error",
           "options": {
-            "inputComponents": ["Checkbox"]
+            "labelComponents": ["Label"],
+            "inputComponents": [
+              "Input",
+              "Textarea",
+              "SelectTrigger",
+              "Checkbox",
+              "Switch"
+            ]
           }
         },
         "useKeyWithClickEvents": "off",
@@ -149,6 +156,21 @@
       "enabled": false
     }
   },
+  "overrides": [
+    {
+      "includes": [
+        "apps/desktop/src/components/ui/dropdown-menu.tsx",
+        "apps/desktop/src/components/ui/select.tsx"
+      ],
+      "linter": {
+        "rules": {
+          "a11y": {
+            "noLabelWithoutControl": "off"
+          }
+        }
+      }
+    }
+  ],
   "files": {
     "includes": [
       "**",

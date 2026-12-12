@@ -1,3 +1,4 @@
+import { useId } from "react";
 import { BookOpenIcon, Loader2Icon, SparklesIcon, XIcon } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -84,12 +85,14 @@ export function SynthesizeForm({
   onClear,
   onAddKnowledge,
 }: SynthesizeFormProps) {
+  const idPrefix = useId();
+
   return (
     <>
       <section className="space-y-2">
-        <Label htmlFor="synth-jd">Job description</Label>
+        <Label htmlFor={`${idPrefix}-jd`}>Job description</Label>
         <Textarea
-          id="synth-jd"
+          id={`${idPrefix}-jd`}
           value={jdText}
           onChange={(e) => onJdTextChange(e.target.value)}
           placeholder="Paste the full job description here…"
@@ -110,9 +113,9 @@ export function SynthesizeForm({
       />
 
       <section className="space-y-2">
-        <Label htmlFor="synth-summary">Professional summary</Label>
+        <Label htmlFor={`${idPrefix}-summary`}>Professional summary</Label>
         <Textarea
-          id="synth-summary"
+          id={`${idPrefix}-summary`}
           value={summary}
           onChange={(e) => onSummaryChange(e.target.value)}
           placeholder="Imported or drafted summary (optional). Used if the summary model fails."
@@ -123,13 +126,22 @@ export function SynthesizeForm({
 
       <div className="grid gap-4 sm:grid-cols-2">
         <section className="space-y-2">
-          <Label>Persona</Label>
+          <Label
+            id={`${idPrefix}-persona-label`}
+            htmlFor={`${idPrefix}-persona`}
+          >
+            Persona
+          </Label>
           <Select
             value={personaId || undefined}
             onValueChange={onPersonaIdChange}
             disabled={running || personas.length === 0}
           >
-            <SelectTrigger className="w-full">
+            <SelectTrigger
+              id={`${idPrefix}-persona`}
+              aria-labelledby={`${idPrefix}-persona-label`}
+              className="w-full"
+            >
               <SelectValue placeholder="Select persona" />
             </SelectTrigger>
             <SelectContent>
@@ -148,13 +160,22 @@ export function SynthesizeForm({
         </section>
 
         <section className="space-y-2">
-          <Label>Template</Label>
+          <Label
+            id={`${idPrefix}-template-label`}
+            htmlFor={`${idPrefix}-template`}
+          >
+            Template
+          </Label>
           <Select
             value={templateId}
             onValueChange={onTemplateIdChange}
             disabled={running}
           >
-            <SelectTrigger className="w-full">
+            <SelectTrigger
+              id={`${idPrefix}-template`}
+              aria-labelledby={`${idPrefix}-template-label`}
+              className="w-full"
+            >
               <SelectValue placeholder="Select template" />
             </SelectTrigger>
             <SelectContent>
@@ -170,13 +191,22 @@ export function SynthesizeForm({
 
       <div className="grid gap-4 sm:grid-cols-2">
         <section className="space-y-2">
-          <Label>Save as</Label>
+          <Label
+            id={`${idPrefix}-save-as-label`}
+            htmlFor={`${idPrefix}-save-as`}
+          >
+            Save as
+          </Label>
           <Select
             value={masterPath}
             onValueChange={onMasterPathChange}
             disabled={running}
           >
-            <SelectTrigger className="w-full">
+            <SelectTrigger
+              id={`${idPrefix}-save-as`}
+              aria-labelledby={`${idPrefix}-save-as-label`}
+              className="w-full"
+            >
               <SelectValue placeholder="Destination" />
             </SelectTrigger>
             <SelectContent>
@@ -198,9 +228,9 @@ export function SynthesizeForm({
         </section>
 
         <section className="space-y-2">
-          <Label htmlFor="synth-version-name">Version name</Label>
+          <Label htmlFor={`${idPrefix}-version-name`}>Version name</Label>
           <Input
-            id="synth-version-name"
+            id={`${idPrefix}-version-name`}
             value={versionName}
             onChange={(e) => {
               onVersionNameTouched();
@@ -267,6 +297,8 @@ function ContactHeaderEditor({
   onChange: (patch: Partial<SynthesizeFormProps["header"]>) => void;
   disabled?: boolean;
 }) {
+  const idPrefix = useId();
+
   return (
     <section className="space-y-3 rounded-lg border border-border/60 bg-muted/10 p-3">
       <div>
@@ -277,9 +309,9 @@ function ContactHeaderEditor({
       </div>
       <div className="grid gap-3 sm:grid-cols-2">
         <div className="space-y-1.5 sm:col-span-2">
-          <Label htmlFor="synth-full-name">Full name</Label>
+          <Label htmlFor={`${idPrefix}-full-name`}>Full name</Label>
           <Input
-            id="synth-full-name"
+            id={`${idPrefix}-full-name`}
             value={header.fullName}
             onChange={(e) => onChange({ fullName: e.target.value })}
             placeholder="Ada Lovelace"
@@ -287,9 +319,9 @@ function ContactHeaderEditor({
           />
         </div>
         <div className="space-y-1.5">
-          <Label htmlFor="synth-email">Email</Label>
+          <Label htmlFor={`${idPrefix}-email`}>Email</Label>
           <Input
-            id="synth-email"
+            id={`${idPrefix}-email`}
             type="email"
             value={header.email}
             onChange={(e) => onChange({ email: e.target.value })}
@@ -298,9 +330,9 @@ function ContactHeaderEditor({
           />
         </div>
         <div className="space-y-1.5">
-          <Label htmlFor="synth-phone">Phone</Label>
+          <Label htmlFor={`${idPrefix}-phone`}>Phone</Label>
           <Input
-            id="synth-phone"
+            id={`${idPrefix}-phone`}
             value={header.phone}
             onChange={(e) => onChange({ phone: e.target.value })}
             placeholder="+1 555 0100"
@@ -308,9 +340,9 @@ function ContactHeaderEditor({
           />
         </div>
         <div className="space-y-1.5 sm:col-span-2">
-          <Label htmlFor="synth-city">City / region</Label>
+          <Label htmlFor={`${idPrefix}-city`}>City / region</Label>
           <Input
-            id="synth-city"
+            id={`${idPrefix}-city`}
             value={header.cityRegion}
             onChange={(e) => onChange({ cityRegion: e.target.value })}
             placeholder="San Francisco, CA"
@@ -318,9 +350,9 @@ function ContactHeaderEditor({
           />
         </div>
         <div className="space-y-1.5">
-          <Label htmlFor="synth-linkedin">LinkedIn URL</Label>
+          <Label htmlFor={`${idPrefix}-linkedin`}>LinkedIn URL</Label>
           <Input
-            id="synth-linkedin"
+            id={`${idPrefix}-linkedin`}
             value={header.linkedinUrl ?? ""}
             onChange={(e) => onChange({ linkedinUrl: e.target.value })}
             placeholder="https://linkedin.com/in/…"
@@ -328,9 +360,9 @@ function ContactHeaderEditor({
           />
         </div>
         <div className="space-y-1.5">
-          <Label htmlFor="synth-github">GitHub URL</Label>
+          <Label htmlFor={`${idPrefix}-github`}>GitHub URL</Label>
           <Input
-            id="synth-github"
+            id={`${idPrefix}-github`}
             value={header.githubUrl ?? ""}
             onChange={(e) => onChange({ githubUrl: e.target.value })}
             placeholder="https://github.com/…"
@@ -338,9 +370,9 @@ function ContactHeaderEditor({
           />
         </div>
         <div className="space-y-1.5 sm:col-span-2">
-          <Label htmlFor="synth-portfolio">Portfolio URL</Label>
+          <Label htmlFor={`${idPrefix}-portfolio`}>Portfolio URL</Label>
           <Input
-            id="synth-portfolio"
+            id={`${idPrefix}-portfolio`}
             value={header.portfolioUrl ?? ""}
             onChange={(e) => onChange({ portfolioUrl: e.target.value })}
             placeholder="https://…"

@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useState } from "react";
+import React, { useEffect, useId, useMemo, useState } from "react";
 import { usePersonalizationStore } from "@/stores/personalization-store";
 import {
   getBehavioralProfile,
@@ -49,6 +49,17 @@ export function PersonalizationSettings({
   } = usePersonalizationStore();
 
   const [newInterest, setNewInterest] = useState("");
+  const idPrefix = useId();
+  const generalSectionId = `${idPrefix}-general`;
+  const identitySectionId = `${idPrefix}-identity`;
+  const interestsSectionId = `${idPrefix}-interests`;
+  const insightsSectionId = `${idPrefix}-insights`;
+  const dataSectionId = `${idPrefix}-data`;
+  const nameInputId = `${idPrefix}-name`;
+  const roleInputId = `${idPrefix}-role`;
+  const affiliationInputId = `${idPrefix}-affiliation`;
+  const styleInputId = `${idPrefix}-style`;
+  const instructionsInputId = `${idPrefix}-instructions`;
   const [confirmClear, setConfirmClear] = useState(false);
   const [behavioral, setBehavioral] = useState<BehavioralProfile | null>(null);
   const [openSections, setOpenSections] = useState({
@@ -165,7 +176,7 @@ export function PersonalizationSettings({
       {/* Toggles section */}
       {showToggles && (
         <SettingsCollapsibleSection
-          id="personalization-general"
+          id={generalSectionId}
           icon={SparklesIcon}
           title="General"
           description="Enable on-device personalization and automatic profiling"
@@ -193,7 +204,7 @@ export function PersonalizationSettings({
       {/* Profile Form */}
       {showIdentity && (
         <SettingsCollapsibleSection
-          id="personalization-identity"
+          id={identitySectionId}
           icon={UserIcon}
           title="Identity & background"
           description="Name, role, affiliation, and writing style"
@@ -211,14 +222,14 @@ export function PersonalizationSettings({
             <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
               <div className="space-y-1">
                 <label
-                  htmlFor="user-name-input"
+                  htmlFor={nameInputId}
                   className="flex items-center gap-1 font-medium text-muted-foreground text-xs"
                 >
                   Name
                 </label>
                 <div className="relative">
                   <Input
-                    id="user-name-input"
+                    id={nameInputId}
                     type="text"
                     className="bg-background/50"
                     placeholder="e.g. John Doe (Auto-detected if in \author{})"
@@ -231,13 +242,13 @@ export function PersonalizationSettings({
 
               <div className="space-y-1">
                 <label
-                  htmlFor="user-role-input"
+                  htmlFor={roleInputId}
                   className="flex items-center gap-1 font-medium text-muted-foreground text-xs"
                 >
                   Role
                 </label>
                 <Input
-                  id="user-role-input"
+                  id={roleInputId}
                   type="text"
                   className="bg-background/50"
                   placeholder="e.g. PhD Candidate, Researcher"
@@ -249,7 +260,7 @@ export function PersonalizationSettings({
 
               <div className="space-y-1 md:col-span-2">
                 <label
-                  htmlFor="user-affiliation-input"
+                  htmlFor={affiliationInputId}
                   className="flex items-center gap-1 font-medium text-muted-foreground text-xs"
                 >
                   Affiliation
@@ -257,7 +268,7 @@ export function PersonalizationSettings({
                 <div className="relative">
                   <Building2Icon className="absolute top-2.5 left-3 z-10 size-4 text-muted-foreground/60" />
                   <Input
-                    id="user-affiliation-input"
+                    id={affiliationInputId}
                     type="text"
                     className="bg-background/50 pl-9"
                     placeholder="e.g. Stanford University (Auto-detected if in \institute{})"
@@ -273,7 +284,7 @@ export function PersonalizationSettings({
 
             <div className="mt-2 space-y-1">
               <label
-                htmlFor="user-style-input"
+                htmlFor={styleInputId}
                 className="flex items-center gap-1 font-medium text-muted-foreground text-xs"
               >
                 Writing Style Preference
@@ -281,7 +292,7 @@ export function PersonalizationSettings({
               <div className="relative">
                 <PenToolIcon className="absolute top-2.5 left-3 z-10 size-4 text-muted-foreground/60" />
                 <Input
-                  id="user-style-input"
+                  id={styleInputId}
                   type="text"
                   className="bg-background/50 pl-9"
                   placeholder="e.g. Formal academic, active voice, concise"
@@ -300,13 +311,13 @@ export function PersonalizationSettings({
 
             <div className="mt-2 space-y-1">
               <label
-                htmlFor="user-instructions-input"
+                htmlFor={instructionsInputId}
                 className="flex items-center gap-1 font-medium text-muted-foreground text-xs"
               >
                 Custom Prompts & Instructions
               </label>
               <Textarea
-                id="user-instructions-input"
+                id={instructionsInputId}
                 className="resize-none bg-background/50"
                 placeholder="e.g. Always write in American English. Use passive voice in methods but active voice in introductions."
                 value={profile.customInstructions}
@@ -323,7 +334,7 @@ export function PersonalizationSettings({
       {/* Research Interests (Tags) */}
       {showInterests && (
         <SettingsCollapsibleSection
-          id="personalization-interests"
+          id={interestsSectionId}
           icon={GraduationCapIcon}
           title="Research interests"
           description="Topics and fields that shape AI suggestions"
@@ -355,6 +366,7 @@ export function PersonalizationSettings({
                       onClick={() => removeResearchInterest(interest)}
                       className="ml-0.5 cursor-pointer rounded-full p-0.5 text-primary/60 transition-all hover:bg-primary/20 hover:text-primary"
                       title={`Remove ${interest}`}
+                      aria-label={`Remove ${interest}`}
                     >
                       <XIcon className="size-3" />
                     </button>
@@ -368,6 +380,7 @@ export function PersonalizationSettings({
                 type="text"
                 className="h-8 flex-1 bg-background/50 text-xs"
                 placeholder="Add new research interest..."
+                aria-label="Add new research interest"
                 value={newInterest}
                 onChange={(e) => setNewInterest(e.target.value)}
                 disabled={!personalizationEnabled}
@@ -393,7 +406,7 @@ export function PersonalizationSettings({
 
       {(showLearned || showDocClasses) && (
         <SettingsCollapsibleSection
-          id="personalization-insights"
+          id={insightsSectionId}
           icon={ActivityIcon}
           title="Learned habits"
           description="Adaptation from your writing and compile patterns"
@@ -521,7 +534,7 @@ export function PersonalizationSettings({
       {/* Actions */}
       {showActions && (
         <SettingsCollapsibleSection
-          id="personalization-data"
+          id={dataSectionId}
           icon={RefreshCwIcon}
           title="Data & reset"
           description="Clear on-device profile data"

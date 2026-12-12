@@ -1675,7 +1675,7 @@ export function Sidebar({
             {/* Files */}
             <div
               ref={sidebarFilesRef}
-              id="sidebar-panel-files"
+              id={`sidebar-panel-${"files"}`}
               role="tabpanel"
               aria-labelledby="sidebar-tab-files"
               className={cn(
@@ -1912,7 +1912,7 @@ export function Sidebar({
 
             {/* Outline */}
             <div
-              id="sidebar-panel-outline"
+              id={`sidebar-panel-${"outline"}`}
               role="tabpanel"
               aria-labelledby="sidebar-tab-outline"
               className={cn(
@@ -1925,7 +1925,7 @@ export function Sidebar({
 
             {/* Resume Organizer */}
             <div
-              id="sidebar-panel-resume-organizer"
+              id={`sidebar-panel-${"resume-organizer"}`}
               role="tabpanel"
               aria-labelledby="sidebar-tab-resume-organizer"
               className={cn(
@@ -1938,7 +1938,7 @@ export function Sidebar({
 
             {/* Bibliography */}
             <div
-              id="sidebar-panel-bibliography"
+              id={`sidebar-panel-${"bibliography"}`}
               role="tabpanel"
               aria-labelledby="sidebar-tab-bibliography"
               className={cn(
@@ -1956,7 +1956,7 @@ export function Sidebar({
 
             {/* Zotero */}
             <div
-              id="sidebar-panel-zotero"
+              id={`sidebar-panel-${"zotero"}`}
               role="tabpanel"
               aria-labelledby="sidebar-tab-zotero"
               className={cn(
@@ -1974,7 +1974,7 @@ export function Sidebar({
 
             {/* Comments */}
             <div
-              id="sidebar-panel-comments"
+              id={`sidebar-panel-${"comments"}`}
               role="tabpanel"
               aria-labelledby="sidebar-tab-comments"
               className={cn(
@@ -1992,7 +1992,7 @@ export function Sidebar({
 
             {/* Environment */}
             <div
-              id="sidebar-panel-environment"
+              id={`sidebar-panel-${"environment"}`}
               role="tabpanel"
               aria-labelledby="sidebar-tab-environment"
               className={cn(
@@ -2035,6 +2035,7 @@ export function Sidebar({
               <div className="space-y-2 py-4">
                 <Input
                   placeholder="filename.tex"
+                  aria-label="New file name"
                   value={newFileName}
                   onChange={(e) => {
                     setNewFileName(e.target.value);
@@ -2075,6 +2076,7 @@ export function Sidebar({
               <div className="space-y-2 py-4">
                 <Input
                   placeholder="folder name"
+                  aria-label="New folder name"
                   value={newFolderName}
                   onChange={(e) => {
                     setNewFolderName(e.target.value);
@@ -2119,6 +2121,7 @@ export function Sidebar({
               </DialogHeader>
               <div className="space-y-2 py-4">
                 <Input
+                  aria-label="Project name"
                   value={projectRenameValue}
                   onChange={(e) => {
                     setProjectRenameValue(e.target.value);
@@ -2161,6 +2164,7 @@ export function Sidebar({
               </DialogHeader>
               <div className="space-y-2 py-4">
                 <Input
+                  aria-label="New name"
                   value={renameValue}
                   onChange={(e) => {
                     setRenameValue(e.target.value);

@@ -1,4 +1,4 @@
-import { useState, useEffect, useMemo } from "react";
+import { useId, useState, useEffect, useMemo } from "react";
 import {
   Dialog,
   DialogContent,
@@ -9,6 +9,7 @@ import {
 } from "@/components/ui/dialog";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
+import { Label } from "@/components/ui/label";
 import { Textarea } from "@/components/ui/textarea";
 import {
   Select,
@@ -44,6 +45,7 @@ export function BindJdDialog({
   open,
   onOpenChange,
 }: BindJdDialogProps) {
+  const idPrefix = useId();
   const [tab, setTab] = useState<"paste" | "runs">("paste");
   const [company, setCompany] = useState(variant?.company || "");
   const [role, setRole] = useState(variant?.role || "");
@@ -242,10 +244,14 @@ export function BindJdDialog({
         {/* Metadata Inputs */}
         <div className="grid grid-cols-2 gap-3 pt-1">
           <div>
-            <span className="block font-medium text-muted-foreground text-xs">
+            <Label
+              htmlFor={`${idPrefix}-company`}
+              className="block font-medium text-muted-foreground text-xs"
+            >
               Target Company
-            </span>
+            </Label>
             <Input
+              id={`${idPrefix}-company`}
               value={company}
               onChange={(e) => setCompany(e.target.value)}
               placeholder="e.g. Stripe, Datadog"
@@ -253,10 +259,14 @@ export function BindJdDialog({
             />
           </div>
           <div>
-            <span className="block font-medium text-muted-foreground text-xs">
+            <Label
+              htmlFor={`${idPrefix}-role`}
+              className="block font-medium text-muted-foreground text-xs"
+            >
               Target Role
-            </span>
+            </Label>
             <Input
+              id={`${idPrefix}-role`}
               value={role}
               onChange={(e) => setRole(e.target.value)}
               placeholder="e.g. Staff Infrastructure Engineer"
@@ -267,11 +277,19 @@ export function BindJdDialog({
 
         <div className="grid grid-cols-2 gap-3">
           <div>
-            <span className="block font-medium text-muted-foreground text-xs">
+            <Label
+              id={`${idPrefix}-seniority-label`}
+              htmlFor={`${idPrefix}-seniority`}
+              className="block font-medium text-muted-foreground text-xs"
+            >
               Seniority Level
-            </span>
+            </Label>
             <Select value={seniority} onValueChange={setSeniority}>
-              <SelectTrigger className="mt-1 h-8 text-xs">
+              <SelectTrigger
+                id={`${idPrefix}-seniority`}
+                aria-labelledby={`${idPrefix}-seniority-label`}
+                className="mt-1 h-8 text-xs"
+              >
                 <SelectValue placeholder="Select seniority" />
               </SelectTrigger>
               <SelectContent>
@@ -290,10 +308,14 @@ export function BindJdDialog({
 
         {/* Raw JD Textarea */}
         <div>
-          <span className="block font-medium text-muted-foreground text-xs">
+          <Label
+            htmlFor={`${idPrefix}-jd-text`}
+            className="block font-medium text-muted-foreground text-xs"
+          >
             Job Description Text
-          </span>
+          </Label>
           <Textarea
+            id={`${idPrefix}-jd-text`}
             value={jdText}
             onChange={(e) => setJdText(e.target.value)}
             placeholder="Paste target job description requirements, responsibilities, and qualifications..."

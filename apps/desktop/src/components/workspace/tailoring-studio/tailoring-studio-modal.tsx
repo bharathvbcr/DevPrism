@@ -1,4 +1,4 @@
-import { useState, useEffect, useRef, useMemo } from "react";
+import { useId, useState, useEffect, useRef, useMemo } from "react";
 import { invoke } from "@tauri-apps/api/core";
 import { listen, type UnlistenFn } from "@tauri-apps/api/event";
 import {
@@ -11,6 +11,7 @@ import {
 import { ConfirmDialog } from "@/components/ui/confirm-dialog";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
+import { Label } from "@/components/ui/label";
 import { Textarea } from "@/components/ui/textarea";
 import {
   Select,
@@ -52,6 +53,7 @@ export function TailoringStudioModal({
   onOpenChange,
   targetVariant,
 }: TailoringStudioModalProps) {
+  const idPrefix = useId();
   const projectRoot = useDocumentStore((s) => s.projectRoot);
   const files = useDocumentStore((s) => s.files);
 
@@ -608,10 +610,14 @@ export function TailoringStudioModal({
 
                 <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
                   <div>
-                    <span className="block font-medium text-muted-foreground text-xs">
+                    <Label
+                      htmlFor={`${idPrefix}-variant-name`}
+                      className="block font-medium text-muted-foreground text-xs"
+                    >
                       Variant Name
-                    </span>
+                    </Label>
                     <Input
+                      id={`${idPrefix}-variant-name`}
                       value={variantName}
                       onChange={(e) => setVariantName(e.target.value)}
                       placeholder="e.g. Datadog - Staff SRE"
@@ -620,10 +626,14 @@ export function TailoringStudioModal({
                   </div>
 
                   <div>
-                    <span className="block font-medium text-muted-foreground text-xs">
+                    <Label
+                      htmlFor={`${idPrefix}-target-company`}
+                      className="block font-medium text-muted-foreground text-xs"
+                    >
                       Target Company
-                    </span>
+                    </Label>
                     <Input
+                      id={`${idPrefix}-target-company`}
                       value={targetCompany}
                       onChange={(e) => setTargetCompany(e.target.value)}
                       placeholder="e.g. Datadog, Stripe"
@@ -634,10 +644,14 @@ export function TailoringStudioModal({
 
                 <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
                   <div>
-                    <span className="block font-medium text-muted-foreground text-xs">
+                    <Label
+                      htmlFor={`${idPrefix}-target-role`}
+                      className="block font-medium text-muted-foreground text-xs"
+                    >
                       Target Role
-                    </span>
+                    </Label>
                     <Input
+                      id={`${idPrefix}-target-role`}
                       value={targetRole}
                       onChange={(e) => setRole(e.target.value)}
                       placeholder="e.g. Staff Infrastructure Engineer"
@@ -646,16 +660,24 @@ export function TailoringStudioModal({
                   </div>
 
                   <div>
-                    <span className="block font-medium text-muted-foreground text-xs">
+                    <Label
+                      id={`${idPrefix}-seniority-label`}
+                      htmlFor={`${idPrefix}-seniority`}
+                      className="block font-medium text-muted-foreground text-xs"
+                    >
                       Seniority Level
-                    </span>
+                    </Label>
                     <Select
                       value={seniority}
                       onValueChange={(val) =>
                         setSeniority(val as SeniorityLevel)
                       }
                     >
-                      <SelectTrigger className="mt-1 h-8 text-xs">
+                      <SelectTrigger
+                        id={`${idPrefix}-seniority`}
+                        aria-labelledby={`${idPrefix}-seniority-label`}
+                        className="mt-1 h-8 text-xs"
+                      >
                         <SelectValue placeholder="Seniority" />
                       </SelectTrigger>
                       <SelectContent>
@@ -669,11 +691,19 @@ export function TailoringStudioModal({
                   </div>
 
                   <div>
-                    <span className="block font-medium text-muted-foreground text-xs">
+                    <Label
+                      id={`${idPrefix}-persona-label`}
+                      htmlFor={`${idPrefix}-persona`}
+                      className="block font-medium text-muted-foreground text-xs"
+                    >
                       Persona Spin
-                    </span>
+                    </Label>
                     <Select value={personaId} onValueChange={setPersonaId}>
-                      <SelectTrigger className="mt-1 h-8 text-xs">
+                      <SelectTrigger
+                        id={`${idPrefix}-persona`}
+                        aria-labelledby={`${idPrefix}-persona-label`}
+                        className="mt-1 h-8 text-xs"
+                      >
                         <SelectValue placeholder="Persona" />
                       </SelectTrigger>
                       <SelectContent>
@@ -699,16 +729,24 @@ export function TailoringStudioModal({
 
                 <div className="grid grid-cols-1 gap-3 border-t pt-1 sm:grid-cols-2">
                   <div>
-                    <span className="block font-medium text-muted-foreground text-xs">
+                    <Label
+                      id={`${idPrefix}-page-budget-label`}
+                      htmlFor={`${idPrefix}-page-budget`}
+                      className="block font-medium text-muted-foreground text-xs"
+                    >
                       Page Budget
-                    </span>
+                    </Label>
                     <Select
                       value={String(pageBudget)}
                       onValueChange={(val) =>
                         setPageBudget(Number.parseInt(val, 10))
                       }
                     >
-                      <SelectTrigger className="mt-1 h-8 text-xs">
+                      <SelectTrigger
+                        id={`${idPrefix}-page-budget`}
+                        aria-labelledby={`${idPrefix}-page-budget-label`}
+                        className="mt-1 h-8 text-xs"
+                      >
                         <SelectValue placeholder="Page Budget" />
                       </SelectTrigger>
                       <SelectContent>
@@ -721,13 +759,13 @@ export function TailoringStudioModal({
                   <div className="flex items-center gap-2 pt-5">
                     <input
                       type="checkbox"
-                      id="strictMetrics"
+                      id={`${idPrefix}-strict-metrics`}
                       checked={strictMetrics}
                       onChange={(e) => setStrictMetrics(e.target.checked)}
                       className="size-4 rounded border-border text-primary focus:ring-primary"
                     />
                     <label
-                      htmlFor="strictMetrics"
+                      htmlFor={`${idPrefix}-strict-metrics`}
                       className="flex cursor-pointer items-center gap-1.5 font-medium text-foreground text-xs"
                     >
                       <ShieldCheckIcon className="size-3.5 text-primary" />
@@ -738,10 +776,14 @@ export function TailoringStudioModal({
               </div>
 
               <div>
-                <span className="block font-medium text-muted-foreground text-xs">
+                <Label
+                  htmlFor={`${idPrefix}-job-description`}
+                  className="block font-medium text-muted-foreground text-xs"
+                >
                   Target Job Description *
-                </span>
+                </Label>
                 <Textarea
+                  id={`${idPrefix}-job-description`}
                   value={jobDescription}
                   onChange={(e) => setJobDescription(e.target.value)}
                   placeholder="Paste the full job posting responsibilities, qualifications, and requirements..."

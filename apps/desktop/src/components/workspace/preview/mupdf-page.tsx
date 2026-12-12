@@ -73,6 +73,7 @@ function HighlightNoteButton({
             }
           }}
           placeholder="Add a note for this highlight…"
+          aria-label="Highlight note"
           className="min-h-20 text-sm"
         />
         <p className="mt-1 px-0.5 text-[11px] text-muted-foreground">

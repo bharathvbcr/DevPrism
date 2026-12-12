@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useId, useRef, useState } from "react";
 import { listen, type UnlistenFn } from "@tauri-apps/api/event";
 import {
   DownloadIcon,
@@ -539,6 +539,10 @@ export function ClaudeSetup({
   onSaved,
   onCancel,
 }: ClaudeSetupProps = {}) {
+  const apiKeyInputId = useId();
+  const baseUrlInputId = useId();
+  const providerModelLabelId = useId();
+  const providerModelId = useId();
   // DevPrism: default to a local Ollama model (offline-first) instead of Claude.
   const [provider, setProvider] = useState<"claude-code" | "openai-compatible">(
     "openai-compatible",
@@ -754,11 +758,11 @@ export function ClaudeSetup({
           }}
         >
           <div className="min-w-0 space-y-2">
-            <Label className="text-xs">
+            <span className="block font-medium text-xs leading-none">
               {selectedProvider === "openai-compatible"
                 ? "Model Provider"
                 : "Provider"}
-            </Label>
+            </span>
             <div className="grid min-w-0 grid-cols-2 gap-2">
               {providerCards.map((card) => {
                 const iconSrc = getProviderIconSrc(card);
@@ -814,13 +818,13 @@ export function ClaudeSetup({
           </div>
 
           <div className="min-w-0 space-y-1.5">
-            <Label htmlFor="anthropic-api-key" className="text-xs">
+            <Label htmlFor={apiKeyInputId} className="text-xs">
               {selectedProvider === "openai-compatible"
                 ? "Provider API Key"
                 : "Anthropic / Proxy Key"}
             </Label>
             <Input
-              id="anthropic-api-key"
+              id={apiKeyInputId}
               type="password"
               placeholder={
                 selectedProvider === "openai-compatible"
@@ -852,13 +856,13 @@ export function ClaudeSetup({
           </div>
 
           <div className="min-w-0 space-y-1.5">
-            <Label htmlFor="anthropic-base-url" className="text-xs">
+            <Label htmlFor={baseUrlInputId} className="text-xs">
               {isNativeAnthropicPreset(activeCardId)
                 ? "Base URL (Anthropic)"
                 : "Base URL"}
             </Label>
             <Input
-              id="anthropic-base-url"
+              id={baseUrlInputId}
               type="url"
               placeholder={
                 selectedProvider === "openai-compatible"
@@ -924,7 +928,11 @@ export function ClaudeSetup({
           {selectedProvider === "openai-compatible" && (
             <div className="min-w-0 space-y-1.5">
               <div className="flex items-center justify-between gap-2">
-                <Label htmlFor="provider-model" className="text-xs">
+                <Label
+                  id={providerModelLabelId}
+                  htmlFor={providerModelId}
+                  className="text-xs"
+                >
                   Model
                 </Label>
                 <Button
@@ -961,7 +969,11 @@ export function ClaudeSetup({
                   }}
                   disabled={isSavingApiKey}
                 >
-                  <SelectTrigger id="provider-model" className="h-9 w-full">
+                  <SelectTrigger
+                    id={providerModelId}
+                    aria-labelledby={providerModelLabelId}
+                    className="h-9 w-full"
+                  >
                     <SelectValue placeholder="Select a model" />
                   </SelectTrigger>
                   <SelectContent>
@@ -981,7 +993,7 @@ export function ClaudeSetup({
                 </Select>
               ) : (
                 <Input
-                  id="provider-model"
+                  id={providerModelId}
                   type="text"
                   placeholder={
                     activeCardId === "ollama"

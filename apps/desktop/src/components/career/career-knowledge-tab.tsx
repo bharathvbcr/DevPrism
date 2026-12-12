@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useId, useState } from "react";
 import {
   BookMarkedIcon,
   BookOpenIcon,
@@ -49,6 +49,7 @@ function fileLabel(path: string): string {
 }
 
 export function CareerKnowledgeTab() {
+  const pasteContentId = useId();
   const [sources, setSources] = useState<KbSourceRow[]>([]);
   /** null = the chunks lookup failed — embed coverage unknown, not clean. */
   const [missingBySource, setMissingBySource] = useState<Map<
@@ -463,7 +464,7 @@ export function CareerKnowledgeTab() {
 
         <div className="space-y-1.5">
           <div className="flex items-center justify-between gap-2">
-            <Label>Paste content</Label>
+            <Label htmlFor={pasteContentId}>Paste content</Label>
             <div className="flex gap-1">
               {(
                 [
@@ -486,6 +487,7 @@ export function CareerKnowledgeTab() {
             </div>
           </div>
           <Textarea
+            id={pasteContentId}
             value={pasteText}
             onChange={(e) => setPasteText(e.target.value)}
             placeholder={
@@ -516,6 +518,8 @@ export function CareerKnowledgeTab() {
             size="sm"
             variant="ghost"
             className="h-7 px-2"
+            aria-label="Refresh sources"
+            title="Refresh sources"
             onClick={() => void refresh()}
             disabled={loading}
           >

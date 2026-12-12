@@ -358,7 +358,6 @@ export function SettingsDialog({ open, appVersion }: SettingsDialogProps) {
               >
                 <div className="border-border/60 border-b p-5">
                   <SettingsField
-                    id="agent-backend-select"
                     label="Agent backend"
                     labelClassName="text-foreground text-sm"
                     description={

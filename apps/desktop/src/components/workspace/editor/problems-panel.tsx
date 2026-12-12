@@ -236,6 +236,7 @@ export function ProblemsPopover({
                     }}
                     disabled={spanPendingIndex !== null}
                     className="shrink-0 rounded p-0.5 text-muted-foreground opacity-60 transition-all hover:bg-muted hover:text-foreground focus-visible:opacity-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/50 disabled:opacity-50 group-hover:opacity-100 group-hover:disabled:opacity-50"
+                    aria-label="Fix multi-line error with AI"
                     title="Fix multi-line error with AI"
                   >
                     {spanPendingIndex === i ? (
@@ -254,6 +255,9 @@ export function ProblemsPopover({
                     setOpen(false);
                   }}
                   className="shrink-0 rounded p-0.5 text-muted-foreground opacity-60 transition-all hover:bg-muted hover:text-foreground focus-visible:opacity-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/50 group-hover:opacity-100"
+                  aria-label={
+                    aiFixAvailable ? "Fix with AI" : chatLabels.fixWithChat
+                  }
                   title={
                     aiFixAvailable ? "Fix with AI" : chatLabels.fixWithChat
                   }

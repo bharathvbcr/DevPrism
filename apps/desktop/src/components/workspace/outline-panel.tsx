@@ -64,6 +64,9 @@ const OutlineNodeItem: React.FC<OutlineNodeItemProps> = ({
         {hasChildren ? (
           <button
             type="button"
+            aria-label={
+              isCollapsed ? `Expand ${node.title}` : `Collapse ${node.title}`
+            }
             onClick={(e) => {
               e.stopPropagation();
               onToggleCollapse(node.id);
@@ -239,6 +242,9 @@ export const OutlinePanel: React.FC<{ className?: string }> = ({
                 collapsedIds.size === 0 ? handleCollapseAll : handleExpandAll
               }
               className="size-6 p-0 text-muted-foreground hover:text-foreground"
+              aria-label={
+                collapsedIds.size === 0 ? "Collapse All" : "Expand All"
+              }
               title={collapsedIds.size === 0 ? "Collapse All" : "Expand All"}
             >
               <ChevronsUpDownIcon className="size-3.5" />
@@ -250,6 +256,7 @@ export const OutlinePanel: React.FC<{ className?: string }> = ({
         <div className="relative flex items-center">
           <SearchIcon className="pointer-events-none absolute left-2 size-3 text-muted-foreground" />
           <Input
+            aria-label="Filter headings"
             value={search}
             onChange={(e) => setSearch(e.target.value)}
             placeholder="Filter headings..."
@@ -258,6 +265,8 @@ export const OutlinePanel: React.FC<{ className?: string }> = ({
           {search && (
             <button
               type="button"
+              aria-label="Clear heading filter"
+              title="Clear heading filter"
               onClick={() => setSearch("")}
               className="absolute right-1 text-muted-foreground hover:text-foreground"
             >

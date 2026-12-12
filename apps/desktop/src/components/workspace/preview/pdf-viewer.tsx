@@ -1633,6 +1633,7 @@ export function PdfViewer({
               }
             }}
             placeholder="Find in document"
+            aria-label="Find in document"
             className="w-44 bg-transparent text-sm outline-none placeholder:text-muted-foreground"
           />
           <span className="shrink-0 px-1 text-muted-foreground text-xs tabular-nums">

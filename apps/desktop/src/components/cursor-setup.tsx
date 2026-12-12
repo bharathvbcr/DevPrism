@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useId, useRef, useState } from "react";
 import {
   AlertCircleIcon,
   CheckCircle2Icon,
@@ -101,6 +101,7 @@ interface CursorSetupProps {
 }
 
 export function CursorSetup({ variant = "default" }: CursorSetupProps = {}) {
+  const apiKeyInputId = useId();
   const [apiKey, setApiKey] = useState("");
   const hasCheckedRef = useRef(false);
   const status = useCursorSetupStore((s) => s.status);
@@ -280,11 +281,11 @@ export function CursorSetup({ variant = "default" }: CursorSetupProps = {}) {
       )}
       <form className="space-y-2" onSubmit={handleSaveApiKey}>
         <div className="space-y-1.5">
-          <Label htmlFor="cursor-api-key" className="text-xs">
+          <Label htmlFor={apiKeyInputId} className="text-xs">
             Cursor API key
           </Label>
           <Input
-            id="cursor-api-key"
+            id={apiKeyInputId}
             type="password"
             placeholder="key_..."
             value={apiKey}

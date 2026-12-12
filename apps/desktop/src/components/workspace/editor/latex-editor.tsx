@@ -2626,6 +2626,8 @@ export function LatexEditor() {
             <Button
               variant="ghost"
               size="icon"
+              aria-label="Close snapshot review"
+              title="Close snapshot review"
               className="size-6"
               onClick={handleHistoryClose}
             >
@@ -2859,6 +2861,7 @@ export function LatexEditor() {
           </DialogHeader>
           <div className="py-4">
             <Input
+              aria-label="Snapshot label"
               placeholder="e.g. Draft v1"
               value={historyLabelValue}
               onChange={(e) => setHistoryLabelValue(e.target.value)}

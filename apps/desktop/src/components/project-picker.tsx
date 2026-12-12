@@ -3,6 +3,7 @@ import {
   type ReactNode,
   useCallback,
   useEffect,
+  useId,
   useMemo,
   useRef,
   useState,
@@ -263,6 +264,9 @@ function releaseBlurbSlot(): void {
 }
 
 export function ProjectPicker() {
+  const spaceDefaultModelsId = useId();
+  const spaceNameId = useId();
+  const spaceDescriptionId = useId();
   const [wizardMode, setWizardMode] = useState<WizardMode | null>(null);
   const setWizardActive = useSetupFlowStore((s) => s.setWizardActive);
 
@@ -1347,10 +1351,10 @@ export function ProjectPicker() {
                 placeholder="auto (first installed Ollama model)"
                 aria-label={`Default model for ${activeSpace.name}`}
                 title="Local model used by default for projects in this space"
-                list="space-default-models"
+                list={spaceDefaultModelsId}
                 className="h-8 w-56 rounded-md border border-input bg-background px-2.5 text-sm outline-none transition-[color,box-shadow] placeholder:text-muted-foreground focus-visible:border-ring focus-visible:ring-[3px] focus-visible:ring-ring/50"
               />
-              <datalist id="space-default-models">
+              <datalist id={spaceDefaultModelsId}>
                 {installedModels.map((model) => (
                   <option key={model} value={model} />
                 ))}
@@ -1571,7 +1575,7 @@ export function ProjectPicker() {
             <div className="space-y-1.5">
               <div className="flex items-center justify-between">
                 <label
-                  htmlFor="space-name"
+                  htmlFor={spaceNameId}
                   className="font-medium text-muted-foreground text-xs"
                 >
                   Name
@@ -1596,7 +1600,7 @@ export function ProjectPicker() {
                 )}
               </div>
               <input
-                id="space-name"
+                id={spaceNameId}
                 autoFocus
                 value={spaceDialog?.name ?? ""}
                 onChange={(event) => {
@@ -1747,7 +1751,7 @@ export function ProjectPicker() {
             {/* Description */}
             <div className="space-y-1.5">
               <label
-                htmlFor="space-description"
+                htmlFor={spaceDescriptionId}
                 className="font-medium text-muted-foreground text-xs"
               >
                 Description{" "}
@@ -1756,7 +1760,7 @@ export function ProjectPicker() {
                 </span>
               </label>
               <textarea
-                id="space-description"
+                id={spaceDescriptionId}
                 rows={2}
                 value={spaceDialog?.description ?? ""}
                 onChange={(event) => {

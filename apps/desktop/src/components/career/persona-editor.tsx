@@ -1,4 +1,4 @@
-import { useState, type ReactNode } from "react";
+import { useId, useState, type ReactNode } from "react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
@@ -31,6 +31,7 @@ export function PersonaEditor({
   saving: boolean;
   onSave: (persona: Persona) => void | Promise<void>;
 }) {
+  const idPrefix = useId();
   const [draft, setDraft] = useState<Persona>(persona);
   const [weightsRaw, setWeightsRaw] = useState(() =>
     formatSkillWeights(persona.skillWeights),
@@ -62,23 +63,31 @@ export function PersonaEditor({
       }}
     >
       <div className="grid gap-3 sm:grid-cols-2">
-        <Field label="ID">
-          <Input value={draft.id} disabled readOnly />
+        <Field label="ID" htmlFor={`${idPrefix}-id`}>
+          <Input id={`${idPrefix}-id`} value={draft.id} disabled readOnly />
         </Field>
-        <Field label="Label">
+        <Field label="Label" htmlFor={`${idPrefix}-label`}>
           <Input
+            id={`${idPrefix}-label`}
             value={draft.label}
             onChange={(e) => update("label", e.target.value)}
             placeholder="AI / ML"
             required
           />
         </Field>
-        <Field label="Default template">
+        <Field
+          label="Default template"
+          htmlFor={`${idPrefix}-template`}
+          labelId={`${idPrefix}-template-label`}
+        >
           <Select
             value={draft.defaultTemplateId}
             onValueChange={(v) => update("defaultTemplateId", v)}
           >
-            <SelectTrigger>
+            <SelectTrigger
+              id={`${idPrefix}-template`}
+              aria-labelledby={`${idPrefix}-template-label`}
+            >
               <SelectValue placeholder="Select template" />
             </SelectTrigger>
             <SelectContent>
@@ -92,8 +101,9 @@ export function PersonaEditor({
         </Field>
       </div>
 
-      <Field label="Tone directive">
+      <Field label="Tone directive" htmlFor={`${idPrefix}-tone`}>
         <Textarea
+          id={`${idPrefix}-tone`}
           value={draft.toneDirective}
           onChange={(e) => update("toneDirective", e.target.value)}
           placeholder="Emphasize technical depth and measurable outcomes…"
@@ -101,8 +111,12 @@ export function PersonaEditor({
         />
       </Field>
 
-      <Field label="Skill weights (skill:weight, comma-separated)">
+      <Field
+        label="Skill weights (skill:weight, comma-separated)"
+        htmlFor={`${idPrefix}-weights`}
+      >
         <Input
+          id={`${idPrefix}-weights`}
           value={weightsRaw}
           onChange={(e) => setWeightsRaw(e.target.value)}
           placeholder="python:1.2, mlops:1.3"
@@ -110,7 +124,9 @@ export function PersonaEditor({
       </Field>
 
       <div className="space-y-2">
-        <Label>Section order</Label>
+        <span className="flex select-none items-center gap-2 font-medium text-sm leading-none">
+          Section order
+        </span>
         <p className="text-[11px] text-muted-foreground">
           Order is a sort key, not a filter. Sections with content still print
           if unchecked, inserted at their default relative position.
@@ -131,8 +147,12 @@ export function PersonaEditor({
             Order: {draft.sectionOrder.join(" → ")}
           </p>
         )}
-        <Field label="Reorder (comma-separated section ids)">
+        <Field
+          label="Reorder (comma-separated section ids)"
+          htmlFor={`${idPrefix}-reorder`}
+        >
           <Input
+            id={`${idPrefix}-reorder`}
             value={formatCommaList(draft.sectionOrder)}
             onChange={(e) => {
               const next = parseCommaList(e.target.value).filter(
@@ -157,10 +177,22 @@ export function PersonaEditor({
   );
 }
 
-function Field({ label, children }: { label: string; children: ReactNode }) {
+function Field({
+  label,
+  htmlFor,
+  labelId,
+  children,
+}: {
+  label: string;
+  htmlFor: string;
+  labelId?: string;
+  children: ReactNode;
+}) {
   return (
     <div className="space-y-1.5">
-      <Label>{label}</Label>
+      <Label id={labelId} htmlFor={htmlFor}>
+        {label}
+      </Label>
       {children}
     </div>
   );

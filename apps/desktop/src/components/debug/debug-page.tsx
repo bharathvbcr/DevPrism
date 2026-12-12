@@ -147,6 +147,7 @@ export function DebugPage() {
                 onChange={(e) =>
                   setLevelFilter(e.target.value as LogLevel | "all")
                 }
+                aria-label="Filter by log level"
                 className="rounded border bg-background px-2 py-1 text-xs"
               >
                 <option value="all">All levels</option>
@@ -158,6 +159,7 @@ export function DebugPage() {
               <select
                 value={sourceFilter}
                 onChange={(e) => setSourceFilter(e.target.value)}
+                aria-label="Filter by source"
                 className="rounded border bg-background px-2 py-1 text-xs"
               >
                 <option value="">All sources</option>
@@ -170,6 +172,7 @@ export function DebugPage() {
               <input
                 type="text"
                 placeholder="Search..."
+                aria-label="Search logs"
                 value={search}
                 onChange={(e) => setSearch(e.target.value)}
                 className="flex-1 rounded border bg-background px-2 py-1 text-xs"
@@ -178,6 +181,7 @@ export function DebugPage() {
                 type="button"
                 onClick={store.clear}
                 title="Clear logs"
+                aria-label="Clear logs"
                 className="rounded border p-1 text-muted-foreground hover:text-foreground"
               >
                 <TrashIcon className="size-3.5" />

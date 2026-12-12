@@ -79,6 +79,7 @@ function SetupChip({
           size="sm"
           variant="outline"
           className="h-6 shrink-0 px-2 text-[10px]"
+          aria-label={action.label}
           disabled={action.loading}
           onClick={action.onClick}
         >

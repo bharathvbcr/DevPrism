@@ -1687,6 +1687,11 @@ export function PdfPreview() {
                     ? "Collapse error details"
                     : "Expand error details"
                 }
+                aria-label={
+                  showStaleErrorDetails
+                    ? "Collapse error details"
+                    : "Expand error details"
+                }
               >
                 {showStaleErrorDetails ? (
                   <ChevronUpIcon className="size-3.5" />
@@ -1925,6 +1930,7 @@ export function PdfPreview() {
                       size="sm"
                       className="h-8! @[40rem]/pv:w-[17rem] w-[13rem] max-w-[20rem] border-0 bg-muted/40 px-2 shadow-none hover:bg-accent"
                       title="Compile / preview target"
+                      aria-label="Compile / preview target"
                     >
                       <SelectValue asChild>
                         {previewTargetPinned && currentCompileRoot ? (

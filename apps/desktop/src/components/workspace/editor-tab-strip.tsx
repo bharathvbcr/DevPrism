@@ -291,6 +291,7 @@ export const EditorTabStrip: React.FC = () => {
               <button
                 type="button"
                 className="flex size-6 items-center justify-center rounded-sm text-muted-foreground hover:bg-muted hover:text-foreground"
+                aria-label="Open Editors"
                 title="Open Editors"
               >
                 <ChevronDownIcon className="size-3.5" />

@@ -166,6 +166,8 @@ export function VariantCard({
               <Button
                 variant="ghost"
                 size="icon"
+                aria-label={`Actions for ${variant.name}`}
+                title={`Actions for ${variant.name}`}
                 className="size-6 text-muted-foreground"
                 onClick={(e) => e.stopPropagation()}
               >

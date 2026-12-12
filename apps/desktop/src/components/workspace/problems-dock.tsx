@@ -243,6 +243,7 @@ export const ProblemsDock: React.FC<ProblemsDockProps> = ({
           <div className="relative flex items-center">
             <SearchIcon className="pointer-events-none absolute left-2 size-3 text-muted-foreground" />
             <Input
+              aria-label="Filter problems"
               value={search}
               onChange={(e) => setSearch(e.target.value)}
               placeholder="Filter problems..."
@@ -251,6 +252,8 @@ export const ProblemsDock: React.FC<ProblemsDockProps> = ({
             {search && (
               <button
                 type="button"
+                aria-label="Clear problem filter"
+                title="Clear problem filter"
                 onClick={() => setSearch("")}
                 className="absolute right-1 text-muted-foreground hover:text-foreground"
               >
@@ -277,6 +280,7 @@ export const ProblemsDock: React.FC<ProblemsDockProps> = ({
             size="sm"
             onClick={onToggle}
             className="size-6 p-0 text-muted-foreground hover:text-foreground"
+            aria-label="Close Problems Dock"
             title="Close Problems Dock"
           >
             <ChevronDownIcon className="size-3.5" />

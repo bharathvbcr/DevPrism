@@ -1,4 +1,11 @@
-import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import {
+  useEffect,
+  useId,
+  useMemo,
+  useRef,
+  useState,
+  type ReactNode,
+} from "react";
 import {
   LayersIcon,
   ChevronDownIcon,
@@ -386,6 +393,9 @@ function TailorDialog({
   config: SpaceFeatureConfig;
 }) {
   const aiNaming = useSettingsStore((s) => s.aiNaming);
+  const variantNameId = useId();
+  const variantJdId = useId();
+  const variantStatusLabelId = useId();
   const [name, setName] = useState("");
   const [jd, setJd] = useState("");
   const [status, setStatus] = useState("draft");
@@ -498,7 +508,7 @@ function TailorDialog({
               <div className="flex flex-col gap-1.5">
                 <label
                   className="flex items-center gap-1.5 font-medium text-sm"
-                  htmlFor="variant-name"
+                  htmlFor={variantNameId}
                 >
                   Version name
                   {aiNameLoading && (
@@ -509,7 +519,7 @@ function TailorDialog({
                   )}
                 </label>
                 <Input
-                  id="variant-name"
+                  id={variantNameId}
                   placeholder={labels.versionNamePlaceholder}
                   value={name}
                   onChange={(e) => {
@@ -519,14 +529,14 @@ function TailorDialog({
                 />
               </div>
               <div className="flex flex-col gap-1.5">
-                <label className="font-medium text-sm" htmlFor="variant-jd">
+                <label className="font-medium text-sm" htmlFor={variantJdId}>
                   {labels.targetLabel}{" "}
                   <span className="font-normal text-muted-foreground">
                     {labels.targetHint}
                   </span>
                 </label>
                 <TargetDescriptionTextarea
-                  id="variant-jd"
+                  id={variantJdId}
                   autoFocus
                   rows={8}
                   maxHeightClass="max-h-[min(28rem,calc(85vh-18rem))]"
@@ -543,13 +553,13 @@ function TailorDialog({
                 />
               </div>
               <div className="flex flex-col gap-1.5">
-                <span className="font-medium text-sm" id="variant-status-label">
+                <span className="font-medium text-sm" id={variantStatusLabelId}>
                   Status
                 </span>
                 <div
                   className="flex flex-wrap gap-1.5"
                   role="radiogroup"
-                  aria-labelledby="variant-status-label"
+                  aria-labelledby={variantStatusLabelId}
                 >
                   {statuses.map((s) => (
                     <button
@@ -647,6 +657,7 @@ function RenameDialog({
         </DialogHeader>
         <Input
           autoFocus
+          aria-label="Version name"
           value={name}
           onChange={(e) => setName(e.target.value)}
           onKeyDown={(e) => {

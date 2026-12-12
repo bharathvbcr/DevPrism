@@ -1,4 +1,4 @@
-import { useState, useCallback, useEffect, useRef } from "react";
+import { useState, useCallback, useEffect, useId, useRef } from "react";
 import { pickProjectFolder, pickProjectFiles } from "@/lib/platform-dialog";
 import { isTauri } from "@/lib/runtime/is-tauri";
 import {
@@ -24,6 +24,7 @@ import {
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { InlineBanner } from "@/components/ui/inline-banner";
+import { Label } from "@/components/ui/label";
 import { useSetupFlowStore } from "@/stores/setup-flow-store";
 import { Textarea } from "@/components/ui/textarea";
 import { Input } from "@/components/ui/input";
@@ -180,6 +181,10 @@ function ScratchForm({
   onBack: () => void;
   onOpenSettings?: () => void;
 }) {
+  const projectNameId = useId();
+  const purposeId = useId();
+  const refFilesPanelId = useId();
+  const locationPanelId = useId();
   const [purpose, setPurpose] = useState("");
   const [attachments, setAttachments] = useState<string[]>([]);
   const [projectFolder, setProjectFolder] = useState<string | null>(null);
@@ -438,17 +443,21 @@ function ScratchForm({
           {/* Project name */}
           <div className="space-y-2.5">
             <div>
-              <span className="flex items-center gap-1.5 font-semibold text-sm">
+              <Label
+                htmlFor={projectNameId}
+                className="flex items-center gap-1.5 font-semibold text-sm"
+              >
                 Project name
                 {nameSuggesting && (
                   <Loader2Icon className="size-3 animate-spin text-muted-foreground" />
                 )}
-              </span>
+              </Label>
               <p className="mt-0.5 text-muted-foreground text-xs leading-relaxed">
                 This becomes the folder name on disk.
               </p>
             </div>
             <Input
+              id={projectNameId}
               ref={projectNameRef}
               placeholder="e.g., flashvid-paper"
               value={projectName}
@@ -470,15 +479,16 @@ function ScratchForm({
           {/* Purpose */}
           <div className="space-y-2.5">
             <div>
-              <span className="font-semibold text-sm">
+              <Label htmlFor={purposeId} className="font-semibold text-sm">
                 What are you writing?
-              </span>
+              </Label>
               <p className="mt-0.5 text-muted-foreground text-xs leading-relaxed">
                 Describe your document and Claude will generate tailored
                 content.
               </p>
             </div>
             <Textarea
+              id={purposeId}
               ref={textareaRef}
               placeholder="e.g., A research paper on transformer architectures for protein structure prediction, targeting NeurIPS 2025..."
               value={purpose}
@@ -495,7 +505,7 @@ function ScratchForm({
               <button
                 type="button"
                 aria-expanded={refFilesOpen}
-                aria-controls="wizard-reffiles-panel"
+                aria-controls={refFilesPanelId}
                 onClick={() => setRefFilesOpen(!refFilesOpen)}
                 className="flex w-full items-center gap-3 px-4 py-3 text-left transition-colors hover:bg-muted/30 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset"
               >
@@ -515,7 +525,7 @@ function ScratchForm({
                 />
               </button>
               {refFilesOpen && (
-                <div id="wizard-reffiles-panel" className="space-y-3 px-4 pb-4">
+                <div id={refFilesPanelId} className="space-y-3 px-4 pb-4">
                   {attachments.length > 0 && (
                     <div className="flex flex-wrap gap-1.5">
                       {attachments.map((path) => (
@@ -581,7 +591,7 @@ function ScratchForm({
               <button
                 type="button"
                 aria-expanded={locationOpen}
-                aria-controls="wizard-location-panel"
+                aria-controls={locationPanelId}
                 onClick={() => setLocationOpen(!locationOpen)}
                 className="flex w-full items-center gap-3 px-4 py-3 text-left transition-colors hover:bg-muted/30 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset"
               >
@@ -602,10 +612,7 @@ function ScratchForm({
                 />
               </button>
               {locationOpen && (
-                <div
-                  id="wizard-location-panel"
-                  className="space-y-2.5 px-4 pb-4"
-                >
+                <div id={locationPanelId} className="space-y-2.5 px-4 pb-4">
                   <div className="flex items-center gap-2">
                     <p className="min-w-0 flex-1 truncate rounded-md bg-muted/30 px-2.5 py-1.5 font-mono text-[11px] text-muted-foreground/60">
                       {projectFolder

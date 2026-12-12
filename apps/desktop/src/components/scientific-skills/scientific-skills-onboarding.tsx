@@ -730,6 +730,7 @@ function CategoryDetail({
               disabled={deletingSkillFolder === selectedSkill.folder}
               onClick={() => onDeleteSkill(selectedSkill)}
               title="Delete skill"
+              aria-label="Delete skill"
             >
               {deletingSkillFolder === selectedSkill.folder ? (
                 <Loader2Icon className="size-4 animate-spin" />

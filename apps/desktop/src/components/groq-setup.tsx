@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useId, useRef, useState } from "react";
 import {
   AlertCircleIcon,
   CheckCircle2Icon,
@@ -101,6 +101,8 @@ interface GroqSetupProps {
 }
 
 export function GroqSetup({ variant = "default" }: GroqSetupProps = {}) {
+  const apiKeyInputId = useId();
+  const authApiKeyInputId = useId();
   const [apiKey, setApiKey] = useState("");
   const hasCheckedRef = useRef(false);
   const status = useGroqSetupStore((s) => s.status);
@@ -235,11 +237,11 @@ export function GroqSetup({ variant = "default" }: GroqSetupProps = {}) {
         </div>
         <form className="space-y-2" onSubmit={handleVerifyApiKey}>
           <div className="space-y-1.5">
-            <Label htmlFor="groq-api-key" className="text-xs">
+            <Label htmlFor={apiKeyInputId} className="text-xs">
               Groq API key
             </Label>
             <Input
-              id="groq-api-key"
+              id={apiKeyInputId}
               type="password"
               placeholder="gsk_..."
               value={apiKey}
@@ -300,11 +302,11 @@ export function GroqSetup({ variant = "default" }: GroqSetupProps = {}) {
       </div>
       <form className="space-y-2" onSubmit={handleVerifyApiKey}>
         <div className="space-y-1.5">
-          <Label htmlFor="groq-api-key-auth" className="text-xs">
+          <Label htmlFor={authApiKeyInputId} className="text-xs">
             Groq API key
           </Label>
           <Input
-            id="groq-api-key-auth"
+            id={authApiKeyInputId}
             type="password"
             placeholder="gsk_..."
             value={apiKey}

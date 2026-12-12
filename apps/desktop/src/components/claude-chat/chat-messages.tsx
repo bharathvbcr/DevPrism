@@ -755,6 +755,7 @@ const UserMessage: FC<{
         <div className="col-start-2 min-w-0">
           <textarea
             value={draft}
+            aria-label="Edit message"
             onChange={(e) => setDraft(e.target.value)}
             onKeyDown={(e) => {
               if (e.key === "Enter" && (e.metaKey || e.ctrlKey)) {

@@ -2,6 +2,7 @@ import {
   type FC,
   type RefObject,
   useEffect,
+  useId,
   useLayoutEffect,
   useMemo,
   useRef,
@@ -194,6 +195,7 @@ export const SlashCommandPicker: FC<SlashCommandPickerProps> = ({
   onSelect,
   onClose,
 }) => {
+  const listboxId = useId();
   const aiCommandAssist = useSettingsStore((s) => s.aiCommandAssist);
   const [commands, setCommands] = useState<SlashCommand[]>([]);
   const [isLoading, setIsLoading] = useState(true);
@@ -570,7 +572,7 @@ export const SlashCommandPicker: FC<SlashCommandPickerProps> = ({
       className="flex-1 overflow-y-auto"
       ref={listRef}
       role="listbox"
-      id="slash-command-listbox"
+      id={listboxId}
     >
       {isLoading && (
         <div className="flex items-center justify-center py-8">

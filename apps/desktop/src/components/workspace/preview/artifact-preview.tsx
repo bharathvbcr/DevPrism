@@ -82,6 +82,7 @@ function ArtifactSummarize({ content }: { content: string }) {
             <button
               type="button"
               onClick={dismiss}
+              aria-label="Dismiss AI summary"
               title="Dismiss"
               className="rounded-sm p-0.5 text-muted-foreground transition-colors hover:text-foreground"
             >

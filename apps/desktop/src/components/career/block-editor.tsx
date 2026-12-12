@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState, type ReactNode } from "react";
+import { useEffect, useId, useMemo, useState, type ReactNode } from "react";
 import {
   BookOpenIcon,
   Loader2Icon,
@@ -81,6 +81,7 @@ export function BlockEditor({
   saving: boolean;
   onSave: (block: ExperienceBlock) => void | Promise<void>;
 }) {
+  const idPrefix = useId();
   const [draft, setDraft] = useState<ExperienceBlock>(() => ({
     ...block,
     facts: block.facts ?? [],
@@ -233,41 +234,53 @@ export function BlockEditor({
       }}
     >
       <div className="grid gap-3 sm:grid-cols-2">
-        <Field label="Title">
+        <Field label="Title" htmlFor={`${idPrefix}-title`}>
           <Input
+            id={`${idPrefix}-title`}
             value={draft.title}
             onChange={(e) => update("title", e.target.value)}
             placeholder="Senior ML Engineer"
             required
           />
         </Field>
-        <Field label="Organization">
+        <Field label="Organization" htmlFor={`${idPrefix}-org`}>
           <Input
+            id={`${idPrefix}-org`}
             value={draft.org}
             onChange={(e) => update("org", e.target.value)}
             placeholder="Acme Labs"
           />
         </Field>
-        <Field label="Location">
+        <Field label="Location" htmlFor={`${idPrefix}-location`}>
           <Input
+            id={`${idPrefix}-location`}
             value={draft.location ?? ""}
             onChange={(e) => update("location", e.target.value)}
             placeholder="Remote · New York, NY"
           />
         </Field>
-        <Field label="Link (optional)">
+        <Field label="Link (optional)" htmlFor={`${idPrefix}-url`}>
           <Input
+            id={`${idPrefix}-url`}
             value={draft.url ?? ""}
             onChange={(e) => update("url", e.target.value)}
             placeholder="https://acme.example"
           />
         </Field>
-        <Field label="Kind">
+        <Field
+          label="Kind"
+          htmlFor={`${idPrefix}-kind`}
+          labelId={`${idPrefix}-kind-label`}
+        >
           <Select
             value={draft.kind}
             onValueChange={(v) => update("kind", v as BlockKind)}
           >
-            <SelectTrigger className="w-full">
+            <SelectTrigger
+              id={`${idPrefix}-kind`}
+              aria-labelledby={`${idPrefix}-kind-label`}
+              className="w-full"
+            >
               <SelectValue />
             </SelectTrigger>
             <SelectContent>
@@ -279,12 +292,20 @@ export function BlockEditor({
             </SelectContent>
           </Select>
         </Field>
-        <Field label="Seniority">
+        <Field
+          label="Seniority"
+          htmlFor={`${idPrefix}-seniority`}
+          labelId={`${idPrefix}-seniority-label`}
+        >
           <Select
             value={draft.seniorityLevel}
             onValueChange={(v) => update("seniorityLevel", v as SeniorityLevel)}
           >
-            <SelectTrigger className="w-full">
+            <SelectTrigger
+              id={`${idPrefix}-seniority`}
+              aria-labelledby={`${idPrefix}-seniority-label`}
+              className="w-full"
+            >
               <SelectValue />
             </SelectTrigger>
             <SelectContent>
@@ -296,8 +317,9 @@ export function BlockEditor({
             </SelectContent>
           </Select>
         </Field>
-        <Field label="Start (YYYY-MM)">
+        <Field label="Start (YYYY-MM)" htmlFor={`${idPrefix}-start`}>
           <Input
+            id={`${idPrefix}-start`}
             value={draft.dateRange.start}
             onChange={(e) =>
               update("dateRange", {
@@ -308,8 +330,9 @@ export function BlockEditor({
             placeholder="2021-03"
           />
         </Field>
-        <Field label="End (blank = present)">
+        <Field label="End (blank = present)" htmlFor={`${idPrefix}-end`}>
           <Input
+            id={`${idPrefix}-end`}
             value={draft.dateRange.end ?? ""}
             onChange={(e) =>
               update("dateRange", {
@@ -322,8 +345,9 @@ export function BlockEditor({
         </Field>
       </div>
 
-      <Field label="Domains (comma-separated)">
+      <Field label="Domains (comma-separated)" htmlFor={`${idPrefix}-domains`}>
         <Input
+          id={`${idPrefix}-domains`}
           value={formatCommaList(draft.domains)}
           onChange={(e) => update("domains", parseCommaList(e.target.value))}
           placeholder="mlops, genomics"
@@ -332,7 +356,9 @@ export function BlockEditor({
 
       <div className="space-y-2">
         <div className="flex items-center justify-between">
-          <Label>Skills</Label>
+          <span className="flex select-none items-center gap-2 font-medium text-sm leading-none">
+            Skills
+          </span>
           <Button
             type="button"
             size="sm"
@@ -357,8 +383,15 @@ export function BlockEditor({
                 key={`skill-${index}`}
                 className="grid grid-cols-[1fr_5.5rem_5rem_auto] items-end gap-2"
               >
-                <Field label={index === 0 ? "Name" : undefined}>
+                <Field
+                  label={index === 0 ? "Name" : undefined}
+                  htmlFor={`${idPrefix}-skill-name-${index}`}
+                >
                   <Input
+                    id={`${idPrefix}-skill-name-${index}`}
+                    aria-label={
+                      index === 0 ? undefined : `Skill ${index + 1} name`
+                    }
                     value={skill.name}
                     onChange={(e) =>
                       updateSkill(index, { name: e.target.value })
@@ -366,7 +399,13 @@ export function BlockEditor({
                     placeholder="python"
                   />
                 </Field>
-                <Field label={index === 0 ? "Level" : undefined}>
+                <Field
+                  label={index === 0 ? "Level" : undefined}
+                  htmlFor={`${idPrefix}-skill-level-${index}`}
+                  labelId={
+                    index === 0 ? `${idPrefix}-skill-level-label` : undefined
+                  }
+                >
                   <Select
                     value={String(skill.level)}
                     onValueChange={(v) =>
@@ -375,7 +414,18 @@ export function BlockEditor({
                       })
                     }
                   >
-                    <SelectTrigger className="w-full">
+                    <SelectTrigger
+                      id={`${idPrefix}-skill-level-${index}`}
+                      aria-labelledby={
+                        index === 0
+                          ? `${idPrefix}-skill-level-label`
+                          : undefined
+                      }
+                      aria-label={
+                        index === 0 ? undefined : `Skill ${index + 1} level`
+                      }
+                      className="w-full"
+                    >
                       <SelectValue />
                     </SelectTrigger>
                     <SelectContent>
@@ -387,8 +437,15 @@ export function BlockEditor({
                     </SelectContent>
                   </Select>
                 </Field>
-                <Field label={index === 0 ? "Years" : undefined}>
+                <Field
+                  label={index === 0 ? "Years" : undefined}
+                  htmlFor={`${idPrefix}-skill-years-${index}`}
+                >
                   <Input
+                    id={`${idPrefix}-skill-years-${index}`}
+                    aria-label={
+                      index === 0 ? undefined : `Skill ${index + 1} years`
+                    }
                     type="number"
                     min={0}
                     step={0.5}
@@ -411,6 +468,8 @@ export function BlockEditor({
                   type="button"
                   size="icon"
                   variant="ghost"
+                  aria-label={`Remove skill ${skill.name || index + 1}`}
+                  title="Remove skill"
                   className="mb-0.5 size-8 text-destructive"
                   onClick={() =>
                     update(
@@ -428,7 +487,9 @@ export function BlockEditor({
       </div>
 
       <div className="space-y-2">
-        <Label>Personas</Label>
+        <span className="flex select-none items-center gap-2 font-medium text-sm leading-none">
+          Personas
+        </span>
         <div className="flex flex-wrap gap-3">
           {personas.length === 0 ? (
             <p className="text-muted-foreground text-xs">No personas loaded.</p>
@@ -462,7 +523,9 @@ export function BlockEditor({
 
       <div className="space-y-2">
         <div className="flex items-center justify-between">
-          <Label>Bullets</Label>
+          <span className="flex select-none items-center gap-2 font-medium text-sm leading-none">
+            Bullets
+          </span>
           <Button
             type="button"
             size="sm"
@@ -499,6 +562,8 @@ export function BlockEditor({
                     type="button"
                     size="icon"
                     variant="ghost"
+                    aria-label={`Remove bullet ${index + 1}`}
+                    title="Remove bullet"
                     className="size-7 text-destructive"
                     disabled={draft.bullets.length <= 1}
                     onClick={() =>
@@ -513,6 +578,7 @@ export function BlockEditor({
                 </div>
               </div>
               <Textarea
+                aria-label={`Bullet ${index + 1} canonical text`}
                 value={bullet.canonical}
                 onChange={(e) => {
                   updateBullet(bullet.id, { canonical: e.target.value });
@@ -521,6 +587,7 @@ export function BlockEditor({
                 rows={2}
               />
               <Input
+                aria-label={`Bullet ${index + 1} metrics to preserve`}
                 value={bullet.metrics.map((m) => m.value).join(", ")}
                 onChange={(e) => {
                   const metrics = parseCommaList(e.target.value).map(
@@ -533,16 +600,21 @@ export function BlockEditor({
 
               {personas.length > 0 && (
                 <div className="space-y-2 border-border/40 border-t pt-2">
-                  <Label className="text-muted-foreground text-xs">
+                  <span className="flex select-none items-center gap-2 font-medium text-muted-foreground text-xs leading-none">
                     Persona variants
-                  </Label>
+                  </span>
                   <p className="text-[11px] text-muted-foreground">
                     Optional rewrites used when synthesizing for that persona.
                   </p>
                   <div className="space-y-2">
                     {personas.map((persona) => (
-                      <Field key={persona.id} label={persona.label}>
+                      <Field
+                        key={persona.id}
+                        label={persona.label}
+                        htmlFor={`${idPrefix}-bullet-${bullet.id}-variant-${persona.id}`}
+                      >
                         <Textarea
+                          id={`${idPrefix}-bullet-${bullet.id}-variant-${persona.id}`}
                           value={bullet.variants[persona.id] ?? ""}
                           onChange={(e) => {
                             const next = { ...bullet.variants };
@@ -578,7 +650,9 @@ export function BlockEditor({
       <div className="space-y-3 rounded-md border border-border/50 bg-muted/10 p-3">
         <div className="flex items-center justify-between gap-2">
           <div>
-            <Label>Knowledge / raw points</Label>
+            <span className="flex select-none items-center gap-2 font-medium text-sm leading-none">
+              Knowledge / raw points
+            </span>
             <p className="mt-0.5 text-[11px] text-muted-foreground">
               Fact pool for synthesis — dump raw details here; AI distills them
               into tailored bullets per JD.
@@ -598,15 +672,20 @@ export function BlockEditor({
           </Button>
         </div>
 
-        <Field label="Extra line (GPA, honors, coursework)">
+        <Field
+          label="Extra line (GPA, honors, coursework)"
+          htmlFor={`${idPrefix}-extra`}
+        >
           <Input
+            id={`${idPrefix}-extra`}
             value={draft.extra ?? ""}
             onChange={(e) => update("extra", e.target.value)}
             placeholder="GPA 3.9/4.0 · Dean's List"
           />
         </Field>
-        <Field label="Notes scratchpad">
+        <Field label="Notes scratchpad" htmlFor={`${idPrefix}-notes`}>
           <Textarea
+            id={`${idPrefix}-notes`}
             value={draft.notes ?? ""}
             onChange={(e) => update("notes", e.target.value)}
             placeholder="Paste raw notes, metrics, ownership details…"
@@ -709,6 +788,8 @@ export function BlockEditor({
                     type="button"
                     size="icon"
                     variant="ghost"
+                    aria-label={`Remove fact ${index + 1}`}
+                    title="Remove fact"
                     className="size-7 text-destructive"
                     onClick={() =>
                       update(
@@ -721,6 +802,7 @@ export function BlockEditor({
                   </Button>
                 </div>
                 <Textarea
+                  aria-label={`Fact ${index + 1} text`}
                   value={fact.text}
                   onChange={(e) =>
                     updateFact(fact.id, { text: e.target.value })
@@ -730,6 +812,7 @@ export function BlockEditor({
                 />
                 <div className="grid gap-2 sm:grid-cols-2">
                   <Input
+                    aria-label={`Fact ${index + 1} skills`}
                     value={formatCommaList(fact.skills)}
                     onChange={(e) =>
                       updateFact(fact.id, {
@@ -739,6 +822,7 @@ export function BlockEditor({
                     placeholder="Skills (e.g. python, k8s)"
                   />
                   <Input
+                    aria-label={`Fact ${index + 1} metrics`}
                     value={fact.metrics.map((m) => m.value).join(", ")}
                     onChange={(e) =>
                       updateFact(fact.id, {
@@ -807,7 +891,9 @@ function EvidenceRefsEditor({
   return (
     <div className="space-y-2 border-border/40 border-t pt-2">
       <div className="flex items-center justify-between gap-2">
-        <Label className="text-muted-foreground text-xs">Evidence (KB)</Label>
+        <span className="flex select-none items-center gap-2 font-medium text-muted-foreground text-xs leading-none">
+          Evidence (KB)
+        </span>
         <Popover open={open} onOpenChange={setOpen}>
           <PopoverTrigger asChild>
             <Button
@@ -823,6 +909,7 @@ function EvidenceRefsEditor({
           </PopoverTrigger>
           <PopoverContent align="end" className="w-80 p-2">
             <Input
+              aria-label="Search knowledge-base chunks"
               value={query}
               onChange={(e) => setQuery(e.target.value)}
               placeholder="Search chunks…"
@@ -916,10 +1003,24 @@ function blankToUndefined(value: string | undefined): string | undefined {
   return trimmed ? trimmed : undefined;
 }
 
-function Field({ label, children }: { label?: string; children: ReactNode }) {
+function Field({
+  label,
+  htmlFor,
+  labelId,
+  children,
+}: {
+  label?: string;
+  htmlFor?: string;
+  labelId?: string;
+  children: ReactNode;
+}) {
   return (
     <div className="space-y-1.5">
-      {label ? <Label>{label}</Label> : null}
+      {label ? (
+        <Label id={labelId} htmlFor={htmlFor}>
+          {label}
+        </Label>
+      ) : null}
       {children}
     </div>
   );

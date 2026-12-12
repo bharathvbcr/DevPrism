@@ -1,7 +1,7 @@
 // Modal composer for adding a new comment or suggestion.
 // Opened from the SelectionToolbar after the user picks "Comment" or "Suggest".
 
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useId, useRef, useState } from "react";
 import { SparklesIcon, Loader2Icon } from "lucide-react";
 import {
   Dialog,
@@ -35,6 +35,7 @@ export function CommentComposer({
   onCancel,
   onSubmit,
 }: CommentComposerProps) {
+  const idPrefix = useId();
   const aiCommentAssist = useSettingsStore((s) => s.aiCommentAssist);
   const chatLabels = useChatLabels();
   const [comment, setComment] = useState("");
@@ -164,14 +165,11 @@ export function CommentComposer({
           </div>
 
           <div>
-            <label
-              htmlFor="comment-composer-text"
-              className="mb-1 block text-xs"
-            >
+            <label htmlFor={`${idPrefix}-text`} className="mb-1 block text-xs">
               {mode === "comment" ? "Comment" : "Why change this"}
             </label>
             <Textarea
-              id="comment-composer-text"
+              id={`${idPrefix}-text`}
               ref={commentRef}
               value={comment}
               onChange={(e) => {
@@ -190,13 +188,13 @@ export function CommentComposer({
           {mode === "suggestion" && (
             <div>
               <label
-                htmlFor="comment-composer-repl"
+                htmlFor={`${idPrefix}-repl`}
                 className="mb-1 block text-xs"
               >
                 Proposed replacement
               </label>
               <Textarea
-                id="comment-composer-repl"
+                id={`${idPrefix}-repl`}
                 value={replacement}
                 onChange={(e) => {
                   markTouched();

@@ -88,7 +88,7 @@ export function ZoteroPanel() {
           <div className="py-0.5">
             {/* Error */}
             {error && (
-              <div className="mx-2 mb-1 rounded bg-destructive/10 px-2 py-1 text-destructive text-xs">
+              <div className="mx-2 mb-1 rounded bg-destructive/10 px-2 py-1 text-destructive-tint-foreground text-xs">
                 {error}
               </div>
             )}
@@ -506,7 +506,7 @@ function SuggestCollection({ collectionNames }: { collectionNames: string[] }) {
             </Button>
           </div>
           {suggestError && (
-            <p className="rounded bg-destructive/10 px-2 py-1 text-[11px] text-destructive">
+            <p className="rounded bg-destructive/10 px-2 py-1 text-[11px] text-destructive-tint-foreground">
               {suggestError}
             </p>
           )}

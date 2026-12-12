@@ -33,6 +33,7 @@ import {
   scheduleIdentityProfileSync,
 } from "@/lib/personalization";
 import { watchSemanticLayerConfigSync } from "@/lib/semantic-layer-bridge";
+import { shouldAllowNativeContextMenu } from "@/lib/dom-event-scope";
 import { usePersonalizationStore } from "@/stores/personalization-store";
 import { useCareerStore } from "@/stores/career-store";
 import { Skeleton } from "@/components/ui/skeleton";
@@ -296,6 +297,7 @@ export function App({ onReady }: { onReady?: () => void }) {
   useEffect(() => {
     const preventNativeContextMenu = (event: MouseEvent) => {
       if (event.defaultPrevented) return;
+      if (shouldAllowNativeContextMenu(event)) return;
       event.preventDefault();
     };
 

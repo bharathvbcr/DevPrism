@@ -378,4 +378,41 @@ describe("status color tokens WCAG 2.1 contrast", () => {
       ).toBeGreaterThanOrEqual(minRatio);
     }
   });
+
+  it("meets WCAG AA (>= 4.5:1) for --muted-foreground across all Light and Dark surfaces", () => {
+    const surfaces = [
+      "--background",
+      "--card",
+      "--muted",
+      "--accent",
+      "--secondary",
+      "--sidebar",
+    ] as const;
+
+    for (const [theme, tokens] of [
+      ["light", lightTokens],
+      ["dark", darkTokens],
+    ] as const) {
+      const mutedFg = parseOklchToSrgb(tokens["--muted-foreground"]);
+      for (const surfaceToken of surfaces) {
+        const bg = parseOklchToSrgb(tokens[surfaceToken]);
+        const ratio = contrastRatio(mutedFg, bg);
+        expect(
+          ratio,
+          `${theme} --muted-foreground on ${surfaceToken} contrast (${ratio.toFixed(2)}:1)`,
+        ).toBeGreaterThanOrEqual(4.5);
+      }
+
+      const warningSurface = compositeOver(
+        parseOklchToSrgb(tokens["--warning"]),
+        0.1,
+        parseOklchToSrgb(tokens["--background"]),
+      );
+      const warningRatio = contrastRatio(mutedFg, warningSurface);
+      expect(
+        warningRatio,
+        `${theme} --muted-foreground on --warning/10 over --background (${warningRatio.toFixed(2)}:1)`,
+      ).toBeGreaterThanOrEqual(4.5);
+    }
+  });
 });

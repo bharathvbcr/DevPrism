@@ -564,7 +564,7 @@ function FirstRunGuide({
                 className={cn(
                   "flex size-7 shrink-0 items-center justify-center rounded-full font-medium text-xs",
                   step.done
-                    ? "bg-emerald-500/15 text-emerald-600 dark:text-emerald-400"
+                    ? "bg-success/15 text-success"
                     : "bg-muted text-foreground",
                 )}
               >

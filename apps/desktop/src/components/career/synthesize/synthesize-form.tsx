@@ -123,13 +123,13 @@ export function SynthesizeForm({
 
       <div className="grid gap-4 sm:grid-cols-2">
         <section className="space-y-2">
-          <Label>Persona</Label>
+          <Label htmlFor="synth-persona">Persona</Label>
           <Select
             value={personaId || undefined}
             onValueChange={onPersonaIdChange}
             disabled={running || personas.length === 0}
           >
-            <SelectTrigger className="w-full">
+            <SelectTrigger id="synth-persona" className="w-full">
               <SelectValue placeholder="Select persona" />
             </SelectTrigger>
             <SelectContent>
@@ -148,13 +148,13 @@ export function SynthesizeForm({
         </section>
 
         <section className="space-y-2">
-          <Label>Template</Label>
+          <Label htmlFor="synth-template">Template</Label>
           <Select
             value={templateId}
             onValueChange={onTemplateIdChange}
             disabled={running}
           >
-            <SelectTrigger className="w-full">
+            <SelectTrigger id="synth-template" className="w-full">
               <SelectValue placeholder="Select template" />
             </SelectTrigger>
             <SelectContent>
@@ -170,13 +170,13 @@ export function SynthesizeForm({
 
       <div className="grid gap-4 sm:grid-cols-2">
         <section className="space-y-2">
-          <Label>Save as</Label>
+          <Label htmlFor="synth-save-as">Save as</Label>
           <Select
             value={masterPath}
             onValueChange={onMasterPathChange}
             disabled={running}
           >
-            <SelectTrigger className="w-full">
+            <SelectTrigger id="synth-save-as" className="w-full">
               <SelectValue placeholder="Destination" />
             </SelectTrigger>
             <SelectContent>

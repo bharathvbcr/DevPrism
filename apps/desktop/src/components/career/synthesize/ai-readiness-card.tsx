@@ -34,14 +34,10 @@ import { useSynthesisStore } from "@/stores/synthesis-store";
 
 function LevelIcon({ level }: { level: ReadinessLevel }) {
   if (level === "ok") {
-    return (
-      <CheckCircle2Icon className="size-3.5 text-emerald-600 dark:text-emerald-400" />
-    );
+    return <CheckCircle2Icon className="size-3.5 text-success" />;
   }
   if (level === "warn") {
-    return (
-      <AlertTriangleIcon className="size-3.5 text-amber-600 dark:text-amber-400" />
-    );
+    return <AlertTriangleIcon className="size-3.5 text-warning" />;
   }
   return <XCircleIcon className="size-3.5 text-destructive" />;
 }

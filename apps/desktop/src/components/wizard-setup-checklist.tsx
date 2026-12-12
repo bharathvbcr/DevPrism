@@ -34,9 +34,9 @@ function SetupChip({
   return (
     <div
       className={cn(
-        "flex min-w-0 flex-1 items-center gap-2 rounded-lg border px-2.5 py-2",
+        "flex min-w-0 flex-1 items-start gap-2 rounded-lg border px-2.5 py-2",
         state === "ready"
-          ? "border-green-500/25 bg-green-500/5"
+          ? "border-success/20 bg-success/10"
           : state === "error"
             ? "border-destructive/30 bg-destructive/5"
             : "border-border/60 bg-muted/20",
@@ -44,11 +44,11 @@ function SetupChip({
     >
       <div
         className={cn(
-          "shrink-0",
-          state === "ready" && "text-green-600 dark:text-green-400",
+          "mt-0.5 shrink-0",
+          state === "ready" && "text-success",
           state === "loading" && "text-muted-foreground",
           state === "error" && "text-destructive",
-          state === "blocked" && "text-muted-foreground/70",
+          state === "blocked" && "text-muted-foreground",
         )}
       >
         {state === "ready" ? (
@@ -65,7 +65,7 @@ function SetupChip({
         <div className="truncate font-medium text-xs">{label}</div>
         <div
           className={cn(
-            "truncate text-[10px]",
+            "line-clamp-2 break-words text-[10px] leading-snug",
             state === "error" ? "text-destructive" : "text-muted-foreground",
           )}
           title={detail}
@@ -247,7 +247,7 @@ export function WizardSetupChecklist({
   return (
     <div
       className={cn(
-        "rounded-xl border border-amber-500/30 bg-amber-500/5 p-3",
+        "rounded-xl border border-warning/30 bg-warning/5 p-3",
         className,
       )}
       role="region"

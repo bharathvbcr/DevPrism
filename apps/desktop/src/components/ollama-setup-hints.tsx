@@ -84,7 +84,7 @@ export const OllamaSetupHints: FC<OllamaSetupHintsProps> = ({
       </div>
 
       {copyError && (
-        <p className="mt-2 rounded-md border border-destructive/30 bg-destructive/10 px-2.5 py-1.5 text-[11px] text-destructive">
+        <p className="mt-2 rounded-md border border-destructive/30 bg-destructive/10 px-2.5 py-1.5 text-[11px] text-destructive-tint-foreground">
           {copyError}
         </p>
       )}
@@ -103,13 +103,13 @@ export const OllamaSetupHints: FC<OllamaSetupHintsProps> = ({
       />
 
       <div className={cn("space-y-1.5", compact ? "mt-2" : "mt-3")}>
-        {RECOMMENDED_OLLAMA_MODELS.map((model) => {
+        {RECOMMENDED_OLLAMA_MODELS.map((model, idx) => {
           const isPulling = pulling && progress?.model === model.id;
           // Primary action installs when we can reach Ollama; otherwise it
           // copies the terminal command so the user can run it themselves.
           const primaryDisabled = connected && pulling;
-          const actionDescId = `${actionDescBaseId}-${model.id}`;
-          const actionDescription = connected
+          const actionDescId = `${actionDescBaseId}-${idx}`;
+          const actionHint = connected
             ? `Install ${model.label}`
             : `Copy install command for ${model.label}`;
           return (
@@ -150,7 +150,7 @@ export const OllamaSetupHints: FC<OllamaSetupHintsProps> = ({
                 )}
               </button>
               <span id={actionDescId} className="sr-only">
-                {actionDescription}
+                {actionHint}
               </span>
               {connected && (
                 <button

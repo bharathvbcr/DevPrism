@@ -50,11 +50,11 @@ export function ChatFollowUpSuggestions({
   const [suggestions, setSuggestions] = useState<ContextSuggestion[]>([]);
   const [loading, setLoading] = useState(false);
   const [railOverflowing, setRailOverflowing] = useState(false);
+  const descBaseId = useId();
   const railRef = useRef<HTMLDivElement>(null);
   const requestIdRef = useRef(0);
   // Skip re-fetching when the underlying reply hasn't changed.
   const lastKeyRef = useRef<string>("");
-  const suggestionDescBaseId = useId();
 
   useEffect(() => {
     if (!visible || !aiChatFollowUps || !canUseAiAssist()) {
@@ -110,7 +110,7 @@ export function ChatFollowUpSuggestions({
     <div
       className={cn("mx-1 mb-1 flex items-center gap-1.5 px-1.5", className)}
     >
-      <span className="flex shrink-0 items-center gap-1 px-0.5 font-medium text-[10px] text-muted-foreground/80 uppercase tracking-wider">
+      <span className="flex shrink-0 items-center gap-1 px-0.5 font-medium text-[10px] text-muted-foreground uppercase tracking-wider">
         {loading ? (
           <Loader2Icon className="size-3 animate-spin" />
         ) : (
@@ -136,7 +136,7 @@ export function ChatFollowUpSuggestions({
             key={`followup-${s.label}`}
             type="button"
             title={`${s.prompt} — Right-click to edit before sending`}
-            aria-describedby={`${suggestionDescBaseId}-${idx}`}
+            aria-describedby={`${descBaseId}-${idx}`}
             onClick={() => runPrompt(s.prompt, s.label)}
             onContextMenu={(e) => {
               e.preventDefault();
@@ -152,16 +152,15 @@ export function ChatFollowUpSuggestions({
           </button>
         ))}
       </div>
-      <div className="sr-only">
-        {suggestions.map((s, idx) => (
-          <span
-            key={`followup-desc-${s.label}`}
-            id={`${suggestionDescBaseId}-${idx}`}
-          >
-            {s.prompt}
-          </span>
-        ))}
-      </div>
+      {suggestions.map((s, idx) => (
+        <span
+          key={`followup-desc-${s.label}`}
+          id={`${descBaseId}-${idx}`}
+          className="sr-only"
+        >
+          {s.prompt}
+        </span>
+      ))}
     </div>
   );
 }

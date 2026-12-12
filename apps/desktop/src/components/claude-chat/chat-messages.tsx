@@ -95,9 +95,14 @@ const StreamingIndicator: FC<{
         />
       </div>
       <span className="text-sm">
-        {statusLabel}
+        <span role="status" aria-live="polite" aria-atomic="true">
+          {statusLabel}
+        </span>
         {elapsed >= 1 && (
-          <span className="ml-1 text-muted-foreground text-xs tabular-nums">
+          <span
+            aria-hidden="true"
+            className="ml-1 text-muted-foreground text-xs tabular-nums"
+          >
             {elapsed}s
           </span>
         )}
@@ -465,6 +470,10 @@ export const ChatMessages: FC = memo(function ChatMessages() {
     <div className="absolute inset-0">
       <div
         ref={viewportRef}
+        role="log"
+        aria-live="polite"
+        aria-relevant="additions"
+        aria-label="Conversation messages"
         onScroll={handleScroll}
         className="absolute inset-0 overflow-y-auto overscroll-contain scroll-smooth px-4 pt-4"
       >

@@ -27,7 +27,8 @@ export function chatDrawerShortcutLabel(
   options?: { shift?: boolean },
 ): string {
   const isMac = navigator.platform.startsWith("Mac");
-  const mod = isMac ? "⌘" : "Ctrl";
-  const shift = options?.shift ? (isMac ? "⇧" : "Shift+") : "";
-  return `${mod}${shift}${key}`;
+  if (isMac) {
+    return `⌘${options?.shift ? "⇧" : ""}${key}`;
+  }
+  return `Ctrl+${options?.shift ? "Shift+" : ""}${key}`;
 }

@@ -34,8 +34,9 @@ export const ChatTabBar = memo(function ChatTabBar({
 
   // Keyboard shortcuts: Ctrl+Tab / Ctrl+Shift+Tab to switch tabs, Ctrl+T new, Ctrl+W close
   useEffect(() => {
+    if (!enabled) return;
+
     const handleKeyDown = (e: KeyboardEvent) => {
-      if (!enabled) return;
       const isMac = navigator.platform.startsWith("Mac");
       const state = useClaudeChatStore.getState();
       const { tabs: currentTabs, activeTabId: currentActive } = state;
@@ -86,10 +87,51 @@ export const ChatTabBar = memo(function ChatTabBar({
     [closeTab],
   );
 
+  const handleTabListKeyDown = useCallback(
+    (e: React.KeyboardEvent<HTMLDivElement>) => {
+      const targetTab = (e.target as HTMLElement | null)?.closest<HTMLElement>(
+        '[role="tab"]',
+      );
+      if (!targetTab) return;
+
+      const currentTabs = useClaudeChatStore.getState().tabs;
+      if (currentTabs.length === 0) return;
+
+      const currentTabId = targetTab.getAttribute("data-tab-id");
+      const currentIdx = currentTabs.findIndex((t) => t.id === currentTabId);
+      if (currentIdx === -1) return;
+
+      let nextIdx: number | null = null;
+      if (e.key === "ArrowRight") {
+        nextIdx = (currentIdx + 1) % currentTabs.length;
+      } else if (e.key === "ArrowLeft") {
+        nextIdx = (currentIdx - 1 + currentTabs.length) % currentTabs.length;
+      } else if (e.key === "Home") {
+        nextIdx = 0;
+      } else if (e.key === "End") {
+        nextIdx = currentTabs.length - 1;
+      }
+
+      if (nextIdx === null) return;
+      e.preventDefault();
+      const nextTabId = currentTabs[nextIdx].id;
+      setActiveTab(nextTabId);
+      scrollRef.current
+        ?.querySelector<HTMLButtonElement>(
+          `[role="tab"][data-tab-id="${nextTabId}"]`,
+        )
+        ?.focus();
+    },
+    [setActiveTab],
+  );
+
   return (
     <div className="flex items-center border-border border-b">
       <div
         ref={scrollRef}
+        role="tablist"
+        aria-label="Chat tabs"
+        onKeyDown={handleTabListKeyDown}
         className="scrollbar-none flex min-w-0 flex-1 items-center overflow-x-auto"
       >
         {tabIds.map((tabId) => (
@@ -165,6 +207,9 @@ const TabButton = memo(function TabButton({
     >
       <button
         type="button"
+        role="tab"
+        aria-selected={isActive}
+        tabIndex={isActive ? 0 : -1}
         data-tab-id={tabId}
         onClick={() => onSelect(tabId)}
         title={tabTitle}
@@ -188,7 +233,7 @@ const TabButton = memo(function TabButton({
       {!isLastTab && !isStreaming && (
         <button
           type="button"
-          aria-label="Close tab"
+          aria-label={`Close ${tabMeta.title}`}
           onClick={(e) => {
             e.stopPropagation();
             onClose(e, tabId);

@@ -13,6 +13,7 @@ import { lineDiff, diffStats } from "@/lib/line-diff";
 import { toDisplayDiffRows, type DisplayDiffRow } from "@/lib/diff-display";
 import { InlineWordDiff } from "@/components/workspace/inline-word-diff";
 import { SplitDiffView } from "@/components/workspace/split-diff-view";
+import { chatDrawerShortcutLabel } from "@/lib/chat-drawer-events";
 import { cn } from "@/lib/utils";
 
 type DiffViewMode = "unified" | "split";
@@ -90,6 +91,8 @@ export const ProposedChangesPanel: FC<ProposedChangesPanelProps> = ({
   const [confirmUndoAll, setConfirmUndoAll] = useState(false);
   const compactTitle = containerWidth > 0 && containerWidth < 680;
   const hideToolName = containerWidth > 0 && containerWidth < 920;
+  const stackedHeader = containerWidth > 0 && containerWidth < 560;
+  const hideShortcutBadges = containerWidth > 0 && containerWidth < 420;
   const canSplit = containerWidth === 0 || containerWidth >= 520;
   const multipleFiles = totalChanges > 1;
 
@@ -131,115 +134,143 @@ export const ProposedChangesPanel: FC<ProposedChangesPanelProps> = ({
 
   const keepLabel = multipleFiles ? "Keep file" : "Keep";
   const undoLabel = multipleFiles ? "Undo file" : "Undo";
+  const keepShortcut = chatDrawerShortcutLabel("Y");
+  const undoShortcut = chatDrawerShortcutLabel("N");
+
+  const titleSection = (
+    <div className="flex shrink-0 items-center gap-2 text-sm">
+      <span className="whitespace-nowrap font-medium text-foreground">
+        {compactTitle ? "Changes" : "Proposed Changes"}
+      </span>
+      {multipleFiles && (
+        <span className="shrink-0 whitespace-nowrap rounded bg-violet-500/15 px-1.5 py-0.5 font-medium text-violet-600 text-xs dark:text-violet-400">
+          {changeIndex + 1}/{totalChanges} files
+        </span>
+      )}
+    </div>
+  );
+
+  const fileSection = (
+    <div className="flex min-w-0 flex-1 items-center gap-2 overflow-hidden text-sm">
+      <button
+        type="button"
+        onClick={() => setShowDiff((v) => !v)}
+        className="flex min-w-0 items-center gap-1 text-left text-muted-foreground transition-colors hover:text-foreground"
+        title={showDiff ? "Hide diff preview" : "Show diff preview"}
+        aria-expanded={showDiff}
+      >
+        {showDiff ? (
+          <ChevronDown className="size-3.5 shrink-0" />
+        ) : (
+          <ChevronUp className="size-3.5 shrink-0" />
+        )}
+        <span className="min-w-0 truncate">{change.filePath}</span>
+      </button>
+      {!hideToolName && (
+        <span className="shrink-0 rounded bg-muted px-1.5 py-0.5 text-[10px] text-muted-foreground">
+          {change.toolName}
+        </span>
+      )}
+      {stats.added > 0 && (
+        <span className="shrink-0 text-green-500 text-xs">+{stats.added}</span>
+      )}
+      {stats.removed > 0 && (
+        <span className="shrink-0 text-red-500 text-xs">−{stats.removed}</span>
+      )}
+    </div>
+  );
+
+  const actionsSection = (
+    <div className="flex shrink-0 items-center gap-1.5">
+      {showDiff && canSplit && diffRows.length > 0 && (
+        <button
+          type="button"
+          onClick={() =>
+            setDiffMode((m) => (m === "unified" ? "split" : "unified"))
+          }
+          className={cn(
+            "flex size-7 items-center justify-center rounded-md text-muted-foreground transition-colors hover:bg-muted hover:text-foreground",
+            diffMode === "split" && "bg-muted text-foreground",
+          )}
+          title={diffMode === "unified" ? "Side-by-side diff" : "Unified diff"}
+          aria-label={
+            diffMode === "unified"
+              ? "Switch to side-by-side diff"
+              : "Switch to unified diff"
+          }
+        >
+          {diffMode === "unified" ? (
+            <Columns2Icon className="size-3.5" />
+          ) : (
+            <ListIcon className="size-3.5" />
+          )}
+        </button>
+      )}
+      <button
+        type="button"
+        onClick={onKeep}
+        className="flex items-center justify-center gap-1 rounded-md bg-green-600/20 px-2.5 py-1 text-green-600 text-xs transition-colors hover:bg-green-600/30 dark:text-green-400"
+        title={`${keepLabel} (${keepShortcut})`}
+      >
+        <Check className="size-3.5" />
+        <span className="whitespace-nowrap">{keepLabel}</span>
+        {!hideShortcutBadges && (
+          /* biome-ignore lint/a11y/noAriaHiddenOnFocusable: <kbd> is a non-focusable shortcut hint excluded from the button accessible name */
+          <kbd
+            aria-hidden="true"
+            className="ml-1 rounded bg-green-600/20 px-1 py-0.5 font-mono text-[10px]"
+          >
+            {keepShortcut}
+          </kbd>
+        )}
+      </button>
+      <button
+        type="button"
+        onClick={onUndo}
+        className="flex items-center justify-center gap-1 rounded-md bg-red-600/20 px-2.5 py-1 text-red-600 text-xs transition-colors hover:bg-red-600/30 dark:text-red-400"
+        title={`${undoLabel} (${undoShortcut})`}
+      >
+        <X className="size-3.5" />
+        <span className="whitespace-nowrap">{undoLabel}</span>
+        {!hideShortcutBadges && (
+          /* biome-ignore lint/a11y/noAriaHiddenOnFocusable: <kbd> is a non-focusable shortcut hint excluded from the button accessible name */
+          <kbd
+            aria-hidden="true"
+            className="ml-1 rounded bg-red-600/20 px-1 py-0.5 font-mono text-[10px]"
+          >
+            {undoShortcut}
+          </kbd>
+        )}
+      </button>
+    </div>
+  );
 
   return (
     <div
       ref={containerRef}
       className="flex min-w-0 shrink-0 flex-col overflow-hidden border-border border-t bg-muted/50"
     >
-      <div className="grid min-h-9 min-w-0 grid-cols-[auto_minmax(0,1fr)_auto] items-center gap-3 px-3 py-1.5">
-        <div className="flex shrink-0 items-center gap-2 text-sm">
-          <span className="whitespace-nowrap font-medium text-foreground">
-            {compactTitle ? "Changes" : "Proposed Changes"}
-          </span>
-          {multipleFiles && (
-            <span className="shrink-0 whitespace-nowrap rounded bg-violet-500/15 px-1.5 py-0.5 font-medium text-violet-600 text-xs dark:text-violet-400">
-              {changeIndex + 1}/{totalChanges} files
-            </span>
-          )}
+      {stackedHeader ? (
+        <div
+          data-header-layout="stacked"
+          className="flex min-w-0 flex-col gap-1.5 px-3 py-1.5"
+        >
+          <div className="flex min-w-0 items-center justify-between gap-2">
+            {titleSection}
+            {actionsSection}
+          </div>
+          {fileSection}
         </div>
-        <div className="flex min-w-0 items-center gap-2 overflow-hidden text-sm">
-          <button
-            type="button"
-            onClick={() => setShowDiff((v) => !v)}
-            className="flex min-w-0 items-center gap-1 text-left text-muted-foreground transition-colors hover:text-foreground"
-            title={showDiff ? "Hide diff preview" : "Show diff preview"}
-            aria-expanded={showDiff}
-          >
-            {showDiff ? (
-              <ChevronDown className="size-3.5 shrink-0" />
-            ) : (
-              <ChevronUp className="size-3.5 shrink-0" />
-            )}
-            <span className="min-w-0 truncate">{change.filePath}</span>
-          </button>
-          {!hideToolName && (
-            <span className="shrink-0 rounded bg-muted px-1.5 py-0.5 text-[10px] text-muted-foreground">
-              {change.toolName}
-            </span>
-          )}
-          {stats.added > 0 && (
-            <span className="shrink-0 text-green-500 text-xs">
-              +{stats.added}
-            </span>
-          )}
-          {stats.removed > 0 && (
-            <span className="shrink-0 text-red-500 text-xs">
-              −{stats.removed}
-            </span>
-          )}
+      ) : (
+        <div
+          data-header-layout="inline"
+          className="flex min-h-9 min-w-0 flex-wrap items-center gap-x-3 gap-y-1.5 px-3 py-1.5"
+        >
+          {titleSection}
+          {fileSection}
+          {actionsSection}
         </div>
-        <div className="flex shrink-0 items-center gap-1.5">
-          {showDiff && canSplit && diffRows.length > 0 && (
-            <button
-              type="button"
-              onClick={() =>
-                setDiffMode((m) => (m === "unified" ? "split" : "unified"))
-              }
-              className={cn(
-                "flex size-7 items-center justify-center rounded-md text-muted-foreground transition-colors hover:bg-muted hover:text-foreground",
-                diffMode === "split" && "bg-muted text-foreground",
-              )}
-              title={
-                diffMode === "unified" ? "Side-by-side diff" : "Unified diff"
-              }
-              aria-label={
-                diffMode === "unified"
-                  ? "Switch to side-by-side diff"
-                  : "Switch to unified diff"
-              }
-            >
-              {diffMode === "unified" ? (
-                <Columns2Icon className="size-3.5" />
-              ) : (
-                <ListIcon className="size-3.5" />
-              )}
-            </button>
-          )}
-          <button
-            type="button"
-            onClick={onKeep}
-            className="flex items-center justify-center gap-1 rounded-md bg-green-600/20 px-2.5 py-1 text-green-600 text-xs transition-colors hover:bg-green-600/30 dark:text-green-400"
-            title={keepLabel}
-          >
-            <Check className="size-3.5" />
-            <span className="whitespace-nowrap">{keepLabel}</span>
-            {/* biome-ignore lint/a11y/noAriaHiddenOnFocusable: <kbd> is a non-focusable shortcut hint excluded from the button accessible name */}
-            <kbd
-              aria-hidden="true"
-              className="ml-1 rounded bg-green-600/20 px-1 py-0.5 font-mono text-[10px]"
-            >
-              ⌘Y
-            </kbd>
-          </button>
-          <button
-            type="button"
-            onClick={onUndo}
-            className="flex items-center justify-center gap-1 rounded-md bg-red-600/20 px-2.5 py-1 text-red-600 text-xs transition-colors hover:bg-red-600/30 dark:text-red-400"
-            title={undoLabel}
-          >
-            <X className="size-3.5" />
-            <span className="whitespace-nowrap">{undoLabel}</span>
-            {/* biome-ignore lint/a11y/noAriaHiddenOnFocusable: <kbd> is a non-focusable shortcut hint excluded from the button accessible name */}
-            <kbd
-              aria-hidden="true"
-              className="ml-1 rounded bg-red-600/20 px-1 py-0.5 font-mono text-[10px]"
-            >
-              ⌘N
-            </kbd>
-          </button>
-        </div>
-      </div>
+      )}
 
       {multipleFiles && onSelectFile && (
         <div className="flex gap-1 overflow-x-auto border-border/60 border-t px-3 py-1.5">

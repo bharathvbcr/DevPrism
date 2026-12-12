@@ -65,7 +65,7 @@ export function ClaudeChatDrawer({
   const [isDragging, setIsDragging] = useState(false);
   const [containerSize, setContainerSize] = useState({ width: 0, height: 0 });
   const containerRef = useRef<HTMLDivElement>(null);
-  const panelRef = useRef<HTMLDivElement>(null);
+  const panelRef = useRef<HTMLElement>(null);
   const focusReturnRef = useRef<HTMLElement | null>(null);
   const hasDraggedRef = useRef(false);
   const heightRef = useRef(height);
@@ -224,8 +224,13 @@ export function ClaudeChatDrawer({
     [isExpanded],
   );
 
+  const paneHeight = containerSize.height || window.innerHeight;
+  const maxSeparatorHeight = Math.round(Math.max(MIN_HEIGHT, paneHeight));
+  const currentClampedHeight = Math.round(
+    Math.min(Math.max(height, MIN_HEIGHT), maxSeparatorHeight),
+  );
+
   const panelStyle = (): React.CSSProperties => {
-    const paneHeight = containerSize.height || window.innerHeight;
     if (!isOpen && !isExpanded) {
       return { height: 0, width: "100%", borderRadius: DOCKED_BORDER_RADIUS };
     }
@@ -314,7 +319,10 @@ export function ClaudeChatDrawer({
 
   if (isDocked) {
     return (
-      <div className="flex h-full w-full select-none flex-col overflow-hidden border-border border-l bg-background">
+      <aside
+        aria-label="AI Assistant"
+        className="flex h-full w-full select-none flex-col overflow-hidden border-border border-l bg-background"
+      >
         <div className="flex h-9 shrink-0 items-center justify-between border-border border-b bg-muted/40 px-3">
           <div className="flex items-center gap-2">
             <MessageCircleIcon className="size-4 text-foreground" />
@@ -335,10 +343,13 @@ export function ClaudeChatDrawer({
           </div>
         </div>
 
-        <ChatTabBar />
+        <ChatTabBar enabled={true} />
 
         {error && (
-          <div className="mx-3 mt-2 mb-1 flex items-start gap-2 rounded-lg border border-destructive/50 bg-destructive/10 px-3 py-2 text-destructive-tint-foreground text-xs">
+          <div
+            role="alert"
+            className="mx-3 mt-2 mb-1 flex items-start gap-2 rounded-lg border border-destructive/50 bg-destructive/10 px-3 py-2 text-destructive-tint-foreground text-xs"
+          >
             <div className="min-w-0 flex-1">
               <OllamaErrorHelp error={error} onRetry={handleErrorRetry} />
             </div>
@@ -350,7 +361,7 @@ export function ClaudeChatDrawer({
         </div>
 
         <ChatComposer isOpen={true} />
-      </div>
+      </aside>
     );
   }
 
@@ -366,6 +377,8 @@ export function ClaudeChatDrawer({
       <button
         type="button"
         onClick={() => openDrawer()}
+        tabIndex={isOpen ? -1 : 0}
+        aria-hidden={isOpen}
         className={cn(
           "pointer-events-auto absolute right-4 bottom-4 flex size-12 items-center justify-center rounded-full border border-border bg-background shadow-lg transition-all duration-300 ease-out hover:scale-105 hover:shadow-xl",
           isOpen
@@ -389,8 +402,11 @@ export function ClaudeChatDrawer({
       </button>
 
       {/* Chat panel */}
-      <div
+      <aside
         ref={panelRef}
+        aria-label="AI Assistant"
+        inert={!isOpen}
+        aria-hidden={!isOpen}
         className={cn(
           "pointer-events-auto flex w-full flex-col overflow-hidden border bg-background transition-[height,max-width,border-radius,border-color,box-shadow,opacity,transform] duration-300 ease-out",
           isExpanded
@@ -417,7 +433,7 @@ export function ClaudeChatDrawer({
               </button>
               {headerActions}
             </div>
-            <ChatTabBar />
+            <ChatTabBar enabled={isOpen} />
           </>
         ) : (
           <>
@@ -426,8 +442,11 @@ export function ClaudeChatDrawer({
                 role="separator"
                 aria-orientation="horizontal"
                 aria-label="Resize chat"
+                aria-valuemin={MIN_HEIGHT}
+                aria-valuemax={maxSeparatorHeight}
+                aria-valuenow={currentClampedHeight}
                 tabIndex={0}
-                className="flex cursor-row-resize items-center justify-center gap-2 py-2 transition-colors hover:bg-muted/50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                className="flex h-10 cursor-row-resize items-center justify-center py-2 transition-colors hover:bg-muted/50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
                 onMouseDown={handleMouseDown}
                 onKeyDown={(e) => {
                   if (e.key !== "ArrowUp" && e.key !== "ArrowDown") return;
@@ -448,14 +467,6 @@ export function ClaudeChatDrawer({
                 }}
               >
                 <div className="h-1 w-10 rounded-full bg-muted-foreground/30 transition-all group-hover:w-8" />
-                <button
-                  type="button"
-                  aria-label="Collapse chat"
-                  onClick={closeDrawer}
-                  className="flex size-7 items-center justify-center rounded-md text-muted-foreground opacity-0 transition-colors hover:bg-muted hover:text-foreground focus-visible:opacity-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring group-hover:opacity-100"
-                >
-                  <ChevronDownIcon className="size-4" />
-                </button>
               </div>
               <div className="absolute top-1/2 left-2 flex -translate-y-1/2 items-center gap-1">
                 <button
@@ -466,12 +477,21 @@ export function ClaudeChatDrawer({
                 >
                   <Maximize2Icon className="size-4" />
                 </button>
+                <button
+                  type="button"
+                  aria-label="Collapse chat"
+                  title="Collapse chat"
+                  onClick={closeDrawer}
+                  className="flex size-7 items-center justify-center rounded-md text-muted-foreground transition-colors hover:bg-muted hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                >
+                  <ChevronDownIcon className="size-4" />
+                </button>
               </div>
               <div className="absolute top-1/2 right-2 flex -translate-y-1/2 items-center gap-1">
                 {headerActions}
               </div>
             </div>
-            <ChatTabBar />
+            <ChatTabBar enabled={isOpen} />
           </>
         )}
 
@@ -479,7 +499,10 @@ export function ClaudeChatDrawer({
             remediation (classified message + Change model / Dismiss); otherwise
             it degrades to the raw error string. */}
         {error && (
-          <div className="mx-3 mt-2 mb-1 flex items-start gap-2 rounded-lg border border-destructive/50 bg-destructive/10 px-3 py-2 text-destructive-tint-foreground text-xs">
+          <div
+            role="alert"
+            className="mx-3 mt-2 mb-1 flex items-start gap-2 rounded-lg border border-destructive/50 bg-destructive/10 px-3 py-2 text-destructive-tint-foreground text-xs"
+          >
             <div className="min-w-0 flex-1">
               <OllamaErrorHelp error={error} onRetry={handleErrorRetry} />
             </div>
@@ -493,7 +516,7 @@ export function ClaudeChatDrawer({
 
         {/* Composer */}
         <ChatComposer isOpen={isOpen} />
-      </div>
+      </aside>
     </div>
   );
 }

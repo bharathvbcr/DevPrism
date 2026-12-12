@@ -175,23 +175,24 @@ pub fn upsert_prepared_source(
         }
 
         // Diff by per-chunk contentHash.
-        let existing = load_source_chunks(conn, &source_id)?;
         let active_model = super::vectors::active_embed_model(conn)?;
+        let existing = load_source_chunks(conn, &source_id, active_model.as_deref())?;
         // One hash can legitimately match several rows: a document may repeat a
-        // paragraph verbatim. Keep a queue per hash so each occurrence claims a
-        // distinct row. A single-id map hands the same row to every duplicate,
-        // and the rest are then deleted below as "stale" — silently losing
-        // chunks on a re-ingest that changed nothing.
-        let mut by_hash: HashMap<String, VecDeque<String>> = HashMap::new();
-        for row in &existing {
+        // paragraph verbatim. Keep a queue of indices into `existing` per hash
+        // so each occurrence claims a distinct row in O(1). A single-id map
+        // hands the same row to every duplicate, and the rest are then deleted
+        // below as "stale" — silently losing chunks on a re-ingest that changed
+        // nothing.
+        let mut by_hash: HashMap<String, VecDeque<usize>> = HashMap::new();
+        for (idx, row) in existing.iter().enumerate() {
             if let Some(h) = meta_content_hash(&row.meta) {
-                by_hash.entry(h).or_default().push_back(row.id.clone());
+                by_hash.entry(h).or_default().push_back(idx);
             }
         }
 
         let mut needs_embedding = Vec::new();
-        let mut all_ids = Vec::new();
-        let mut used_existing: HashMap<String, bool> = HashMap::new();
+        let mut all_ids = Vec::with_capacity(prepared.chunks.len());
+        let mut used_existing = vec![false; existing.len()];
 
         // Every mutation below — index refreshes, inserts, stale deletions and
         // the source-row update — commits or fails as one unit.
@@ -205,47 +206,40 @@ pub fn upsert_prepared_source(
             // stored text actually agrees before reusing the row, otherwise a
             // corrupted meta_json (or a genuine collision) pins stale content
             // in place forever.
-            let mut reused_id: Option<String> = None;
-            while let Some(candidate) = by_hash.get_mut(&hash).and_then(|q| q.pop_front()) {
-                let agrees = existing
-                    .iter()
-                    .find(|r| r.id == candidate)
-                    .is_some_and(|r| r.text == chunk.text);
-                if agrees {
-                    reused_id = Some(candidate);
+            let mut reused_idx: Option<usize> = None;
+            while let Some(candidate_idx) = by_hash.get_mut(&hash).and_then(VecDeque::pop_front) {
+                if existing[candidate_idx].text == chunk.text {
+                    reused_idx = Some(candidate_idx);
                     break;
                 }
-                // Mismatching candidates stay unconsumed by the reuse map and
+                // Mismatching candidates stay unmarked in `used_existing` and
                 // are therefore dropped as stale below.
             }
-            if let Some(existing_id) = reused_id.as_ref() {
+            if let Some(idx) = reused_idx {
+                let row = &existing[idx];
                 // The text is unchanged but its position may not be. `index` is
                 // what the KB viewer sorts by (sortKbChunksForDisplay), so a
                 // reused row carrying its old index corrupts document order and
                 // can duplicate an index. Rewrite it when it has drifted.
-                if let Some(row) = existing.iter().find(|r| r.id == *existing_id) {
-                    if row.meta.get("index").and_then(|v| v.as_i64()) != Some(i as i64) {
-                        let mut meta = row.meta.clone();
-                        if let Some(obj) = meta.as_object_mut() {
-                            obj.insert("index".into(), serde_json::json!(i));
-                        }
-                        let meta_json = serde_json::to_string(&meta)
-                            .map_err(|e| format!("Failed to serialize chunk meta: {e}"))?;
-                        tx.execute(
-                            "UPDATE kb_chunks SET meta_json = ?1 WHERE id = ?2",
-                            params![meta_json, existing_id],
-                        )
-                        .map_err(|e| format!("Failed to refresh chunk index: {e}"))?;
+                if row.meta.get("index").and_then(|v| v.as_i64()) != Some(i as i64) {
+                    let mut meta = row.meta.clone();
+                    if let Some(obj) = meta.as_object_mut() {
+                        obj.insert("index".into(), serde_json::json!(i));
                     }
+                    let meta_json = serde_json::to_string(&meta)
+                        .map_err(|e| format!("Failed to serialize chunk meta: {e}"))?;
+                    tx.execute(
+                        "UPDATE kb_chunks SET meta_json = ?1 WHERE id = ?2",
+                        params![meta_json, row.id],
+                    )
+                    .map_err(|e| format!("Failed to refresh chunk index: {e}"))?;
                 }
-                all_ids.push(existing_id.clone());
-                used_existing.insert(existing_id.clone(), true);
+                all_ids.push(row.id.clone());
+                used_existing[idx] = true;
                 // Reuse id; only re-embed if no embedding exists under the
-                // active model (PK is (owner_id, model), so an unqualified
-                // check would mask a switched embed model).
-                let has_emb = chunk_has_embedding(&tx, existing_id, active_model.as_deref())?;
-                if !has_emb {
-                    needs_embedding.push(existing_id.clone());
+                // active model (preloaded in `load_source_chunks`).
+                if !row.has_embedding {
+                    needs_embedding.push(row.id.clone());
                 }
             } else {
                 let chunk_id = format!("chk_{}", Uuid::new_v4().simple());
@@ -270,8 +264,9 @@ pub fn upsert_prepared_source(
         // Drop chunks that disappeared from the source.
         let stale: Vec<String> = existing
             .iter()
-            .filter(|r| !used_existing.contains_key(&r.id))
-            .map(|r| r.id.clone())
+            .enumerate()
+            .filter(|(idx, _)| !used_existing[*idx])
+            .map(|(_, r)| r.id.clone())
             .collect();
         delete_chunks_and_embeddings(&tx, &stale)?;
 
@@ -353,69 +348,73 @@ pub fn upsert_prepared_source(
     })
 }
 
-/// Does this chunk have an embedding under the active embed model?
+/// Load existing chunks for `source_id`, preloading whether each chunk has an
+/// embedding under `active_model`.
 ///
-/// The `embeddings` PK is `(owner_id, model)`; an unqualified existence check
-/// counts a row stored under a retired model as current and silently skips
-/// re-embedding after a model switch. With no recorded active model (nothing
-/// has been stored yet), any model counts, preserving pre-qualification
-/// behaviour.
-fn chunk_has_embedding(
+/// The `embeddings` PK is `(owner_id, model)`; when `active_model` is `Some`,
+/// the `EXISTS` probe qualifies by canonical model label and `{canonical}:latest`
+/// so a retired-model row is not mistaken for current. When `active_model` is
+/// `None` (nothing has been embedded yet), any stored embedding counts.
+fn load_source_chunks(
     conn: &Connection,
-    chunk_id: &str,
+    source_id: &str,
     active_model: Option<&str>,
-) -> Result<bool, String> {
+) -> Result<Vec<KbChunkRow>, String> {
     let (sql, bind_canonical, bind_latest) = match active_model {
         Some(m) => {
-            let c = super::vectors::canonical_embed_label(m);
+            let canonical = super::vectors::canonical_embed_label(m);
             (
-                "SELECT 1 FROM embeddings WHERE owner_id = ?1 AND (model = ?2 OR model = ?3)",
-                Some(c.to_string()),
-                Some(format!("{c}:latest")),
+                "SELECT c.id, c.source_id, c.text, c.meta_json,
+                        CASE WHEN EXISTS (
+                          SELECT 1 FROM embeddings e
+                          WHERE e.owner_id = c.id AND (e.model = ?2 OR e.model = ?3)
+                        ) THEN 1 ELSE 0 END
+                 FROM kb_chunks c
+                 WHERE c.source_id = ?1",
+                Some(canonical.to_string()),
+                Some(format!("{canonical}:latest")),
             )
         }
-        None => ("SELECT 1 FROM embeddings WHERE owner_id = ?1", None, None),
-    };
-    let mut stmt = conn
-        .prepare(sql)
-        .map_err(|e| format!("Failed to check embedding: {e}"))?;
-    let found = match (&bind_canonical, &bind_latest) {
-        (Some(c), Some(l)) => stmt
-            .query_row(params![chunk_id, c, l], |_| Ok(true))
-            .optional(),
-        _ => stmt.query_row(params![chunk_id], |_| Ok(true)).optional(),
-    }
-    .map_err(|e| format!("Failed to check embedding: {e}"))?;
-    Ok(found.unwrap_or(false))
-}
-
-fn load_source_chunks(conn: &Connection, source_id: &str) -> Result<Vec<KbChunkRow>, String> {
-    let mut stmt = conn
-        .prepare(
+        None => (
             "SELECT c.id, c.source_id, c.text, c.meta_json,
                     CASE WHEN EXISTS (
                       SELECT 1 FROM embeddings e WHERE e.owner_id = c.id
                     ) THEN 1 ELSE 0 END
              FROM kb_chunks c
              WHERE c.source_id = ?1",
-        )
+            None,
+            None,
+        ),
+    };
+    let mut stmt = conn
+        .prepare(sql)
         .map_err(|e| format!("Failed to prepare load chunks: {e}"))?;
-    let rows = stmt
-        .query_map(params![source_id], |r| {
-            Ok((
-                r.get::<_, String>(0)?,
-                r.get::<_, String>(1)?,
-                r.get::<_, String>(2)?,
-                r.get::<_, Option<String>>(3)?,
-                r.get::<_, i64>(4)?,
-            ))
-        })
-        .map_err(|e| format!("Failed to query source chunks: {e}"))?;
+    let mut rows = match (&bind_canonical, &bind_latest) {
+        (Some(c), Some(l)) => stmt.query(params![source_id, c, l]),
+        _ => stmt.query(params![source_id]),
+    }
+    .map_err(|e| format!("Failed to query source chunks: {e}"))?;
 
     let mut out = Vec::new();
-    for row in rows {
-        let (id, sid, text, meta_json, has_emb) =
-            row.map_err(|e| format!("Failed to read chunk row: {e}"))?;
+    while let Some(r) = rows
+        .next()
+        .map_err(|e| format!("Failed to read chunk row: {e}"))?
+    {
+        let id: String = r
+            .get(0)
+            .map_err(|e| format!("Failed to read chunk id: {e}"))?;
+        let sid: String = r
+            .get(1)
+            .map_err(|e| format!("Failed to read source id: {e}"))?;
+        let text: String = r
+            .get(2)
+            .map_err(|e| format!("Failed to read chunk text: {e}"))?;
+        let meta_json: Option<String> = r
+            .get(3)
+            .map_err(|e| format!("Failed to read chunk meta: {e}"))?;
+        let has_emb: i64 = r
+            .get(4)
+            .map_err(|e| format!("Failed to read chunk embedding flag: {e}"))?;
         let meta: serde_json::Value = meta_json
             .as_deref()
             .and_then(|s| serde_json::from_str(s).ok())
@@ -1221,6 +1220,187 @@ mod tests {
             ),
             1,
             "failed delete removed orphaned embeddings"
+        );
+    }
+
+    #[test]
+    fn reingest_max_chunks_reuses_shifts_and_tracks_model_switch() {
+        use std::cell::Cell;
+        use std::time::Instant;
+
+        thread_local! {
+            static STMT_COUNT: Cell<usize> = const { Cell::new(0) };
+            static EMBED_SELECT_COUNT: Cell<usize> = const { Cell::new(0) };
+        }
+
+        fn trace_stmt(sql: &str) {
+            STMT_COUNT.with(|c| c.set(c.get() + 1));
+            if sql.trim_start().starts_with("SELECT")
+                && sql.contains("FROM embeddings")
+                && !sql.contains("FROM kb_chunks")
+            {
+                EMBED_SELECT_COUNT.with(|c| c.set(c.get() + 1));
+            }
+        }
+
+        let reset_counts = || {
+            STMT_COUNT.with(|c| c.set(0));
+            EMBED_SELECT_COUNT.with(|c| c.set(0));
+        };
+        let get_counts = || {
+            (
+                STMT_COUNT.with(Cell::get),
+                EMBED_SELECT_COUNT.with(Cell::get),
+            )
+        };
+
+        let mut conn = mem_conn();
+        let make_chunks = |texts: &[String]| -> Vec<PreparedChunk> {
+            texts.iter().map(|t| chunk_of(t, "large")).collect()
+        };
+        let base_texts: Vec<String> = (0..MAX_PREPARED_CHUNKS)
+            .map(|i| format!("chunk paragraph {i:04} with unique payload"))
+            .collect();
+        let make_source = |hash: &str, texts: &[String]| PreparedSource {
+            uri: "/tmp/large-2048.md".into(),
+            source_type: "markdown".into(),
+            title: "large".into(),
+            content_hash: hash.into(),
+            chunks: make_chunks(texts),
+        };
+
+        // Initial ingest of 2,048 chunks.
+        let r1 = upsert_prepared_source(&conn, &make_source("v1", &base_texts)).unwrap();
+        assert_eq!(r1.chunk_count, MAX_PREPARED_CHUNKS);
+        assert_eq!(r1.needs_embedding.len(), MAX_PREPARED_CHUNKS);
+
+        // Seed embeddings under model-a for all 2,048 chunks.
+        {
+            let tx = conn.unchecked_transaction().unwrap();
+            let mut stmt = tx
+                .prepare(
+                    "INSERT INTO embeddings (owner_id, owner_kind, model, dim, vec)
+                     VALUES (?1, 'chunk', 'model-a', 2, ?2)",
+                )
+                .unwrap();
+            let blob = vec![0u8, 0, 0, 0, 0, 0, 128, 63];
+            for cid in &r1.chunk_ids {
+                stmt.execute(params![cid, &blob]).unwrap();
+            }
+            drop(stmt);
+            tx.commit().unwrap();
+        }
+        super::super::vectors::set_active_embed_model(&conn, "model-a").unwrap();
+
+        conn.trace(Some(trace_stmt));
+
+        // 1) Unchanged 2,048 chunks with new source hash: full reuse, 0 index updates.
+        reset_counts();
+        let t0 = Instant::now();
+        let r2 = upsert_prepared_source(&conn, &make_source("v2", &base_texts)).unwrap();
+        let elapsed_reuse = t0.elapsed();
+        let (stmts_reuse, embed_selects_reuse) = get_counts();
+        assert!(!r2.skipped);
+        assert_eq!(r2.chunk_count, MAX_PREPARED_CHUNKS);
+        assert_eq!(r2.chunk_ids, r1.chunk_ids);
+        assert!(r2.needs_embedding.is_empty());
+
+        // 2) Prepend 1 new chunk and drop the last chunk: 2,047 shifted reused chunks.
+        let mut shifted_texts = Vec::with_capacity(MAX_PREPARED_CHUNKS);
+        shifted_texts.push("brand new prepended paragraph".to_string());
+        shifted_texts.extend_from_slice(&base_texts[..MAX_PREPARED_CHUNKS - 1]);
+        reset_counts();
+        let t1 = Instant::now();
+        let r3 = upsert_prepared_source(&conn, &make_source("v3", &shifted_texts)).unwrap();
+        let elapsed_shift = t1.elapsed();
+        let (stmts_shift, embed_selects_shift) = get_counts();
+        assert!(!r3.skipped);
+        assert_eq!(r3.chunk_count, MAX_PREPARED_CHUNKS);
+        assert_eq!(&r3.chunk_ids[1..], &r1.chunk_ids[..MAX_PREPARED_CHUNKS - 1]);
+        assert_eq!(r3.needs_embedding, vec![r3.chunk_ids[0].clone()]);
+        assert_eq!(
+            stored_indices(&conn),
+            (0..MAX_PREPARED_CHUNKS as i64).collect::<Vec<_>>()
+        );
+
+        // 3) Switch active model to model-b: all 2,048 chunks must need re-embedding.
+        super::super::vectors::set_active_embed_model(&conn, "model-b").unwrap();
+        reset_counts();
+        let t2 = Instant::now();
+        let r4 = upsert_prepared_source(&conn, &make_source("v4", &shifted_texts)).unwrap();
+        let elapsed_switch = t2.elapsed();
+        let (stmts_switch, embed_selects_switch) = get_counts();
+        assert_eq!(r4.chunk_count, MAX_PREPARED_CHUNKS);
+        assert_eq!(r4.chunk_ids, r3.chunk_ids);
+        assert_eq!(r4.needs_embedding.len(), MAX_PREPARED_CHUNKS);
+
+        // 4) Seed model-b:latest embeddings and verify canonical/latest matching.
+        conn.trace(None);
+        {
+            let tx = conn.unchecked_transaction().unwrap();
+            let mut stmt = tx
+                .prepare(
+                    "INSERT INTO embeddings (owner_id, owner_kind, model, dim, vec)
+                     VALUES (?1, 'chunk', 'model-b:latest', 2, ?2)",
+                )
+                .unwrap();
+            let blob = vec![0u8, 0, 0, 0, 0, 0, 128, 63];
+            for cid in &r4.chunk_ids {
+                stmt.execute(params![cid, &blob]).unwrap();
+            }
+            drop(stmt);
+            tx.commit().unwrap();
+        }
+        conn.trace(Some(trace_stmt));
+        reset_counts();
+        let r5 = upsert_prepared_source(&conn, &make_source("v5", &shifted_texts)).unwrap();
+        let (stmts_latest, embed_selects_latest) = get_counts();
+        conn.trace(None);
+        assert_eq!(r5.chunk_count, MAX_PREPARED_CHUNKS);
+        assert!(r5.needs_embedding.is_empty());
+
+        // Regression guards: active-model embedding existence is preloaded in
+        // load_source_chunks, so re-ingestion executes zero per-chunk embedding
+        // SELECTs and O(1) SQLite statements when no chunk indices drift.
+        assert_eq!(
+            embed_selects_reuse, 0,
+            "unexpected per-chunk embedding SELECTs on full reuse"
+        );
+        assert_eq!(
+            embed_selects_shift, 0,
+            "unexpected per-chunk embedding SELECTs on shifted reuse"
+        );
+        assert_eq!(
+            embed_selects_switch, 0,
+            "unexpected per-chunk embedding SELECTs on model switch"
+        );
+        assert_eq!(
+            embed_selects_latest, 0,
+            "unexpected per-chunk embedding SELECTs on :latest reuse"
+        );
+        assert!(
+            stmts_reuse <= 10,
+            "expected O(1) SQLite statements on unchanged 2,048-chunk reuse, got {stmts_reuse}"
+        );
+        assert!(
+            stmts_switch <= 10,
+            "expected O(1) SQLite statements on model-switch reuse, got {stmts_switch}"
+        );
+        assert!(
+            stmts_latest <= 10,
+            "expected O(1) SQLite statements on :latest reuse, got {stmts_latest}"
+        );
+        assert!(
+            stmts_shift <= MAX_PREPARED_CHUNKS + 20,
+            "expected <= {} SQLite statements on shifted reuse, got {stmts_shift}",
+            MAX_PREPARED_CHUNKS + 20
+        );
+
+        eprintln!(
+            "[2048-chunk bench] reuse={elapsed_reuse:?} (stmts={stmts_reuse}, embed_selects={embed_selects_reuse}), \
+             shift={elapsed_shift:?} (stmts={stmts_shift}, embed_selects={embed_selects_shift}), \
+             switch={elapsed_switch:?} (stmts={stmts_switch}, embed_selects={embed_selects_switch}), \
+             latest=(stmts={stmts_latest}, embed_selects={embed_selects_latest})"
         );
     }
 }

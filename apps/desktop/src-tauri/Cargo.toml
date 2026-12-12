@@ -96,6 +96,7 @@ tauri-plugin-updater = "2"
 # `test` gives the MockRuntime used by tests/ipc.rs to drive real IPC.
 tauri = { version = "2", features = ["devtools", "test"] }
 tempfile = "3"
+rusqlite = { version = "0.32", features = ["trace"] }
 
 [[bench]]
 name = "baseline"

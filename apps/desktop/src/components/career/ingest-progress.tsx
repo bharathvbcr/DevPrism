@@ -62,9 +62,9 @@ export function IngestProgressList({
                 {item.status === "active" ? (
                   <Loader2Icon className="size-3.5 shrink-0 animate-spin text-primary" />
                 ) : item.status === "done" ? (
-                  <CheckCircle2Icon className="size-3.5 shrink-0 text-emerald-600" />
+                  <CheckCircle2Icon className="size-3.5 shrink-0 text-success" />
                 ) : item.status === "deferred" || item.status === "error" ? (
-                  <AlertTriangleIcon className="size-3.5 shrink-0 text-amber-600" />
+                  <AlertTriangleIcon className="size-3.5 shrink-0 text-warning" />
                 ) : (
                   <span className="size-3.5 shrink-0 rounded-full border border-border/60" />
                 )}

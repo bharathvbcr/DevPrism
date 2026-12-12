@@ -18,7 +18,8 @@ export interface TypstCompileResult {
   errors: TypstDiagnostic[];
   warnings: TypstDiagnostic[];
   duration_ms: number;
-  pdf_bytes?: number[] | null;
+  /** Base64-encoded PDF bytes from Tauri IPC (or raw bytes in test fixtures). */
+  pdf_bytes?: string | Uint8Array | number[] | null;
 }
 
 /** Compile Typst source in-process via the Tauri host. */
@@ -33,9 +34,34 @@ export async function typstFontFamilies(): Promise<string[]> {
   return invoke<string[]>("career_typst_fonts");
 }
 
+function decodeBase64ToUint8Array(base64: string): Uint8Array {
+  const uint8WithFromBase64 = Uint8Array as Uint8ArrayConstructor & {
+    fromBase64?: (input: string) => Uint8Array;
+  };
+  if (typeof uint8WithFromBase64.fromBase64 === "function") {
+    return uint8WithFromBase64.fromBase64(base64);
+  }
+  const binary = atob(base64);
+  const bytes = new Uint8Array(binary.length);
+  for (let i = 0; i < binary.length; i++) {
+    bytes[i] = binary.charCodeAt(i);
+  }
+  return bytes;
+}
+
 export function typstPdfBytes(result: TypstCompileResult): Uint8Array | null {
-  if (!result.pdf_bytes || result.pdf_bytes.length === 0) return null;
-  return Uint8Array.from(result.pdf_bytes);
+  const raw = result.pdf_bytes;
+  if (!raw) return null;
+  if (typeof raw === "string") {
+    if (raw.length === 0) return null;
+    const decoded = decodeBase64ToUint8Array(raw);
+    return decoded.length > 0 ? decoded : null;
+  }
+  if (raw instanceof Uint8Array) {
+    return raw.length > 0 ? raw : null;
+  }
+  if (raw.length === 0) return null;
+  return Uint8Array.from(raw);
 }
 
 /**

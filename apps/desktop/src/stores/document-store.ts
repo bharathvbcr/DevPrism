@@ -64,8 +64,12 @@ export interface ProjectFsChangeEvent {
 let watcherUnlisten: UnlistenFn | null = null;
 let watcherSubscribedRoot: string | null = null;
 
+/**
+ * Run async work over `items` with a bounded worker pool so IPC file reads
+ * execute concurrently without overwhelming the bridge.
+ */
 async function readTextFilesConcurrently<T>(
-  items: T[],
+  items: readonly T[],
   worker: (item: T) => Promise<void>,
   concurrency: number = TEXT_READ_CONCURRENCY,
 ): Promise<void> {
@@ -174,7 +178,6 @@ async function startProjectWatcher(
     return false;
   }
 }
-
 export interface ProjectFile {
   id: string; // relativePath is the id
   name: string;
@@ -1706,21 +1709,29 @@ export const useDocumentStore = create<DocumentState>()((set, get) => ({
   },
 
   refreshFiles: async () => {
-    const { projectRoot, files } = get();
+    const { projectRoot } = get();
     if (!projectRoot) return;
+    const startOpenSeq = openSeq;
 
     const { files: fsFiles, folders: fsFolders } =
       await scanProjectFolder(projectRoot);
-    const existingMap = new Map(files.map((f) => [f.relativePath, f]));
-
-    interface RefreshReadTarget {
-      relativePath: string;
-      absolutePath: string;
+    const afterScanRoot = get().projectRoot;
+    if (
+      openSeq !== startOpenSeq ||
+      !afterScanRoot ||
+      normalizeProjectRoot(afterScanRoot) !== normalizeProjectRoot(projectRoot)
+    ) {
+      return;
     }
 
-    const readTargets: RefreshReadTarget[] = [];
+    const snapshotExistingMap = new Map(
+      get().files.map((f) => [f.relativePath, f]),
+    );
+    const readTargets: Array<{ relativePath: string; absolutePath: string }> =
+      [];
+
     for (const fsFile of fsFiles) {
-      const existing = existingMap.get(fsFile.relativePath);
+      const existing = snapshotExistingMap.get(fsFile.relativePath);
       if (existing) {
         if (existing.isDirty) continue;
         if (isTextContent(existing.type)) {
@@ -1749,15 +1760,18 @@ export const useDocumentStore = create<DocumentState>()((set, get) => ({
     const readContents = new Map<string, string>();
     await readTextFilesConcurrently(readTargets, async (target) => {
       try {
-        const content = await readTexFileContent(target.absolutePath);
-        readContents.set(target.relativePath, content);
+        readContents.set(
+          target.relativePath,
+          await readTexFileContent(target.absolutePath),
+        );
       } catch {
-        /* keep previous content or skip unreadable */
+        /* keep previous content for existing files / skip unreadable new files */
       }
     });
 
     const current = get();
     if (
+      openSeq !== startOpenSeq ||
       !current.projectRoot ||
       normalizeProjectRoot(current.projectRoot) !==
         normalizeProjectRoot(projectRoot)
@@ -1765,24 +1779,25 @@ export const useDocumentStore = create<DocumentState>()((set, get) => ({
       return;
     }
 
-    const currentMap = new Map(current.files.map((f) => [f.relativePath, f]));
+    const currentExistingMap = new Map(
+      current.files.map((f) => [f.relativePath, f]),
+    );
     const diskPaths = new Set(fsFiles.map((f) => f.relativePath));
     const merged: ProjectFile[] = [];
-    let contentOrSourceChanged = false;
 
     for (const fsFile of fsFiles) {
-      const existing = currentMap.get(fsFile.relativePath);
+      const existing = currentExistingMap.get(fsFile.relativePath);
 
       if (existing) {
         if (existing.isDirty) {
           merged.push(existing);
         } else {
-          const hasNewContent = readContents.has(fsFile.relativePath);
-          const nextContent = hasNewContent
+          const hasReadContent = readContents.has(fsFile.relativePath);
+          const nextContent = hasReadContent
             ? readContents.get(fsFile.relativePath)
             : existing.content;
           const contentDiffers =
-            hasNewContent && nextContent !== existing.content;
+            hasReadContent && nextContent !== existing.content;
           const metadataDiffers =
             existing.fileSize !== fsFile.fileSize ||
             existing.absolutePath !== fsFile.absolutePath ||
@@ -1797,15 +1812,13 @@ export const useDocumentStore = create<DocumentState>()((set, get) => ({
               absolutePath: fsFile.absolutePath,
               type: fsFile.type,
               fileSize: fsFile.fileSize,
-              content: nextContent,
+              ...(hasReadContent ? { content: nextContent } : {}),
             });
-            if (contentDiffers) {
-              contentOrSourceChanged = true;
-            }
           }
         }
       } else {
         // New file on disk
+        // Images render via getAssetUrl; dataUrls load on demand (crop flow).
         const pf: ProjectFile = {
           id: fsFile.relativePath,
           name: fsFile.relativePath.split(/[/\\]/).pop() || fsFile.relativePath,
@@ -1819,20 +1832,13 @@ export const useDocumentStore = create<DocumentState>()((set, get) => ({
             : {}),
         };
         merged.push(pf);
-        if (pf.type !== "pdf") {
-          contentOrSourceChanged = true;
-        }
       }
     }
 
     // Keep dirty files that were deleted from disk (user hasn't saved yet)
     for (const f of current.files) {
-      if (!diskPaths.has(f.relativePath)) {
-        if (f.isDirty) {
-          merged.push(f);
-        } else if (f.type !== "pdf") {
-          contentOrSourceChanged = true;
-        }
+      if (!diskPaths.has(f.relativePath) && f.isDirty) {
+        merged.push(f);
       }
     }
 
@@ -1853,9 +1859,7 @@ export const useDocumentStore = create<DocumentState>()((set, get) => ({
       ...(filesChanged ? { files: merged } : {}),
       ...(foldersChanged ? { folders: fsFolders } : {}),
       ...(activeChanged ? { activeFileId: newActiveId } : {}),
-      ...(contentOrSourceChanged
-        ? { contentGeneration: s.contentGeneration + 1 }
-        : {}),
+      contentGeneration: s.contentGeneration + 1,
     }));
   },
 

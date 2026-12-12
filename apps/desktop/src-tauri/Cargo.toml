@@ -85,7 +85,7 @@ objc2-foundation = { version = "0.3", features = ["NSData", "NSProcessInfo", "NS
 
 [target.'cfg(target_os = "windows")'.dependencies]
 winreg = "0.55"
-windows-sys = { version = "0.61", features = ["Win32_System_Environment"] }
+windows-sys = { version = "0.101", features = ["Win32_System_Environment"] }
 
 [target.'cfg(unix)'.dependencies]
 # POSIX bindings for process group isolation, fd 3 redirection, and signal dispatch.

@@ -579,10 +579,12 @@ function StageStatusIcon({
   }
   if (done) {
     return (
-      <CheckCircle2Icon className="mt-0.5 size-3.5 shrink-0 text-emerald-600" />
+      <CheckCircle2Icon className="mt-0.5 size-3.5 shrink-0 text-success" />
     );
   }
-  return <CircleIcon className="mt-0.5 size-3.5 shrink-0 opacity-35" />;
+  return (
+    <CircleIcon className="mt-0.5 size-3.5 shrink-0 text-muted-foreground" />
+  );
 }
 
 function BlockRewriteRows({
@@ -615,11 +617,11 @@ function BlockRewriteRows({
             {b.status === "active" ? (
               <Loader2Icon className="size-3 shrink-0 animate-spin text-primary" />
             ) : b.status === "done" ? (
-              <CheckCircle2Icon className="size-3 shrink-0 text-emerald-600" />
+              <CheckCircle2Icon className="size-3 shrink-0 text-success" />
             ) : b.status === "error" ? (
-              <AlertTriangleIcon className="size-3 shrink-0 text-amber-600" />
+              <AlertTriangleIcon className="size-3 shrink-0 text-warning" />
             ) : (
-              <CircleIcon className="size-3 shrink-0 opacity-40" />
+              <CircleIcon className="size-3 shrink-0 text-muted-foreground" />
             )}
             <span
               className={cn(
@@ -633,7 +635,7 @@ function BlockRewriteRows({
               <Badge
                 key={`${b.blockId}-${label}`}
                 variant="outline"
-                className="border-amber-600/40 bg-amber-600/10 px-1 py-0 text-[9px] text-amber-800 dark:text-amber-300"
+                className="border-warning/40 bg-warning/10 px-1 py-0 text-[9px] text-warning"
               >
                 {label}
               </Badge>

@@ -679,7 +679,7 @@ export function BibliographyPanel() {
               target file are skipped.
             </p>
             {pasteImportError && (
-              <p className="rounded-md border border-destructive/30 bg-destructive/10 px-2.5 py-1.5 text-destructive text-xs">
+              <p className="rounded-md border border-destructive/30 bg-destructive/10 px-2.5 py-1.5 text-destructive-tint-foreground text-xs">
                 {pasteImportError}
               </p>
             )}

@@ -225,7 +225,7 @@ describe("Tier 1: Manvi & Vani Integration Feature Coverage (Features 13 - 16)",
   // =========================================================================
   describe("Feature 15: Structured Resume Organizer Data Model", () => {
     it("T1-F15-01: creates variant with extended metadata (company, role, seniority, persona)", async () => {
-      const variant = await harness.invoke("create_variant", {
+      const variant = await harness.invoke("variant_create", {
         projectRoot: "/resume-project",
         name: "Netflix Senior Platform",
         jd: "JD Netflix Platform",
@@ -245,8 +245,8 @@ describe("Tier 1: Manvi & Vani Integration Feature Coverage (Features 13 - 16)",
       expect(variant.path).toContain(".prism/variants/netflix-senior-platform");
     });
 
-    it("T1-F15-02: list_variants returns all extended metadata fields", async () => {
-      await harness.invoke("create_variant", {
+    it("T1-F15-02: variant_list returns all extended metadata fields", async () => {
+      await harness.invoke("variant_create", {
         projectRoot: "/resume-project",
         name: "Apple SRE",
         jd: "JD Apple",
@@ -256,7 +256,7 @@ describe("Tier 1: Manvi & Vani Integration Feature Coverage (Features 13 - 16)",
         atsScore: 94,
       });
 
-      const list = await harness.invoke("list_variants", {
+      const list = await harness.invoke("variant_list", {
         projectRoot: "/resume-project",
       });
       const apple = list.find((v: any) => v.company === "Apple");
@@ -265,8 +265,8 @@ describe("Tier 1: Manvi & Vani Integration Feature Coverage (Features 13 - 16)",
       expect(apple.atsScore).toBe(94);
     });
 
-    it("T1-F15-03: update_variant patches specific metadata without wiping existing fields", async () => {
-      const v = await harness.invoke("create_variant", {
+    it("T1-F15-03: variant_update patches specific metadata without wiping existing fields", async () => {
+      const v = await harness.invoke("variant_create", {
         projectRoot: "/resume-project",
         name: "Meta Production Eng",
         jd: "JD Meta",
@@ -276,7 +276,7 @@ describe("Tier 1: Manvi & Vani Integration Feature Coverage (Features 13 - 16)",
         atsScore: 80,
       });
 
-      const updated = await harness.invoke("update_variant", {
+      const updated = await harness.invoke("variant_update", {
         projectRoot: "/resume-project",
         variantId: v.id,
         status: "interview",
@@ -310,19 +310,19 @@ describe("Tier 1: Manvi & Vani Integration Feature Coverage (Features 13 - 16)",
       expect(manifest.atsScore).toBe(0);
     });
 
-    it("T1-F15-05: delete_variant cleans up variant entry", async () => {
-      const v = await harness.invoke("create_variant", {
+    it("T1-F15-05: variant_delete cleans up variant entry", async () => {
+      const v = await harness.invoke("variant_create", {
         projectRoot: "/resume-project",
         name: "To Be Deleted",
         jd: "",
         status: "draft",
       });
 
-      await harness.invoke("delete_variant", {
+      await harness.invoke("variant_delete", {
         projectRoot: "/resume-project",
         variantId: v.id,
       });
-      const list = await harness.invoke("list_variants", {
+      const list = await harness.invoke("variant_list", {
         projectRoot: "/resume-project",
       });
       expect(list.find((x: any) => x.id === v.id)).toBeUndefined();
@@ -397,7 +397,7 @@ describe("Tier 1: Manvi & Vani Integration Feature Coverage (Features 13 - 16)",
     });
 
     it("T1-F16-04: completed tailoring run provides side-by-side file diffs for review", async () => {
-      const v = await harness.invoke("create_variant", {
+      const v = await harness.invoke("variant_create", {
         projectRoot: "/resume-project",
         name: "Diff Test Variant",
         jd: "JD Diff",

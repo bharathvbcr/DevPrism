@@ -201,7 +201,7 @@ describe("Tier 2: Manvi & Vani Boundary & Corner Cases (Features 13 - 16)", () =
   // =========================================================================
   describe("Feature 15: Structured Resume Organizer Data Model Boundaries", () => {
     it("T2-F15-01: partial metadata patch preserves existing untouched fields", async () => {
-      const v = await harness.invoke("create_variant", {
+      const v = await harness.invoke("variant_create", {
         projectRoot: "/proj",
         name: "Acme Lead",
         jd: "Original JD",
@@ -212,7 +212,7 @@ describe("Tier 2: Manvi & Vani Boundary & Corner Cases (Features 13 - 16)", () =
         atsScore: 78,
       });
 
-      const patched = await harness.invoke("update_variant", {
+      const patched = await harness.invoke("variant_update", {
         projectRoot: "/proj",
         variantId: v.id,
         atsScore: 88,
@@ -226,7 +226,7 @@ describe("Tier 2: Manvi & Vani Boundary & Corner Cases (Features 13 - 16)", () =
     });
 
     it("T2-F15-02: invalid ATS score (negative or >100) throws validation error", async () => {
-      const v = await harness.invoke("create_variant", {
+      const v = await harness.invoke("variant_create", {
         projectRoot: "/proj",
         name: "Score Test",
         jd: "",
@@ -234,7 +234,7 @@ describe("Tier 2: Manvi & Vani Boundary & Corner Cases (Features 13 - 16)", () =
       });
 
       await expect(
-        harness.invoke("update_variant", {
+        harness.invoke("variant_update", {
           projectRoot: "/proj",
           variantId: v.id,
           atsScore: -5,
@@ -242,7 +242,7 @@ describe("Tier 2: Manvi & Vani Boundary & Corner Cases (Features 13 - 16)", () =
       ).rejects.toThrow("ATS score must be between 0 and 100.");
 
       await expect(
-        harness.invoke("update_variant", {
+        harness.invoke("variant_update", {
           projectRoot: "/proj",
           variantId: v.id,
           atsScore: 105,
@@ -251,7 +251,7 @@ describe("Tier 2: Manvi & Vani Boundary & Corner Cases (Features 13 - 16)", () =
     });
 
     it("T2-F15-03: metadata handles quotes, slashes, and unicode characters safely", async () => {
-      const v = await harness.invoke("create_variant", {
+      const v = await harness.invoke("variant_create", {
         projectRoot: "/proj",
         name: 'Variant with "Quotes" & Slashes / \\ and Emoji 🚀',
         jd: "Special JD",
@@ -264,13 +264,13 @@ describe("Tier 2: Manvi & Vani Boundary & Corner Cases (Features 13 - 16)", () =
     });
 
     it("T2-F15-04: slug collision resolution produces unique stable directories", async () => {
-      const v1 = await harness.invoke("create_variant", {
+      const v1 = await harness.invoke("variant_create", {
         projectRoot: "/proj",
         name: "Backend Lead",
         jd: "",
         status: "draft",
       });
-      const v2 = await harness.invoke("create_variant", {
+      const v2 = await harness.invoke("variant_create", {
         projectRoot: "/proj",
         name: "Backend Lead",
         jd: "",
@@ -283,19 +283,19 @@ describe("Tier 2: Manvi & Vani Boundary & Corner Cases (Features 13 - 16)", () =
     });
 
     it("T2-F15-05: deleting variant twice handles gracefully without throwing", async () => {
-      const v = await harness.invoke("create_variant", {
+      const v = await harness.invoke("variant_create", {
         projectRoot: "/proj",
         name: "Delete Test",
         jd: "",
         status: "draft",
       });
 
-      await harness.invoke("delete_variant", {
+      await harness.invoke("variant_delete", {
         projectRoot: "/proj",
         variantId: v.id,
       });
       await expect(
-        harness.invoke("delete_variant", {
+        harness.invoke("variant_delete", {
           projectRoot: "/proj",
           variantId: v.id,
         }),
@@ -345,7 +345,7 @@ describe("Tier 2: Manvi & Vani Boundary & Corner Cases (Features 13 - 16)", () =
     });
 
     it("T2-F16-03: side-by-side diff view handles additions, deletions, and modifications cleanly", async () => {
-      const v = await harness.invoke("create_variant", {
+      const v = await harness.invoke("variant_create", {
         projectRoot: "/proj",
         name: "Diff Comprehensive",
         jd: "JD",

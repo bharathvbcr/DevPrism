@@ -14,7 +14,7 @@ import {
   buildMultiTabCompileOverlay,
 } from "@/stores/editor-tabs-store";
 import { useDocumentStore } from "@/stores/document-store";
-import { useResumeVariantsStore } from "@/stores/resume-variants-store";
+import { useVariantsStore } from "@/stores/variants-store";
 
 // Components
 import { EditorTabStrip } from "@/components/workspace/editor-tab-strip";
@@ -665,7 +665,7 @@ Title after comment}
 
     it("verifies VariantCard deletion reentrancy guard prevents double invocation", async () => {
       let _removeCalls = 0;
-      useResumeVariantsStore.setState({
+      useVariantsStore.setState({
         remove: vi.fn(async () => {
           _removeCalls++;
           await new Promise((r) => setTimeout(r, 50));
@@ -709,7 +709,7 @@ Title after comment}
       };
 
       const bindJdMock = vi.fn().mockResolvedValue(undefined);
-      useResumeVariantsStore.setState({ bindJd: bindJdMock });
+      useVariantsStore.setState({ bindJd: bindJdMock });
 
       render(
         <BindJdDialog

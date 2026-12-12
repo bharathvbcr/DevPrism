@@ -97,7 +97,7 @@ describe("Tier 3: Cross-Feature Combinations & Pairwise Interactions", () => {
 
   // 6. Feature 4 (Resume Organizer) + Feature 15 (Organizer Data Model)
   it("T3-06: creating variant in Organizer persists extended manifest and immediately updates list", async () => {
-    const created = await harness.invoke("create_variant", {
+    const created = await harness.invoke("variant_create", {
       projectRoot: "/proj",
       name: "Stripe Senior",
       jd: "Stripe JD",
@@ -107,7 +107,7 @@ describe("Tier 3: Cross-Feature Combinations & Pairwise Interactions", () => {
       atsScore: 85,
     });
 
-    const list = await harness.invoke("list_variants", {
+    const list = await harness.invoke("variant_list", {
       projectRoot: "/proj",
     });
     const match = list.find((v: any) => v.id === created.id);
@@ -295,7 +295,7 @@ describe("Tier 3: Cross-Feature Combinations & Pairwise Interactions", () => {
 
   // 16. Feature 15 (Organizer Data Model) + Feature 16 (Studio UI)
   it("T3-16: completing tailoring run updates variant ATS score and metadata in Organizer data model", async () => {
-    const v = await harness.invoke("create_variant", {
+    const v = await harness.invoke("variant_create", {
       projectRoot: "/proj",
       name: "Tailored Google L6",
       jd: "Google L6 JD",
@@ -312,7 +312,7 @@ describe("Tier 3: Cross-Feature Combinations & Pairwise Interactions", () => {
       },
     });
 
-    const updated = await harness.invoke("update_variant", {
+    const updated = await harness.invoke("variant_update", {
       projectRoot: "/proj",
       variantId: v.id,
       atsScore: tailoringRes.atsScore,

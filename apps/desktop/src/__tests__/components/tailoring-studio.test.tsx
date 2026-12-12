@@ -12,7 +12,7 @@ import { ApprovalModal } from "@/components/workspace/tailoring-studio/approval-
 import { TailoringDiffReview } from "@/components/workspace/tailoring-studio/tailoring-diff-review";
 import { TailoringStudioModal } from "@/components/workspace/tailoring-studio/tailoring-studio-modal";
 import { useDocumentStore } from "@/stores/document-store";
-import { useResumeVariantsStore } from "@/stores/resume-variants-store";
+import { useVariantsStore } from "@/stores/variants-store";
 import type {
   VaniApprovalRequiredPayload,
   VaniTailorResult,
@@ -80,7 +80,7 @@ describe("Tailoring Studio Components", () => {
       }
       if (cmd === "manvi_approve_action") return { success: true };
       if (cmd === "manvi_cancel_run") return { success: true };
-      if (cmd === "variant_create" || cmd === "create_variant") {
+      if (cmd === "variant_create") {
         return {
           id: "stripe-lead",
           name: args.name,
@@ -129,7 +129,7 @@ describe("Tailoring Studio Components", () => {
       activeFileId: "main.typ",
     });
 
-    useResumeVariantsStore.setState({
+    useVariantsStore.setState({
       ownerRoot: "/projects/resume",
       activeVariantId: null,
       variants: [],

@@ -19,7 +19,7 @@ import {
   SelectValue,
 } from "@/components/ui/select";
 import { useDocumentStore } from "@/stores/document-store";
-import { useResumeVariantsStore } from "@/stores/resume-variants-store";
+import { useVariantsStore } from "@/stores/variants-store";
 import { listPersonas, type Persona } from "@/lib/career";
 import type { VariantInfo, SeniorityLevel } from "@/lib/tauri/variants";
 import { PhaseProgressRail } from "./phase-progress-rail";
@@ -406,7 +406,7 @@ export function TailoringStudioModal({
 
       if (targetVariant) {
         // Update existing variant
-        await useResumeVariantsStore.getState().update(targetVariant.id, {
+        await useVariantsStore.getState().update(targetVariant.id, {
           name: finalName,
           company: targetCompany.trim() || undefined,
           role: targetRole.trim() || undefined,
@@ -416,7 +416,7 @@ export function TailoringStudioModal({
         });
       } else {
         // Create new variant from master
-        const created = await useResumeVariantsStore
+        const created = await useVariantsStore
           .getState()
           .create(finalName, jobDescription.trim(), "applied", {
             company: targetCompany.trim() || undefined,
@@ -428,7 +428,9 @@ export function TailoringStudioModal({
       }
 
       if (targetId) {
-        await useResumeVariantsStore.getState().switchTo(targetId);
+        await useVariantsStore.getState().switchTo(targetId, {
+          resetTabs: true,
+        });
 
         // Apply rewritten tailored content to the active variant document and persist to disk
         const contentToPersist =

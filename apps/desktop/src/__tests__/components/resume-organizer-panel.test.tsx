@@ -1,7 +1,7 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { render, screen, fireEvent, waitFor } from "@testing-library/react";
 import { ResumeOrganizerPanel } from "@/components/workspace/resume-organizer/resume-organizer-panel";
-import { useResumeVariantsStore } from "@/stores/resume-variants-store";
+import { useVariantsStore } from "@/stores/variants-store";
 import { useDocumentStore } from "@/stores/document-store";
 import type { VariantInfo } from "@/lib/tauri/variants";
 
@@ -10,8 +10,7 @@ let mockVariantsToReturn: VariantInfo[] = [];
 // Mock Tauri invoke and event listeners
 vi.mock("@tauri-apps/api/core", () => ({
   invoke: vi.fn(async (cmd: string, _args: any) => {
-    if (cmd === "variant_list" || cmd === "list_variants")
-      return mockVariantsToReturn;
+    if (cmd === "variant_list") return mockVariantsToReturn;
     if (cmd === "career_list_runs") return [];
     if (cmd === "career_list_personas") return [];
     return null;
@@ -85,7 +84,7 @@ describe("ResumeOrganizerPanel Component", () => {
     });
 
     mockVariantsToReturn = [];
-    useResumeVariantsStore.setState({
+    useVariantsStore.setState({
       ownerRoot: "/projects/resume",
       activeVariantId: null,
       variants: [],
@@ -114,7 +113,7 @@ describe("ResumeOrganizerPanel Component", () => {
 
   it("renders variant cards with name, slug, company, role, and ATS score badge", async () => {
     mockVariantsToReturn = [...mockVariants];
-    useResumeVariantsStore.setState({
+    useVariantsStore.setState({
       variants: mockVariants,
       selectedVariant: mockVariants[0],
     });
@@ -143,7 +142,7 @@ describe("ResumeOrganizerPanel Component", () => {
 
   it("filters variants based on search query", async () => {
     mockVariantsToReturn = [...mockVariants];
-    useResumeVariantsStore.setState({
+    useVariantsStore.setState({
       variants: mockVariants,
       selectedVariant: mockVariants[0],
     });
@@ -165,7 +164,7 @@ describe("ResumeOrganizerPanel Component", () => {
   it("calls switchTo when a variant card is clicked", async () => {
     mockVariantsToReturn = [...mockVariants];
     const switchToSpy = vi.fn();
-    useResumeVariantsStore.setState({
+    useVariantsStore.setState({
       variants: mockVariants,
       activeVariantId: null,
       switchTo: switchToSpy,
@@ -180,7 +179,9 @@ describe("ResumeOrganizerPanel Component", () => {
     const stripeCard = screen.getByText("Stripe Backend Lead");
     fireEvent.click(stripeCard);
 
-    expect(switchToSpy).toHaveBeenCalledWith("stripe-backend");
+    expect(switchToSpy).toHaveBeenCalledWith("stripe-backend", {
+      resetTabs: true,
+    });
   });
 
   it("switches to canonical master when master card is clicked while a variant is active", async () => {
@@ -189,7 +190,7 @@ describe("ResumeOrganizerPanel Component", () => {
       projectRoot: "/projects/resume/.prism/variants/stripe-backend",
     });
     const switchToSpy = vi.fn();
-    useResumeVariantsStore.setState({
+    useVariantsStore.setState({
       ownerRoot: "/projects/resume",
       variants: mockVariants,
       activeVariantId: "stripe-backend",
@@ -205,7 +206,7 @@ describe("ResumeOrganizerPanel Component", () => {
     const masterCard = screen.getByText("Master Resume");
     fireEvent.click(masterCard);
 
-    expect(switchToSpy).toHaveBeenCalledWith(null);
+    expect(switchToSpy).toHaveBeenCalledWith(null, { resetTabs: true });
   });
 
   it("opens Create Variant dialog when 'New Variant' button is clicked", () => {

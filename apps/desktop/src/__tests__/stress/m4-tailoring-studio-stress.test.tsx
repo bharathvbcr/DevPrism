@@ -12,7 +12,7 @@ import { TailoringStudioModal } from "@/components/workspace/tailoring-studio/ta
 import { lineDiff, diffStats } from "@/lib/line-diff";
 import { toDisplayDiffRows } from "@/lib/diff-display";
 import { useDocumentStore } from "@/stores/document-store";
-import { useResumeVariantsStore } from "@/stores/resume-variants-store";
+import { useVariantsStore } from "@/stores/variants-store";
 import type {
   VaniApprovalRequiredPayload,
   VaniTailorResult,
@@ -83,7 +83,7 @@ describe("Milestone 4 Feature 16 Adversarial Stress Suite", () => {
       }
       if (cmd === "manvi_approve_action") return { success: true };
       if (cmd === "manvi_cancel_run") return { success: true };
-      if (cmd === "variant_create" || cmd === "create_variant") {
+      if (cmd === "variant_create") {
         return {
           id: "stress-variant-001",
           name: args.name,
@@ -116,7 +116,7 @@ describe("Milestone 4 Feature 16 Adversarial Stress Suite", () => {
       activeFileId: "main.typ",
     });
 
-    useResumeVariantsStore.setState({
+    useVariantsStore.setState({
       ownerRoot: "/projects/stress-resume",
       activeVariantId: null,
       variants: [],

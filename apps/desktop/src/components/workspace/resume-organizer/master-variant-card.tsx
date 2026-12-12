@@ -1,4 +1,4 @@
-import { useResumeVariantsStore } from "@/stores/resume-variants-store";
+import { useVariantsStore } from "@/stores/variants-store";
 import { useDocumentStore } from "@/stores/document-store";
 import { cn } from "@/lib/utils";
 import { SparklesIcon, CheckCircle2Icon } from "lucide-react";
@@ -9,8 +9,8 @@ interface MasterVariantCardProps {
 }
 
 export function MasterVariantCard({ onTailorClick }: MasterVariantCardProps) {
-  const activeVariantId = useResumeVariantsStore((s) => s.activeVariantId);
-  const switchTo = useResumeVariantsStore((s) => s.switchTo);
+  const activeVariantId = useVariantsStore((s) => s.activeVariantId);
+  const switchTo = useVariantsStore((s) => s.switchTo);
   const files = useDocumentStore((s) => s.files);
 
   const isActive = activeVariantId === null;
@@ -22,7 +22,7 @@ export function MasterVariantCard({ onTailorClick }: MasterVariantCardProps) {
     <div
       onClick={() => {
         if (!isActive) {
-          switchTo(null);
+          switchTo(null, { resetTabs: true });
         }
       }}
       className={cn(
@@ -62,7 +62,7 @@ export function MasterVariantCard({ onTailorClick }: MasterVariantCardProps) {
             className="h-6 px-2 text-[11px]"
             onClick={(e) => {
               e.stopPropagation();
-              switchTo(null);
+              switchTo(null, { resetTabs: true });
             }}
           >
             Switch

@@ -4,7 +4,7 @@
  * Implements the exact command and event interfaces defined in PROJECT.md:
  * - M1 Typst Engine: typst_compile_document, typst_sync_forward, typst_sync_inverse
  * - M3 Manvi Bridge: manvi_tailor_resume, manvi_approve_action, manvi_cancel_run
- * - M3 Variant Data Model: list_variants, create_variant, update_variant, delete_variant, diff_variant
+ * - M3 Variant Data Model: variant_list, variant_create, variant_update, variant_delete, diff_variant
  * - M2 Native Window Theme: set_native_window_theme
  */
 
@@ -238,11 +238,11 @@ export class OpaqueTauriBridge {
         return;
       }
 
-      case "list_variants": {
+      case "variant_list": {
         return Array.from(this.variants.values());
       }
 
-      case "create_variant": {
+      case "variant_create": {
         const projectRoot = String(
           args?.projectRoot ?? args?.project_root ?? "/mock/project",
         );
@@ -277,7 +277,7 @@ export class OpaqueTauriBridge {
         return variant;
       }
 
-      case "update_variant": {
+      case "variant_update": {
         const variantId = String(args?.variantId ?? args?.variant_id ?? "");
         const variant = this.variants.get(variantId);
         if (!variant) throw new Error("That version no longer exists.");
@@ -301,7 +301,7 @@ export class OpaqueTauriBridge {
         return variant;
       }
 
-      case "delete_variant": {
+      case "variant_delete": {
         const variantId = String(args?.variantId ?? args?.variant_id ?? "");
         this.variants.delete(variantId);
         return;

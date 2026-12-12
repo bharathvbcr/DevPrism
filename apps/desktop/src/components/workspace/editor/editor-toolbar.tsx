@@ -229,7 +229,7 @@ function SaveStatus({
     return (
       <span
         role="status"
-        className="size-2 shrink-0 rounded-full bg-amber-500 ring-1 ring-amber-500/30"
+        className="size-2 shrink-0 rounded-full bg-warning ring-1 ring-warning/30"
         title="Unsaved changes"
         aria-label="Unsaved changes"
       />

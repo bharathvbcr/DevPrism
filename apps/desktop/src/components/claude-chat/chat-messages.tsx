@@ -49,12 +49,12 @@ import { streamPhaseLabel } from "@/lib/claude-stream-heartbeat";
 // ─── Streaming Indicator (isolated to prevent re-render storms) ───
 
 const PHASE_DOT_CLASS: Record<string, string> = {
-  thinking: "bg-violet-400/70 animate-pulse",
-  chat: "bg-sky-400/70 animate-bounce",
-  tool: "bg-amber-400/70 animate-bounce",
-  ask_user: "bg-emerald-400/70 animate-pulse",
+  thinking: "bg-ai/70 animate-pulse",
+  chat: "bg-info/70 animate-bounce",
+  tool: "bg-warning/70 animate-bounce",
+  ask_user: "bg-success/70 animate-pulse",
   prep: "bg-muted-foreground/40 animate-pulse",
-  retry: "bg-orange-400/70 animate-pulse",
+  retry: "bg-warning/80 animate-pulse",
 };
 
 const StreamingIndicator: FC<{

@@ -534,7 +534,7 @@ export function WorkspaceLayout() {
             >
               <AlertCircleIcon className="size-4" />
               {diagnosticCount > 0 && (
-                <span className="absolute -top-1 -right-1 flex size-3.5 items-center justify-center rounded-full bg-red-500 font-bold text-[9px] text-white">
+                <span className="absolute -top-1 -right-1 flex size-3.5 items-center justify-center rounded-full bg-destructive font-bold text-[9px] text-destructive-foreground">
                   {diagnosticCount > 9 ? "9+" : diagnosticCount}
                 </span>
               )}

@@ -68,14 +68,10 @@ function formatRelativeTime(timestamp: number): string {
 }
 
 function snapshotTypeBadgeColor(message: string): string {
-  if (isAgentSnapshotMessage(message))
-    return "bg-violet-500/15 text-violet-600 dark:text-violet-400";
-  if (message.startsWith("[restore]"))
-    return "bg-amber-500/15 text-amber-600 dark:text-amber-400";
-  if (message.startsWith("[manual]"))
-    return "bg-blue-500/15 text-blue-600 dark:text-blue-400";
-  if (message.startsWith("[compile]"))
-    return "bg-green-500/15 text-green-600 dark:text-green-400";
+  if (isAgentSnapshotMessage(message)) return "bg-ai/15 text-ai";
+  if (message.startsWith("[restore]")) return "bg-warning/15 text-warning";
+  if (message.startsWith("[manual]")) return "bg-info/15 text-info";
+  if (message.startsWith("[compile]")) return "bg-success/15 text-success";
   return "bg-muted text-muted-foreground";
 }
 

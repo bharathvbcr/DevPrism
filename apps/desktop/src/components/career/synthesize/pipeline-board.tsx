@@ -293,9 +293,9 @@ function RunBlockedExplainer({
   const showImport = !blocksOk && typeof onImportResume === "function";
 
   return (
-    <div className="rounded-lg border border-amber-600/30 bg-amber-600/5 px-3 py-3">
+    <div className="rounded-lg border border-warning/30 bg-warning/5 px-3 py-3">
       <div className="mb-2 flex items-start gap-2">
-        <AlertTriangleIcon className="mt-0.5 size-3.5 shrink-0 text-amber-700 dark:text-amber-400" />
+        <AlertTriangleIcon className="mt-0.5 size-3.5 shrink-0 text-warning" />
         <div>
           <p className="font-medium text-sm">Run blocked</p>
           <p className="text-[11px] text-muted-foreground">
@@ -311,16 +311,16 @@ function RunBlockedExplainer({
             className={cn(
               "flex flex-wrap items-center gap-2 rounded-md px-2 py-1.5 text-xs",
               row.ok && !row.warn
-                ? "bg-emerald-600/5"
+                ? "bg-success/5"
                 : row.warn
-                  ? "bg-amber-600/10"
+                  ? "bg-warning/10"
                   : "bg-destructive/5",
             )}
           >
             {row.ok && !row.warn ? (
-              <CheckCircle2Icon className="size-3.5 shrink-0 text-emerald-600" />
+              <CheckCircle2Icon className="size-3.5 shrink-0 text-success" />
             ) : row.warn ? (
-              <AlertTriangleIcon className="size-3.5 shrink-0 text-amber-600" />
+              <AlertTriangleIcon className="size-3.5 shrink-0 text-warning" />
             ) : (
               <XCircleIcon className="size-3.5 shrink-0 text-destructive" />
             )}

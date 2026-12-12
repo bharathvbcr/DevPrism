@@ -3230,7 +3230,7 @@ function DevPrismSkillsDialog({
         </DialogHeader>
 
         {!projectPath && (
-          <p className="rounded-md border border-amber-500/30 bg-amber-500/10 px-3 py-2 text-amber-600 text-xs dark:text-amber-400">
+          <p className="rounded-md border border-warning/30 bg-warning/10 px-3 py-2 text-warning text-xs">
             Open a project to manage its skills.
           </p>
         )}
@@ -3287,7 +3287,7 @@ function DevPrismSkillsDialog({
                 <code className="rounded bg-muted px-1">{skillSlug}</code>
               </p>
             ) : (
-              <p className="text-[11px] text-amber-600 dark:text-amber-400">
+              <p className="text-[11px] text-warning">
                 Name must contain letters or numbers.
               </p>
             ))}
@@ -3366,7 +3366,7 @@ function DevPrismSkillsDialog({
                     <code className="rounded bg-muted px-1">{mdSlug}</code>
                   </p>
                 ) : (
-                  <p className="text-[11px] text-amber-600 dark:text-amber-400">
+                  <p className="text-[11px] text-warning">
                     Name must contain letters or numbers.
                   </p>
                 ))}

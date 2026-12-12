@@ -319,7 +319,7 @@ const CodeBlock: FC<{ language: string; code: string }> = ({
               type="button"
               onClick={handleConfirm}
               disabled={needsSecondAck && !chainAcknowledged}
-              className="flex items-center gap-1 rounded bg-green-600 px-2.5 py-1 text-white text-xs disabled:opacity-50"
+              className="flex items-center gap-1 rounded bg-success px-2.5 py-1 text-success-foreground text-xs disabled:opacity-50"
             >
               <PlayIcon className="size-3" />
               Run

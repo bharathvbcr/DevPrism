@@ -14,6 +14,9 @@ import {
 import { requestCompile } from "@/lib/compile-events";
 import { dispatchOpenSettings } from "@/lib/home-flow-events";
 import { useCareerStore } from "@/stores/career-store";
+import { useSpaceFeatures } from "@/hooks/use-space-features";
+import type { SpaceKind } from "@/lib/space-features";
+import type { SidebarSection } from "@/components/workspace/sidebar";
 import {
   FALLBACK_EMBED_MODEL,
   getOllamaBaseUrl,
@@ -48,14 +51,114 @@ const ASK_ACTION_ID = "ask";
 /** Dispatched to ask the sidebar to switch to a section (expanding it if collapsed). */
 export const OPEN_SIDEBAR_SECTION_EVENT = "devprism:open-sidebar-section";
 
+export function dispatchOpenSidebarSection(section: SidebarSection) {
+  window.dispatchEvent(
+    new CustomEvent(OPEN_SIDEBAR_SECTION_EVENT, {
+      detail: { section },
+    }),
+  );
+}
+
 /** Build the action registry from live store setters. Memoized per-open. */
-function buildActions(): PaletteAction[] {
+function buildActions(spaceKind: SpaceKind): PaletteAction[] {
   const settings = () => useSettingsStore.getState();
   const chat = () => useClaudeChatStore.getState();
 
   const toggleHint = (on: boolean) => (on ? "On" : "Off");
 
+  const sidebarActions: PaletteAction[] = [
+    {
+      id: "open-sidebar-files",
+      label: "Open Files",
+      keywords: ["files", "explorer", "tree", "sidebar", "project"],
+      hint: "Sidebar",
+      run: () => dispatchOpenSidebarSection("files"),
+    },
+    {
+      id: "open-sidebar-outline",
+      label: "Open Outline",
+      keywords: [
+        "outline",
+        "toc",
+        "table of contents",
+        "sections",
+        "headings",
+        "sidebar",
+      ],
+      hint: "Sidebar",
+      run: () => dispatchOpenSidebarSection("outline"),
+    },
+    {
+      id: "open-sidebar-bibliography",
+      label: "Open BibTeX",
+      keywords: [
+        "bibtex",
+        "bibliography",
+        "citations",
+        "references",
+        "bib",
+        "sidebar",
+      ],
+      hint: "Sidebar",
+      run: () => dispatchOpenSidebarSection("bibliography"),
+    },
+    {
+      id: "open-sidebar-zotero",
+      label: "Open Zotero",
+      keywords: [
+        "zotero",
+        "citations",
+        "references",
+        "library",
+        "sync",
+        "sidebar",
+      ],
+      hint: "Sidebar",
+      run: () => dispatchOpenSidebarSection("zotero"),
+    },
+    {
+      id: "open-sidebar-comments",
+      label: "Open Comments",
+      keywords: ["comments", "review", "notes", "annotations", "sidebar"],
+      hint: "Sidebar",
+      run: () => dispatchOpenSidebarSection("comments"),
+    },
+    {
+      id: "open-sidebar-environment",
+      label: "Open Environment",
+      keywords: [
+        "environment",
+        "latex",
+        "tex",
+        "packages",
+        "compiler",
+        "sidebar",
+      ],
+      hint: "Sidebar",
+      run: () => dispatchOpenSidebarSection("environment"),
+    },
+    ...(spaceKind === "resume"
+      ? [
+          {
+            id: "open-sidebar-resume-organizer",
+            label: "Open Resume Organizer",
+            keywords: [
+              "resume",
+              "organizer",
+              "cv",
+              "sections",
+              "career",
+              "sidebar",
+            ],
+            hint: "Sidebar",
+            run: () => dispatchOpenSidebarSection("resume-organizer"),
+          },
+        ]
+      : []),
+  ];
+
   const actions: PaletteAction[] = [
+    ...sidebarActions,
     {
       id: "open-career-database",
       label: "Open Career database",
@@ -330,12 +433,13 @@ export function CommandPalette() {
   const [routedAction, setRoutedAction] = useState<PaletteAction | null>(null);
 
   const aiCommandPalette = useSettingsStore((s) => s.aiCommandPalette);
+  const { kind: spaceKind } = useSpaceFeatures();
 
-  // Rebuild actions each time the palette opens so toggle hints reflect state.
+  // Rebuild actions each time the palette opens so toggle hints and space scope reflect state.
   const actions = useMemo(
-    () => buildActions(),
+    () => buildActions(spaceKind),
     // eslint-disable-next-line react-hooks/exhaustive-deps
-    [open],
+    [open, spaceKind],
   );
 
   const routeRequestRef = useRef(0);

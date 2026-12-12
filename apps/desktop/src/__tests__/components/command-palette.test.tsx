@@ -354,4 +354,56 @@ describe("CommandPalette", () => {
     expect(list).toHaveAttribute("aria-busy", "false");
     expect(status).toHaveTextContent("No matching commands.");
   });
+
+  it("dispatches OPEN_SIDEBAR_SECTION_EVENT for all scientific writing panels and scopes Resume Organizer to resume spaces", () => {
+    const receivedSections: string[] = [];
+    const listener = (event: Event) => {
+      const detail = (event as CustomEvent<{ section?: string }>).detail;
+      if (detail?.section) receivedSections.push(detail.section);
+    };
+    window.addEventListener("devprism:open-sidebar-section", listener);
+
+    try {
+      // Manuscript project -> 6 scientific writing commands, no Resume Organizer
+      useDocumentStore.setState({ projectRoot: "/tmp/neurips-paper" });
+      useSpacesStore.setState({ spaces: [] });
+
+      render(<CommandPalette />);
+      openPaletteWithShortcut();
+
+      expect(screen.getByText("Open Files")).toBeInTheDocument();
+      expect(screen.getByText("Open Outline")).toBeInTheDocument();
+      expect(screen.getByText("Open BibTeX")).toBeInTheDocument();
+      expect(screen.getByText("Open Zotero")).toBeInTheDocument();
+      expect(screen.getByText("Open Comments")).toBeInTheDocument();
+      expect(screen.getByText("Open Environment")).toBeInTheDocument();
+      expect(
+        screen.queryByText("Open Resume Organizer"),
+      ).not.toBeInTheDocument();
+
+      fireEvent.click(screen.getByText("Open BibTeX"));
+      expect(receivedSections).toEqual(["bibliography"]);
+
+      openPaletteWithShortcut();
+      fireEvent.click(screen.getByText("Open Comments"));
+      expect(receivedSections).toEqual(["bibliography", "comments"]);
+
+      // Switch to a resume project -> Open Resume Organizer appears and dispatches
+      act(() => {
+        useDocumentStore.setState({ projectRoot: "/tmp/senior-resume" });
+      });
+
+      openPaletteWithShortcut();
+      const resumeCmd = screen.getByText("Open Resume Organizer");
+      expect(resumeCmd).toBeInTheDocument();
+      fireEvent.click(resumeCmd);
+      expect(receivedSections).toEqual([
+        "bibliography",
+        "comments",
+        "resume-organizer",
+      ]);
+    } finally {
+      window.removeEventListener("devprism:open-sidebar-section", listener);
+    }
+  });
 });

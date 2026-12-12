@@ -77,6 +77,8 @@ import {
   BibliographyPanel,
   BibliographyHeader,
 } from "@/components/workspace/bibliography-panel";
+import { useSpaceFeatures } from "@/hooks/use-space-features";
+import type { SpaceKind } from "@/lib/space-features";
 import { SpaceFeaturesBar } from "@/components/workspace/space-features-bar";
 import { OutlinePanel } from "./outline-panel";
 import { ResumeOrganizerPanel } from "./resume-organizer";
@@ -159,11 +161,11 @@ export const SIDEBAR_SECTIONS: {
 }[] = [
   { id: "files", label: "Files", icon: FolderIcon },
   { id: "outline", label: "Outline", icon: ListTreeIcon },
-  { id: "resume-organizer", label: "Resume Organizer", icon: BriefcaseIcon },
   { id: "bibliography", label: "BibTeX", icon: BookOpenIcon },
   { id: "zotero", label: "Zotero", icon: FileTextIcon },
   { id: "comments", label: "Comments", icon: MessageSquareIcon },
   { id: "environment", label: "Environment", icon: AppWindowIcon },
+  { id: "resume-organizer", label: "Resume Organizer", icon: BriefcaseIcon },
 ];
 
 export const SIDEBAR_SECTION_STORAGE_KEY = "devprism.sidebarSection";
@@ -172,10 +174,32 @@ export function isSidebarSection(value: string): value is SidebarSection {
   return SIDEBAR_SECTIONS.some((s) => s.id === value);
 }
 
-export function readStoredSidebarSection(): SidebarSection {
+export function isSectionAllowedForSpace(
+  section: SidebarSection,
+  spaceKind: SpaceKind,
+): boolean {
+  if (section === "resume-organizer") {
+    return spaceKind === "resume";
+  }
+  return true;
+}
+
+export function getVisibleSidebarSections(spaceKind: SpaceKind) {
+  return SIDEBAR_SECTIONS.filter((s) =>
+    isSectionAllowedForSpace(s.id, spaceKind),
+  );
+}
+
+export function readStoredSidebarSection(
+  spaceKind?: SpaceKind,
+): SidebarSection {
   try {
     const saved = localStorage.getItem(SIDEBAR_SECTION_STORAGE_KEY);
-    if (saved && isSidebarSection(saved)) {
+    if (
+      saved &&
+      isSidebarSection(saved) &&
+      (!spaceKind || isSectionAllowedForSpace(saved, spaceKind))
+    ) {
       return saved;
     }
   } catch {
@@ -700,9 +724,17 @@ export function Sidebar({
   }, [ownerRoot, projectRoot]);
 
   // ─── Active sidebar section (controlled by WorkspaceLayout Activity Bar) ───
+  const { kind: spaceKind } = useSpaceFeatures();
+  const isResumeSpace = spaceKind === "resume";
   const [uncontrolledSection, setUncontrolledSection] =
-    useState<SidebarSection>(readStoredSidebarSection);
-  const activeSection = section ?? uncontrolledSection;
+    useState<SidebarSection>(() => readStoredSidebarSection(spaceKind));
+  const rawActiveSection = section ?? uncontrolledSection;
+  const activeSection: SidebarSection = isSectionAllowedForSpace(
+    rawActiveSection,
+    spaceKind,
+  )
+    ? rawActiveSection
+    : "files";
 
   useEffect(() => {
     if (section !== undefined) return;
@@ -1623,16 +1655,18 @@ export function Sidebar({
               >
                 <HomeIcon className="size-3.5" />
               </Button>
-              <Button
-                variant="ghost"
-                size="icon"
-                className="size-6 transition-all duration-150 ease-out hover:scale-105"
-                onClick={() => openCareer()}
-                title="Career database"
-                aria-label="Career database"
-              >
-                <BriefcaseIcon className="size-3.5" />
-              </Button>
+              {isResumeSpace && (
+                <Button
+                  variant="ghost"
+                  size="icon"
+                  className="size-6 transition-all duration-150 ease-out hover:scale-105"
+                  onClick={() => openCareer()}
+                  title="Career database"
+                  aria-label="Career database"
+                >
+                  <BriefcaseIcon className="size-3.5" />
+                </Button>
+              )}
             </div>
             <button
               type="button"
@@ -1923,18 +1957,20 @@ export function Sidebar({
               <OutlinePanel />
             </div>
 
-            {/* Resume Organizer */}
-            <div
-              id="sidebar-panel-resume-organizer"
-              role="tabpanel"
-              aria-labelledby="sidebar-tab-resume-organizer"
-              className={cn(
-                "flex min-h-0 flex-1 flex-col",
-                activeSection !== "resume-organizer" && "hidden",
-              )}
-            >
-              <ResumeOrganizerPanel />
-            </div>
+            {/* Resume Organizer (resume spaces only) */}
+            {isResumeSpace && (
+              <div
+                id="sidebar-panel-resume-organizer"
+                role="tabpanel"
+                aria-labelledby="sidebar-tab-resume-organizer"
+                className={cn(
+                  "flex min-h-0 flex-1 flex-col",
+                  activeSection !== "resume-organizer" && "hidden",
+                )}
+              >
+                <ResumeOrganizerPanel />
+              </div>
+            )}
 
             {/* Bibliography */}
             <div

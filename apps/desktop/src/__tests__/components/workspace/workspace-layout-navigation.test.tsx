@@ -9,14 +9,15 @@ import {
   within,
 } from "@testing-library/react";
 import { WorkspaceLayout } from "@/components/workspace/workspace-layout";
+import { useDocumentStore } from "@/stores/document-store";
+import { useCommentsStore } from "@/stores/comments-store";
+import { useSpacesStore } from "@/stores/spaces-store";
+import { useVariantsStore } from "@/stores/variants-store";
 import {
+  getVisibleSidebarSections,
   SIDEBAR_SECTIONS,
   SIDEBAR_SECTION_STORAGE_KEY,
 } from "@/components/workspace/sidebar";
-import { OPEN_SIDEBAR_SECTION_EVENT } from "@/components/command-palette";
-import { useDocumentStore } from "@/stores/document-store";
-import { useCommentsStore } from "@/stores/comments-store";
-import { useVariantsStore } from "@/stores/variants-store";
 
 vi.mock("@tauri-apps/api/app", () => ({
   getVersion: () => Promise.resolve("1.4.0"),
@@ -152,14 +153,6 @@ vi.mock("@/components/workspace/space-features-bar", () => ({
 vi.mock("@/components/claude-chat/claude-chat-drawer", () => ({
   ClaudeChatDrawer: () => <div data-testid="claude-chat-drawer" />,
 }));
-vi.mock("@/components/command-palette", async (importOriginal) => {
-  const actual =
-    await importOriginal<typeof import("@/components/command-palette")>();
-  return {
-    ...actual,
-    CommandPalette: () => null,
-  };
-});
 vi.mock("@/hooks/use-compile-request", () => ({
   useCompileRequest: () => {},
 }));
@@ -209,6 +202,7 @@ describe("WorkspaceLayout consolidated Activity Bar navigation", () => {
       ownerRoot: null,
       activeVariantId: null,
     });
+    useSpacesStore.setState({ spaces: [] });
     useCommentsStore.setState({ comments: [] });
   });
 
@@ -217,7 +211,48 @@ describe("WorkspaceLayout consolidated Activity Bar navigation", () => {
     vi.restoreAllMocks();
   });
 
-  it("opens and stays on all 7 sidebar sections without resetting to Files and persists to localStorage", () => {
+  it("opens and stays on all 6 manuscript sections without showing Resume Organizer or Career database", () => {
+    render(<WorkspaceLayout />);
+
+    const activityBar = screen.getByRole("toolbar", { name: "Activity Bar" });
+    const tablist = within(activityBar).getByRole("tablist", {
+      name: "Workspace sections",
+    });
+    const tabs = within(tablist).getAllByRole("tab");
+    const manuscriptSections = getVisibleSidebarSections("manuscript");
+    expect(tabs).toHaveLength(6);
+    expect(
+      within(tablist).queryByRole("tab", { name: "Resume Organizer" }),
+    ).toBeNull();
+    expect(
+      screen.queryByRole("button", { name: "Career database" }),
+    ).toBeNull();
+
+    // No internal 7-section tab rail inside the sidebar
+    expect(
+      screen.queryByRole("tablist", { name: "Sidebar sections" }),
+    ).toBeNull();
+
+    // Click each of the 6 manuscript sections (starting with non-default ones) and verify it stays active
+    for (const section of manuscriptSections.slice(1)) {
+      const tab = within(tablist).getByRole("tab", { name: section.label });
+      fireEvent.click(tab);
+
+      expect(tab.getAttribute("data-active")).toBe("true");
+      expect(tab.getAttribute("aria-selected")).toBe("true");
+      expect(localStorage.getItem(SIDEBAR_SECTION_STORAGE_KEY)).toBe(
+        section.id,
+      );
+
+      const panel = document.getElementById(`sidebar-panel-${section.id}`);
+      expect(panel).not.toBeNull();
+      expect(panel?.className).not.toContain("hidden");
+    }
+  });
+
+  it("shows Resume Organizer and Career database in resume spaces and switches across all 7 sections", () => {
+    useDocumentStore.setState({ projectRoot: "/tmp/my-resume" });
+
     render(<WorkspaceLayout />);
 
     const activityBar = screen.getByRole("toolbar", { name: "Activity Bar" });
@@ -226,13 +261,10 @@ describe("WorkspaceLayout consolidated Activity Bar navigation", () => {
     });
     const tabs = within(tablist).getAllByRole("tab");
     expect(tabs).toHaveLength(7);
-
-    // No internal 7-section tab rail inside the sidebar
     expect(
-      screen.queryByRole("tablist", { name: "Sidebar sections" }),
-    ).toBeNull();
+      screen.getByRole("button", { name: "Career database" }),
+    ).toBeInTheDocument();
 
-    // Click each of the 7 sections (starting with non-default ones) and verify it stays active
     for (const section of SIDEBAR_SECTIONS.slice(1)) {
       const tab = within(tablist).getByRole("tab", { name: section.label });
       fireEvent.click(tab);
@@ -247,6 +279,64 @@ describe("WorkspaceLayout consolidated Activity Bar navigation", () => {
       expect(panel).not.toBeNull();
       expect(panel?.className).not.toContain("hidden");
     }
+  });
+
+  it.each([
+    ["manuscript", "/tmp/neurips-paper"],
+    ["statements", "/tmp/stanford-sop"],
+    ["report", "/tmp/q3-report"],
+    ["general", "/tmp/scratch-notes"],
+  ] as const)("hides Resume Organizer and Career database in %s spaces", (_kind, projectRoot) => {
+    useDocumentStore.setState({ projectRoot });
+
+    render(<WorkspaceLayout />);
+
+    expect(screen.queryByRole("tab", { name: "Resume Organizer" })).toBeNull();
+    expect(
+      screen.queryByRole("button", { name: "Career database" }),
+    ).toBeNull();
+    expect(
+      document.getElementById("sidebar-panel-resume-organizer"),
+    ).toBeNull();
+  });
+
+  it("falls back to Files when switching from a resume space with Resume Organizer active to a manuscript space", () => {
+    useDocumentStore.setState({ projectRoot: "/tmp/my-resume" });
+
+    render(<WorkspaceLayout />);
+
+    const resumeTab = screen.getByRole("tab", { name: "Resume Organizer" });
+    fireEvent.click(resumeTab);
+    expect(resumeTab.getAttribute("data-active")).toBe("true");
+    expect(localStorage.getItem(SIDEBAR_SECTION_STORAGE_KEY)).toBe(
+      "resume-organizer",
+    );
+
+    // Switch to a manuscript project
+    act(() => {
+      useDocumentStore.setState({ projectRoot: "/tmp/research-paper" });
+    });
+
+    expect(screen.queryByRole("tab", { name: "Resume Organizer" })).toBeNull();
+    expect(
+      screen.queryByRole("button", { name: "Career database" }),
+    ).toBeNull();
+    const filesTab = screen.getByRole("tab", { name: "Files" });
+    expect(filesTab.getAttribute("data-active")).toBe("true");
+    expect(localStorage.getItem(SIDEBAR_SECTION_STORAGE_KEY)).toBe("files");
+  });
+
+  it("ignores stale resume-organizer in localStorage when mounting in a manuscript space", () => {
+    localStorage.setItem(SIDEBAR_SECTION_STORAGE_KEY, "resume-organizer");
+    useDocumentStore.setState({ projectRoot: "/tmp/research-paper" });
+
+    render(<WorkspaceLayout />);
+
+    const filesTab = screen.getByRole("tab", { name: "Files" });
+    expect(filesTab.getAttribute("data-active")).toBe("true");
+    expect(localStorage.getItem(SIDEBAR_SECTION_STORAGE_KEY)).toBe("files");
+    const filesPanel = document.getElementById("sidebar-panel-files");
+    expect(filesPanel?.className).not.toContain("hidden");
   });
 
   it("collapses sidebar to 0px when clicking active icon and restores saved expanded width on re-expand", () => {
@@ -355,7 +445,7 @@ describe("WorkspaceLayout consolidated Activity Bar navigation", () => {
     ).toBe("true");
   });
 
-  it("handles OPEN_SIDEBAR_SECTION_EVENT by switching section and expanding when collapsed", () => {
+  it("opens panels via Command Palette, expands collapsed sidebar, and gates Open Resume Organizer by space", () => {
     render(<WorkspaceLayout />);
 
     // Collapse first
@@ -363,20 +453,58 @@ describe("WorkspaceLayout consolidated Activity Bar navigation", () => {
     expect(panelState.collapsed).toBe(true);
     expect(panelState.size).toBe(0);
 
-    // Dispatch command palette event for zotero
-    act(() => {
-      window.dispatchEvent(
-        new CustomEvent(OPEN_SIDEBAR_SECTION_EVENT, {
-          detail: { section: "zotero" },
-        }),
-      );
-    });
+    // Open Command Palette via Cmd+K in manuscript space
+    fireEvent.keyDown(window, { key: "k", metaKey: true });
+    expect(screen.queryByText("Open Resume Organizer")).toBeNull();
 
-    const zoteroTab = screen.getByRole("tab", { name: "Zotero" });
-    expect(zoteroTab.getAttribute("data-active")).toBe("true");
+    // Run "Open BibTeX" from Command Palette -> dispatches OPEN_SIDEBAR_SECTION_EVENT, expands sidebar
+    fireEvent.click(screen.getByText("Open BibTeX"));
+
+    const bibtexTab = screen.getByRole("tab", { name: "BibTeX" });
+    expect(bibtexTab.getAttribute("data-active")).toBe("true");
     expect(panelState.collapsed).toBe(false);
     expect(panelState.size).toBe(15);
-    expect(localStorage.getItem(SIDEBAR_SECTION_STORAGE_KEY)).toBe("zotero");
+    expect(localStorage.getItem(SIDEBAR_SECTION_STORAGE_KEY)).toBe(
+      "bibliography",
+    );
+
+    // Run "Open Zotero" from Command Palette
+    fireEvent.keyDown(window, { key: "k", metaKey: true });
+    fireEvent.click(screen.getByText("Open Zotero"));
+    expect(
+      screen.getByRole("tab", { name: "Zotero" }).getAttribute("data-active"),
+    ).toBe("true");
+
+    // Switch to resume space -> Command Palette exposes "Open Resume Organizer"
+    act(() => {
+      useDocumentStore.setState({ projectRoot: "/tmp/my-resume" });
+    });
+    fireEvent.keyDown(window, { key: "k", metaKey: true });
+    fireEvent.click(screen.getByText("Open Resume Organizer"));
+    expect(
+      screen
+        .getByRole("tab", { name: "Resume Organizer" })
+        .getAttribute("data-active"),
+    ).toBe("true");
+  });
+
+  it("preserves the / shortcut to open Files and focus the file filter", () => {
+    render(<WorkspaceLayout />);
+
+    // Switch away from Files
+    fireEvent.click(screen.getByRole("tab", { name: "BibTeX" }));
+    expect(
+      screen.getByRole("tab", { name: "BibTeX" }).getAttribute("data-active"),
+    ).toBe("true");
+
+    // Press "/" outside any text input
+    fireEvent.keyDown(window, { key: "/" });
+
+    expect(
+      screen.getByRole("tab", { name: "Files" }).getAttribute("data-active"),
+    ).toBe("true");
+    const filterInput = screen.getByLabelText("Filter files");
+    expect(document.activeElement).toBe(filterInput);
   });
 
   it("renders only one Settings trigger and does not retrigger storage writes on unrelated renders", () => {

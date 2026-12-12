@@ -6,8 +6,9 @@ import {
 } from "react-resizable-panels";
 import {
   Sidebar,
-  SIDEBAR_SECTIONS,
   SIDEBAR_SECTION_STORAGE_KEY,
+  getVisibleSidebarSections,
+  isSectionAllowedForSpace,
   isSidebarSection,
   readStoredSidebarSection,
   type SidebarSection,
@@ -31,6 +32,7 @@ import { useEditorViewModeStore } from "@/stores/editor-view-mode-store";
 import { usePreviewStore } from "@/stores/preview-store";
 import { useWorkspaceBannerStore } from "@/stores/workspace-banner-store";
 import { useCompileRequest } from "@/hooks/use-compile-request";
+import { useSpaceFeatures } from "@/hooks/use-space-features";
 import {
   buildCompileFixPrompt,
   parseCompileErrors,
@@ -103,9 +105,23 @@ export function WorkspaceLayout() {
   const sidebarCollapsedRef = useRef(false);
   const [codeVisible, setCodeVisible] = useState(true);
   const assistantPanelRef = useRef<ImperativePanelHandle>(null);
-  const [activeSection, setActiveSection] = useState<SidebarSection>(
-    readStoredSidebarSection,
+  const { kind: spaceKind, ownerRoot } = useSpaceFeatures();
+  const hasResolvedSpace = initialized && ownerRoot !== null;
+  const visibleSections = useMemo(
+    () => getVisibleSidebarSections(spaceKind),
+    [spaceKind],
   );
+  const [activeSection, setActiveSection] = useState<SidebarSection>(() =>
+    hasResolvedSpace
+      ? readStoredSidebarSection(spaceKind)
+      : readStoredSidebarSection(),
+  );
+  const resolvedActiveSection: SidebarSection = isSectionAllowedForSpace(
+    activeSection,
+    spaceKind,
+  )
+    ? activeSection
+    : "files";
   const [problemsDockOpen, setProblemsDockOpen] = useState(false);
   const [assistantOpen, setAssistantOpen] = useState(false);
   const [typstDiagCount, setTypstDiagCount] = useState(
@@ -121,12 +137,22 @@ export function WorkspaceLayout() {
   );
 
   useEffect(() => {
+    if (
+      hasResolvedSpace &&
+      !isSectionAllowedForSpace(activeSection, spaceKind)
+    ) {
+      setActiveSection("files");
+    }
+  }, [activeSection, hasResolvedSpace, spaceKind]);
+
+  useEffect(() => {
+    if (!initialized) return;
     try {
-      localStorage.setItem(SIDEBAR_SECTION_STORAGE_KEY, activeSection);
+      localStorage.setItem(SIDEBAR_SECTION_STORAGE_KEY, resolvedActiveSection);
     } catch {
       // ignore persistence failures
     }
-  }, [activeSection]);
+  }, [initialized, resolvedActiveSection]);
 
   useEffect(() => {
     const updateDiags = () => {
@@ -219,7 +245,8 @@ export function WorkspaceLayout() {
 
   const handleActivitySectionClick = useCallback(
     (section: SidebarSection) => {
-      if (activeSection === section && !sidebarCollapsedRef.current) {
+      if (!isSectionAllowedForSpace(section, spaceKind)) return;
+      if (resolvedActiveSection === section && !sidebarCollapsedRef.current) {
         setSidebarPaneCollapsed(true);
         return;
       }
@@ -228,12 +255,19 @@ export function WorkspaceLayout() {
         setSidebarPaneCollapsed(false);
       }
     },
-    [activeSection, setSidebarPaneCollapsed],
+    [resolvedActiveSection, setSidebarPaneCollapsed, spaceKind],
   );
 
-  const handleSectionChange = useCallback((nextSection: SidebarSection) => {
-    setActiveSection(nextSection);
-  }, []);
+  const handleSectionChange = useCallback(
+    (nextSection: SidebarSection) => {
+      setActiveSection(
+        isSectionAllowedForSpace(nextSection, spaceKind)
+          ? nextSection
+          : "files",
+      );
+    },
+    [spaceKind],
+  );
 
   const handleActivityTabKeyDown = useCallback(
     (event: React.KeyboardEvent<HTMLDivElement>) => {
@@ -248,8 +282,12 @@ export function WorkspaceLayout() {
       if (!navKeys.includes(event.key)) return;
       event.preventDefault();
 
-      const count = SIDEBAR_SECTIONS.length;
-      const current = SIDEBAR_SECTIONS.findIndex((s) => s.id === activeSection);
+      const count = visibleSections.length;
+      if (count === 0) return;
+      const foundIndex = visibleSections.findIndex(
+        (s) => s.id === resolvedActiveSection,
+      );
+      const current = foundIndex >= 0 ? foundIndex : 0;
       let next = current;
       if (event.key === "ArrowLeft" || event.key === "ArrowUp") {
         next = (current - 1 + count) % count;
@@ -261,7 +299,7 @@ export function WorkspaceLayout() {
         next = count - 1;
       }
 
-      const nextId = SIDEBAR_SECTIONS[next].id;
+      const nextId = visibleSections[next].id;
       setActiveSection(nextId);
       if (sidebarCollapsedRef.current) {
         setSidebarPaneCollapsed(false);
@@ -270,7 +308,7 @@ export function WorkspaceLayout() {
         ?.querySelector<HTMLButtonElement>(`#sidebar-tab-${nextId}`)
         ?.focus();
     },
-    [activeSection, setSidebarPaneCollapsed],
+    [resolvedActiveSection, setSidebarPaneCollapsed, visibleSections],
   );
 
   // Open a sidebar section on request (e.g. from the command palette).
@@ -280,7 +318,11 @@ export function WorkspaceLayout() {
         | { section?: string }
         | undefined;
       const nextSection = detail?.section;
-      if (nextSection && isSidebarSection(nextSection)) {
+      if (
+        nextSection &&
+        isSidebarSection(nextSection) &&
+        isSectionAllowedForSpace(nextSection, spaceKind)
+      ) {
         setActiveSection(nextSection);
         if (sidebarCollapsedRef.current) {
           setSidebarPaneCollapsed(false);
@@ -290,7 +332,7 @@ export function WorkspaceLayout() {
     window.addEventListener(OPEN_SIDEBAR_SECTION_EVENT, handler);
     return () =>
       window.removeEventListener(OPEN_SIDEBAR_SECTION_EVENT, handler);
-  }, [setSidebarPaneCollapsed]);
+  }, [setSidebarPaneCollapsed, spaceKind]);
 
   const setSidebarVisible = useCallback(
     (visible: boolean) => {
@@ -443,53 +485,55 @@ export function WorkspaceLayout() {
           aria-label="Activity Bar"
           className="z-20 flex w-12 shrink-0 select-none flex-col items-center justify-between border-border border-r bg-muted/30 py-2"
         >
-          <div
-            ref={activityTabsRef}
-            role="tablist"
-            aria-orientation="vertical"
-            aria-label="Workspace sections"
-            onKeyDown={handleActivityTabKeyDown}
-            className="flex flex-col items-center gap-1.5"
-          >
-            {SIDEBAR_SECTIONS.map((sectionItem) => {
-              const isSelected = activeSection === sectionItem.id;
-              const isActive = isSelected && !sidebarCollapsed;
-              const Icon = sectionItem.icon;
-              return (
-                <button
-                  key={sectionItem.id}
-                  id={`sidebar-tab-${sectionItem.id}`}
-                  type="button"
-                  role="tab"
-                  aria-selected={isActive}
-                  aria-controls={`sidebar-panel-${sectionItem.id}`}
-                  tabIndex={isSelected ? 0 : -1}
-                  aria-label={sectionItem.label}
-                  data-active={isActive}
-                  onClick={() => handleActivitySectionClick(sectionItem.id)}
-                  title={sectionItem.label}
-                  className={cn(
-                    "relative flex size-9 items-center justify-center rounded-md outline-none transition-colors focus-visible:ring-2 focus-visible:ring-ring",
-                    isActive
-                      ? "border-l-2 border-l-primary bg-accent font-medium text-accent-foreground"
-                      : "text-muted-foreground hover:bg-muted/80 hover:text-foreground",
-                  )}
-                >
-                  <Icon className="size-4" />
-                  {sectionItem.id === "comments" && openCommentCount > 0 && (
-                    <>
-                      <span className="absolute top-1.5 right-1.5 size-1.5 rounded-full bg-warning" />
-                      <span className="sr-only">
-                        {openCommentCount} open comments
-                      </span>
-                    </>
-                  )}
-                </button>
-              );
-            })}
-          </div>
-
           <div className="flex flex-col items-center gap-1.5">
+            <div
+              ref={activityTabsRef}
+              role="tablist"
+              aria-orientation="vertical"
+              aria-label="Workspace sections"
+              onKeyDown={handleActivityTabKeyDown}
+              className="flex flex-col items-center gap-1.5"
+            >
+              {visibleSections.map((sectionItem) => {
+                const isSelected = resolvedActiveSection === sectionItem.id;
+                const isActive = isSelected && !sidebarCollapsed;
+                const Icon = sectionItem.icon;
+                return (
+                  <button
+                    key={sectionItem.id}
+                    id={`sidebar-tab-${sectionItem.id}`}
+                    type="button"
+                    role="tab"
+                    aria-selected={isActive}
+                    aria-controls={`sidebar-panel-${sectionItem.id}`}
+                    tabIndex={isSelected ? 0 : -1}
+                    aria-label={sectionItem.label}
+                    data-active={isActive}
+                    onClick={() => handleActivitySectionClick(sectionItem.id)}
+                    title={sectionItem.label}
+                    className={cn(
+                      "relative flex size-9 items-center justify-center rounded-md outline-none transition-colors focus-visible:ring-2 focus-visible:ring-ring",
+                      isActive
+                        ? "border-l-2 border-l-primary bg-accent font-medium text-accent-foreground"
+                        : "text-muted-foreground hover:bg-muted/80 hover:text-foreground",
+                    )}
+                  >
+                    <Icon className="size-4" />
+                    {sectionItem.id === "comments" && openCommentCount > 0 && (
+                      <>
+                        <span className="absolute top-1.5 right-1.5 size-1.5 rounded-full bg-warning" />
+                        <span className="sr-only">
+                          {openCommentCount} open comments
+                        </span>
+                      </>
+                    )}
+                  </button>
+                );
+              })}
+            </div>
+
+            <div aria-hidden="true" className="my-1 h-px w-6 bg-border" />
+
             <button
               type="button"
               aria-label="Problems & Diagnostics"
@@ -511,6 +555,9 @@ export function WorkspaceLayout() {
                 </span>
               )}
             </button>
+          </div>
+
+          <div className="flex flex-col items-center gap-1.5">
             <button
               type="button"
               aria-label="Toggle AI Assistant"
@@ -572,7 +619,7 @@ export function WorkspaceLayout() {
             <Sidebar
               collapsed={sidebarCollapsed}
               onToggleCollapsed={toggleSidebarCollapsed}
-              section={activeSection}
+              section={resolvedActiveSection}
               onSectionChange={handleSectionChange}
               layoutControls={layoutControls}
             />

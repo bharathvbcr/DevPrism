@@ -124,7 +124,7 @@ export function PhaseProgressRail({
                     ? "border-emerald-500/30 bg-emerald-500/5 text-muted-foreground"
                     : isCancelled
                       ? "border-zinc-400 bg-zinc-100/50 dark:bg-zinc-900/50"
-                      : "border-border/60 bg-muted/20 text-muted-foreground/70",
+                      : "border-border/60 bg-muted/20 text-muted-foreground",
               )}
             >
               <div className="flex items-center justify-between">
@@ -138,7 +138,7 @@ export function PhaseProgressRail({
                 ) : isCancelled ? (
                   <XCircleIcon className="size-3.5 text-muted-foreground" />
                 ) : (
-                  <CircleIcon className="size-3.5 text-muted-foreground/40" />
+                  <CircleIcon className="size-3.5 text-muted-foreground" />
                 )}
               </div>
               <p className="line-clamp-2 text-[10px] text-muted-foreground">

@@ -2960,19 +2960,19 @@ export const ChatComposer: FC<{ isOpen?: boolean }> = ({ isOpen }) => {
         )}
 
         {imageCompatibilityError && (
-          <div className="mx-1 mb-1 rounded-lg border border-destructive/30 bg-destructive/8 px-2.5 py-1.5 text-destructive text-xs leading-relaxed">
+          <div className="mx-1 mb-1 rounded-lg border border-destructive/30 bg-destructive/8 px-2.5 py-1.5 text-destructive-tint-foreground text-xs leading-relaxed">
             {imageCompatibilityError}
           </div>
         )}
         {isNativeOllama && (ollamaStatusError || ollamaModelsError) && (
-          <div className="mx-1 mb-1 flex items-start gap-2 rounded-lg border border-destructive/30 bg-destructive/8 px-2.5 py-1.5 text-destructive text-xs leading-relaxed">
+          <div className="mx-1 mb-1 flex items-start gap-2 rounded-lg border border-destructive/30 bg-destructive/8 px-2.5 py-1.5 text-destructive-tint-foreground text-xs leading-relaxed">
             <span className="min-w-0 flex-1">
               {ollamaStatusError || ollamaModelsError}
             </span>
             <button
               type="button"
               aria-label="Retry loading Ollama models"
-              className="inline-flex shrink-0 items-center gap-1 underline underline-offset-2 hover:text-destructive/80"
+              className="inline-flex shrink-0 items-center gap-1 underline underline-offset-2 hover:text-destructive-tint-foreground/80"
               onClick={() => refreshOllamaModels()}
             >
               <RefreshCwIcon className="size-3" aria-hidden />
@@ -3028,7 +3028,7 @@ export const ChatComposer: FC<{ isOpen?: boolean }> = ({ isOpen }) => {
                   className="pointer-events-none absolute inset-0 max-h-36 overflow-hidden whitespace-pre-wrap break-words px-2 py-2 text-[0.9375rem] leading-relaxed"
                 >
                   <span className="invisible">{input}</span>
-                  <span className="text-muted-foreground/45">{ghostText}</span>
+                  <span className="text-muted-foreground">{ghostText}</span>
                 </div>
               )}
               <textarea
@@ -3051,7 +3051,7 @@ export const ChatComposer: FC<{ isOpen?: boolean }> = ({ isOpen }) => {
                       ? "Add a message about the attached context…"
                       : "Message DevPrism…"
                 }
-                className="relative max-h-36 min-h-[2.75rem] w-full resize-none bg-transparent px-2 py-2 text-[0.9375rem] leading-relaxed outline-none placeholder:text-muted-foreground/70"
+                className="relative max-h-36 min-h-[2.75rem] w-full resize-none bg-transparent px-2 py-2 text-[0.9375rem] leading-relaxed outline-none placeholder:text-muted-foreground"
                 rows={1}
               />
             </div>
@@ -3111,11 +3111,11 @@ export const ChatComposer: FC<{ isOpen?: boolean }> = ({ isOpen }) => {
           <div className="mx-1 flex flex-wrap items-center gap-1.5 px-1 pb-0.5">
             {/* The /-command and @-mention actions live in the toolbar below;
                 here we only hint at the affordances to avoid duplicate controls. */}
-            <span className="text-[10px] text-muted-foreground/55">
-              <span className="font-mono text-muted-foreground/70">/</span>{" "}
+            <span className="text-[10px] text-muted-foreground">
+              <span className="font-mono text-muted-foreground">/</span>{" "}
               commands ·{" "}
-              <span className="font-mono text-muted-foreground/70">@</span>{" "}
-              mention files · paste images · drag files
+              <span className="font-mono text-muted-foreground">@</span> mention
+              files · paste images · drag files
             </span>
           </div>
         )}
@@ -3221,7 +3221,7 @@ export const ChatComposer: FC<{ isOpen?: boolean }> = ({ isOpen }) => {
                     <SparklesIcon className="size-3.5 shrink-0" />
                   )}
                   <span className="shrink-0 truncate font-medium">Ollama</span>
-                  <span className="truncate text-muted-foreground/70">
+                  <span className="truncate text-muted-foreground">
                     · {chatModelLabel}
                   </span>
                   {selectedResolvedCaps && (
@@ -3249,7 +3249,7 @@ export const ChatComposer: FC<{ isOpen?: boolean }> = ({ isOpen }) => {
                 <>
                   <SparklesIcon className="size-3.5 shrink-0" />
                   <span className="shrink-0 truncate font-medium">Groq</span>
-                  <span className="truncate text-muted-foreground/70">
+                  <span className="truncate text-muted-foreground">
                     · {chatModelLabel}
                   </span>
                   <ChevronDownIcon className="size-3 shrink-0 opacity-60" />
@@ -3282,7 +3282,7 @@ export const ChatComposer: FC<{ isOpen?: boolean }> = ({ isOpen }) => {
                   <span className="shrink truncate font-medium">
                     {selectedProviderDisplayName}
                   </span>
-                  <span className="truncate text-muted-foreground/70">
+                  <span className="truncate text-muted-foreground">
                     · {directProviderModel}
                   </span>
                   <span
@@ -3307,7 +3307,7 @@ export const ChatComposer: FC<{ isOpen?: boolean }> = ({ isOpen }) => {
                   <span className="shrink-0 truncate font-medium">
                     Claude Code
                   </span>
-                  <span className="truncate text-muted-foreground/70">
+                  <span className="truncate text-muted-foreground">
                     · {claudeModelDisplayName(selectedModel)}
                   </span>
                   <span
@@ -3322,7 +3322,7 @@ export const ChatComposer: FC<{ isOpen?: boolean }> = ({ isOpen }) => {
                 <>
                   <SparklesIcon className="size-3.5 shrink-0" />
                   <span className="truncate font-medium">Provider</span>
-                  <span className="truncate text-muted-foreground/70">
+                  <span className="truncate text-muted-foreground">
                     {setupStatus === "checking" ? "Loading…" : "Select"}
                   </span>
                   <ChevronDownIcon className="size-3 shrink-0 opacity-60" />
@@ -3343,7 +3343,7 @@ export const ChatComposer: FC<{ isOpen?: boolean }> = ({ isOpen }) => {
             />
           </div>
 
-          <span className="hidden shrink-0 text-[10px] text-muted-foreground/55 lg:inline">
+          <span className="hidden shrink-0 text-[10px] text-muted-foreground lg:inline">
             {isStreaming ? "Enter to queue" : "Enter · Shift+Enter"}
           </span>
         </div>

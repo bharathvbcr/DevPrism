@@ -1,3 +1,7 @@
+import { formatModShortcut } from "@/lib/shortcuts";
+
+export { formatModShortcut, isMacPlatform } from "@/lib/shortcuts";
+
 export const CHAT_DRAWER_TOGGLE_EVENT = "devprism:toggle-chat-drawer";
 export const CHAT_DRAWER_OPEN_EVENT = "devprism:open-chat-drawer";
 export const CHAT_DRAWER_FOCUS_COMPOSER_EVENT = "devprism:focus-chat-composer";
@@ -26,8 +30,5 @@ export function chatDrawerShortcutLabel(
   key: string,
   options?: { shift?: boolean },
 ): string {
-  const isMac = navigator.platform.startsWith("Mac");
-  const mod = isMac ? "⌘" : "Ctrl";
-  const shift = options?.shift ? (isMac ? "⇧" : "Shift+") : "";
-  return `${mod}${shift}${key}`;
+  return formatModShortcut(key, options);
 }

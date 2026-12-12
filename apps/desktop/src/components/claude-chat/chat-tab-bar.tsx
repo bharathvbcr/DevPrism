@@ -1,10 +1,64 @@
+import type React from "react";
 import { useCallback, useRef, useEffect } from "react";
 import { PlusIcon, XIcon } from "lucide-react";
+import { Tabs as TabsPrimitive } from "radix-ui";
 import { useChatLabels } from "@/lib/chat-labels";
 import { streamPhaseShortLabel } from "@/lib/claude-stream-heartbeat";
+import { formatModShortcut, isMacPlatform } from "@/lib/chat-drawer-events";
 import { useClaudeChatStore, type TabState } from "@/stores/claude-chat-store";
 import { SessionSelector } from "./session-selector";
 import { cn } from "@/lib/utils";
+
+/**
+ * Focus-scoped keyboard shortcut handler for chat tabs.
+ * Attach to the chat drawer landmark `<aside>` (and `ChatTabBar` for standalone
+ * usage) so Ctrl+Tab, Cmd/Ctrl+T, and Cmd/Ctrl+W only fire when focus is inside
+ * the open chat drawer.
+ */
+export function handleChatTabShortcut(
+  e: React.KeyboardEvent,
+  enabled = true,
+): boolean {
+  if (!enabled || e.defaultPrevented) return false;
+
+  const isMac = isMacPlatform();
+  const state = useClaudeChatStore.getState();
+  const { tabs: currentTabs, activeTabId: currentActive } = state;
+  if (currentTabs.length === 0) return false;
+
+  // Ctrl+Tab / Ctrl+Shift+Tab — tab switching (all platforms)
+  if (e.ctrlKey && e.key === "Tab") {
+    e.preventDefault();
+    const idx = currentTabs.findIndex((t) => t.id === currentActive);
+    if (e.shiftKey) {
+      const prev = (idx - 1 + currentTabs.length) % currentTabs.length;
+      state.setActiveTab(currentTabs[prev].id);
+    } else {
+      const next = (idx + 1) % currentTabs.length;
+      state.setActiveTab(currentTabs[next].id);
+    }
+    return true;
+  }
+
+  const modKey = isMac ? e.metaKey : e.ctrlKey;
+  const lowerKey = e.key.toLowerCase();
+
+  // Cmd+T / Ctrl+T — new tab (drawer focus only)
+  if (modKey && lowerKey === "t" && !e.shiftKey && !e.altKey) {
+    e.preventDefault();
+    state.createTab();
+    return true;
+  }
+
+  // Cmd+W / Ctrl+W — close tab (drawer focus only)
+  if (modKey && lowerKey === "w" && !e.shiftKey && !e.altKey) {
+    e.preventDefault();
+    state.closeTab(currentActive);
+    return true;
+  }
+
+  return false;
+}
 
 export function ChatTabBar({ enabled = true }: { enabled?: boolean }) {
   const chatLabels = useChatLabels();
@@ -20,54 +74,12 @@ export function ChatTabBar({ enabled = true }: { enabled?: boolean }) {
     const el = scrollRef.current?.querySelector(
       `[data-tab-id="${activeTabId}"]`,
     );
-    el?.scrollIntoView({
+    el?.scrollIntoView?.({
       behavior: "smooth",
       block: "nearest",
       inline: "nearest",
     });
   }, [activeTabId]);
-
-  // Keyboard shortcuts: Ctrl+Tab / Ctrl+Shift+Tab to switch tabs, Ctrl+T new, Ctrl+W close
-  useEffect(() => {
-    const handleKeyDown = (e: KeyboardEvent) => {
-      if (!enabled) return;
-      const isMac = navigator.platform.startsWith("Mac");
-      const state = useClaudeChatStore.getState();
-      const { tabs: currentTabs, activeTabId: currentActive } = state;
-      if (currentTabs.length === 0) return;
-
-      // Ctrl+Tab / Ctrl+Shift+Tab — tab switching (all platforms)
-      if (e.ctrlKey && e.key === "Tab") {
-        e.preventDefault();
-        const idx = currentTabs.findIndex((t) => t.id === currentActive);
-        if (e.shiftKey) {
-          const prev = (idx - 1 + currentTabs.length) % currentTabs.length;
-          state.setActiveTab(currentTabs[prev].id);
-        } else {
-          const next = (idx + 1) % currentTabs.length;
-          state.setActiveTab(currentTabs[next].id);
-        }
-        return;
-      }
-
-      // Cmd+T / Ctrl+T — new tab
-      const modKey = isMac ? e.metaKey : e.ctrlKey;
-      if (modKey && e.key === "t" && !e.shiftKey) {
-        e.preventDefault();
-        state.createTab();
-        return;
-      }
-
-      // Cmd+W / Ctrl+W — close tab
-      if (modKey && e.key === "w" && !e.shiftKey) {
-        e.preventDefault();
-        state.closeTab(currentActive);
-      }
-    };
-
-    window.addEventListener("keydown", handleKeyDown);
-    return () => window.removeEventListener("keydown", handleKeyDown);
-  }, [enabled]);
 
   const handleCreate = useCallback(() => {
     createTab();
@@ -81,10 +93,25 @@ export function ChatTabBar({ enabled = true }: { enabled?: boolean }) {
     [closeTab],
   );
 
+  const handleKeyDown = useCallback(
+    (e: React.KeyboardEvent) => {
+      handleChatTabShortcut(e, enabled);
+    },
+    [enabled],
+  );
+
+  const newTabShortcut = formatModShortcut("T");
+
   return (
-    <div className="flex items-center border-border border-b">
-      <div
+    <TabsPrimitive.Root
+      value={activeTabId}
+      onValueChange={setActiveTab}
+      onKeyDown={handleKeyDown}
+      className="flex items-center border-border border-b"
+    >
+      <TabsPrimitive.List
         ref={scrollRef}
+        aria-label="Chat tabs"
         className="scrollbar-none flex min-w-0 flex-1 items-center overflow-x-auto"
       >
         {tabs.map((tab) => (
@@ -93,23 +120,23 @@ export function ChatTabBar({ enabled = true }: { enabled?: boolean }) {
             tab={tab}
             isActive={tab.id === activeTabId}
             isLastTab={tabs.length <= 1}
-            onClick={() => setActiveTab(tab.id)}
             onClose={(e) => handleClose(e, tab.id)}
           />
         ))}
-      </div>
+      </TabsPrimitive.List>
       <div className="flex shrink-0 items-center gap-0.5 pr-3">
         <button
           type="button"
           onClick={handleCreate}
-          className="flex size-7 items-center justify-center rounded-md text-muted-foreground transition-colors hover:bg-muted hover:text-foreground"
+          className="flex size-7 items-center justify-center rounded-md text-muted-foreground transition-colors hover:bg-muted hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
           aria-label="New tab"
+          title={`New tab (${newTabShortcut} when chat is focused)`}
         >
           <PlusIcon className="size-3.5" />
         </button>
         <SessionSelector hidden={!chatLabels.showSessionHistory} />
       </div>
-    </div>
+    </TabsPrimitive.Root>
   );
 }
 
@@ -117,13 +144,11 @@ function TabButton({
   tab,
   isActive,
   isLastTab,
-  onClick,
   onClose,
 }: {
   tab: TabState;
   isActive: boolean;
   isLastTab: boolean;
-  onClick: () => void;
   onClose: (e: React.MouseEvent) => void;
 }) {
   const isStreaming = tab.isStreaming;
@@ -141,16 +166,15 @@ function TabButton({
           : "border-transparent text-muted-foreground hover:bg-muted/30 hover:text-foreground",
       )}
     >
-      <button
-        type="button"
+      <TabsPrimitive.Trigger
+        value={tab.id}
         data-tab-id={tab.id}
-        onClick={onClick}
         title={tabTitle}
-        className="flex min-w-0 flex-1 items-center gap-1.5"
+        className="flex min-w-0 flex-1 items-center gap-1.5 text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
       >
         {/* Streaming indicator */}
         {isStreaming && (
-          <span className="relative flex size-2 shrink-0">
+          <span aria-hidden="true" className="relative flex size-2 shrink-0">
             <span className="absolute inline-flex size-full animate-ping rounded-full bg-primary/60" />
             <span className="relative inline-flex size-2 rounded-full bg-primary" />
           </span>
@@ -161,12 +185,12 @@ function TabButton({
             {phaseHint}
           </span>
         )}
-      </button>
-      {/* Close button — hidden for the last remaining tab or when streaming on this tab */}
+      </TabsPrimitive.Trigger>
+      {/* Close button — sibling of TabsPrimitive.Trigger to avoid nested interactive elements */}
       {!isLastTab && !isStreaming && (
         <button
           type="button"
-          aria-label="Close tab"
+          aria-label={`Close ${tab.title}`}
           onClick={(e) => {
             e.stopPropagation();
             onClose(e);

@@ -89,13 +89,6 @@ const SAMPLE_TEX_FILES = [
     absolutePath: "/proj/main.tex",
     type: "tex" as const,
     isDirty: false,
-    content: [
-      "\\documentclass{article}",
-      "\\begin{document}",
-      "Hello",
-      "\\badcommand",
-      "\\end{document}",
-    ].join("\n"),
   },
   {
     id: "chapter_tex",
@@ -104,9 +97,19 @@ const SAMPLE_TEX_FILES = [
     absolutePath: "/proj/chapters/intro.tex",
     type: "tex" as const,
     isDirty: false,
-    content: ["Line 1", "Line 2", "Line 3", "Line 4 error here"].join("\n"),
   },
 ];
+
+const SAMPLE_TEX_CONTENTS: Record<string, string> = {
+  main_tex: [
+    "\\documentclass{article}",
+    "\\begin{document}",
+    "Hello",
+    "\\badcommand",
+    "\\end{document}",
+  ].join("\n"),
+  chapter_tex: ["Line 1", "Line 2", "Line 3", "Line 4 error here"].join("\n"),
+};
 
 describe("Diagnostics wiring (Typst registry & LaTeX parser)", () => {
   beforeEach(() => {
@@ -126,6 +129,7 @@ describe("Diagnostics wiring (Typst registry & LaTeX parser)", () => {
       initialized: true,
       activeFileId: "main_tex",
       files: SAMPLE_TEX_FILES,
+      fileContents: { ...SAMPLE_TEX_CONTENTS },
       compileError: null,
       isCompiling: false,
       pdfRevision: 0,
@@ -221,9 +225,11 @@ describe("Diagnostics wiring (Typst registry & LaTeX parser)", () => {
           absolutePath: "/proj/main.typ",
           type: "typst",
           isDirty: false,
-          content: "= Title\nLine 2\n#broken()\n",
         },
       ],
+      fileContents: {
+        main_typ: "= Title\nLine 2\n#broken()\n",
+      },
       compileError: "main.typ:3 — unknown variable: broken",
     });
     useDocumentStore
@@ -332,9 +338,11 @@ describe("Diagnostics wiring (Typst registry & LaTeX parser)", () => {
           absolutePath: "/proj/main.typ",
           type: "typst",
           isDirty: false,
-          content: "= Heading\n#foo()",
         },
       ],
+      fileContents: {
+        main_typ: "= Heading\n#foo()",
+      },
     });
 
     render(

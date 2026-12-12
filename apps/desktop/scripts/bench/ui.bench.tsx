@@ -137,10 +137,13 @@ async function measureRenders() {
         relativePath: "main.typ",
         absolutePath: "/tmp/devprism-bench-project/main.typ",
         type: "typst",
-        content: "Hello bench.\n",
         isDirty: false,
       },
     ],
+    fileContents: {
+      "main.typ": "Hello bench.\n",
+    },
+    imageDataUrls: {},
     compiledPageCounts: new Map(),
     cursorPosition: 0,
   });
@@ -228,6 +231,32 @@ async function measureRenders() {
   }
   const kept = rows.slice(collected.warmup.length);
   const cursorAfter = useDocumentStore.getState().cursorPosition;
+
+  // Measure debounced content push (updateFileContent on an already-dirty file)
+  await act(async () => {
+    useDocumentStore
+      .getState()
+      .updateFileContent("main.typ", "Hello bench.\ndirty");
+  });
+  let pushSeq = 0;
+  const pushRows: { sidebar: number; editor: number; ms: number }[] = [];
+  const pushCollected = await collectSamples(async () => {
+    counts.sidebar = 0;
+    counts.editor = 0;
+    counts.armed = true;
+    pushSeq += 1;
+    const nextText = `Hello bench.\npush-${pushSeq}`;
+    const started = performance.now();
+    await act(async () => {
+      useDocumentStore.getState().updateFileContent("main.typ", nextText);
+    });
+    const ms = performance.now() - started;
+    counts.armed = false;
+    pushRows.push({ sidebar: counts.sidebar, editor: counts.editor, ms });
+    return ms;
+  });
+  const keptPush = pushRows.slice(pushCollected.warmup.length);
+
   unsubscribe();
   cleanup();
   return {
@@ -239,7 +268,7 @@ async function measureRenders() {
     environment:
       "vitest jsdom, real Sidebar and LatexEditor, one EditorView.dispatch per sample",
     not_preview_latency: true,
-    debounced_content_push_included: false,
+    debounced_content_push_included: true,
     sidebar_commits: measured(
       summarize(kept.map((row) => row.sidebar)),
       rows.slice(0, collected.warmup.length).map((row) => row.sidebar),
@@ -254,6 +283,30 @@ async function measureRenders() {
       {
         smoke: collected.smoke,
         unit: "react_profiler_commits",
+      },
+    ),
+    debounced_push_sidebar_commits: measured(
+      summarize(keptPush.map((row) => row.sidebar)),
+      pushRows.slice(0, pushCollected.warmup.length).map((row) => row.sidebar),
+      {
+        smoke: pushCollected.smoke,
+        unit: "react_profiler_commits",
+      },
+    ),
+    debounced_push_editor_commits: measured(
+      summarize(keptPush.map((row) => row.editor)),
+      pushRows.slice(0, pushCollected.warmup.length).map((row) => row.editor),
+      {
+        smoke: pushCollected.smoke,
+        unit: "react_profiler_commits",
+      },
+    ),
+    debounced_push_wall_ms: measured(
+      pushCollected.summary,
+      pushCollected.warmup,
+      {
+        smoke: pushCollected.smoke,
+        unit: "ms",
       },
     ),
   };

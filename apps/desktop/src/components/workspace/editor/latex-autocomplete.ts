@@ -35,15 +35,19 @@ function fnv1a(str: string, seed: number): number {
 }
 
 /** Cheap signature over the files that feed cite/label completions. */
-function parseSignature(files: ProjectFile[]): string {
+function parseSignature(
+  files: ProjectFile[],
+  fileContents: Record<string, string>,
+): string {
   let h = 0x811c9dc5;
   for (const f of files) {
     if (f.type !== "bib" && f.type !== "tex") continue;
-    if (!f.content) continue;
+    const content = fileContents[f.id];
+    if (!content) continue;
     // Fold id+type+content into a single rolling hash; length guards against
     // hash collisions between same-length-but-different edits being missed.
-    h = fnv1a(`${f.id} ${f.type} ${f.content.length}`, h);
-    h = fnv1a(f.content, h);
+    h = fnv1a(`${f.id} ${f.type} ${content.length}`, h);
+    h = fnv1a(content, h);
   }
   return h.toString(36);
 }
@@ -54,24 +58,31 @@ let parseCache: {
   labels: LabelEntry[];
 } | null = null;
 
-function getParsed(files: ProjectFile[]) {
-  const sig = parseSignature(files);
+function getParsed(
+  files: ProjectFile[],
+  fileContents: Record<string, string>,
+) {
+  const sig = parseSignature(files, fileContents);
   if (parseCache && parseCache.sig === sig) return parseCache;
   parseCache = {
     sig,
-    entries: collectBibEntries(files),
-    labels: collectLabels(files),
+    entries: collectBibEntries(files, fileContents),
+    labels: collectLabels(files, fileContents),
   };
   return parseCache;
 }
 
 /** Collect BibTeX keys from every .bib file plus inline \bibitem{…} keys. */
-function collectBibEntries(files: ProjectFile[]) {
+function collectBibEntries(
+  files: ProjectFile[],
+  fileContents: Record<string, string>,
+) {
   const entries: ReturnType<typeof parseBibFile> = [];
   const seen = new Set<string>();
   for (const f of files) {
-    if (f.type === "bib" && f.content) {
-      for (const e of parseBibFile(f.content)) {
+    const content = fileContents[f.id];
+    if (f.type === "bib" && content) {
+      for (const e of parseBibFile(content)) {
         if (!seen.has(e.key)) {
           seen.add(e.key);
           entries.push(e);
@@ -82,9 +93,10 @@ function collectBibEntries(files: ProjectFile[]) {
   // Inline \bibitem{key} entries inside .tex files (thebibliography environment).
   const bibitemRe = /\\bibitem(?:\[[^\]]*\])?\s*\{([^}]+)\}/g;
   for (const f of files) {
-    if (f.type !== "tex" || !f.content) continue;
+    const content = fileContents[f.id];
+    if (f.type !== "tex" || !content) continue;
     let m: RegExpExecArray | null;
-    while ((m = bibitemRe.exec(f.content)) !== null) {
+    while ((m = bibitemRe.exec(content)) !== null) {
       const key = m[1].trim();
       if (key && !seen.has(key)) {
         seen.add(key);
@@ -107,14 +119,18 @@ interface LabelEntry {
 }
 
 /** Collect \label{…} targets from every .tex file in the project. */
-function collectLabels(files: ProjectFile[]): LabelEntry[] {
+function collectLabels(
+  files: ProjectFile[],
+  fileContents: Record<string, string>,
+): LabelEntry[] {
   const labels: LabelEntry[] = [];
   const seen = new Set<string>();
   const labelRe = /\\label\s*\{([^}]+)\}/g;
   for (const f of files) {
-    if (f.type !== "tex" || !f.content) continue;
+    const content = fileContents[f.id];
+    if (f.type !== "tex" || !content) continue;
     let m: RegExpExecArray | null;
-    while ((m = labelRe.exec(f.content)) !== null) {
+    while ((m = labelRe.exec(content)) !== null) {
       const label = m[1].trim();
       if (label && !seen.has(label)) {
         seen.add(label);
@@ -148,8 +164,8 @@ function buildCiteOptions(
 function latexCompletionSource(
   context: CompletionContext,
 ): CompletionResult | Promise<CompletionResult | null> | null {
-  const files = useDocumentStore.getState().files;
-  const parsed = getParsed(files);
+  const { files, fileContents } = useDocumentStore.getState();
+  const parsed = getParsed(files, fileContents);
 
   // ── Citation keys ──────────────────────────────────────────────────────
   if (context.matchBefore(CITE_RE)) {

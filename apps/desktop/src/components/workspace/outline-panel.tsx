@@ -109,15 +109,21 @@ const OutlineNodeItem: React.FC<OutlineNodeItemProps> = ({
   );
 };
 
-export const OutlinePanel: React.FC<{ className?: string }> = ({
-  className,
-}) => {
+export const OutlinePanel: React.FC<{
+  className?: string;
+  active?: boolean;
+}> = ({ className, active = true }) => {
   const [search, setSearch] = useState("");
   const [collapsedIds, setCollapsedIds] = useState<Set<string>>(new Set());
 
   const activeFileId = useDocumentStore((s) => s.activeFileId);
   const files = useDocumentStore((s) => s.files);
-  const cursorPosition = useDocumentStore((s) => s.cursorPosition);
+  const activeFileContent = useDocumentStore((s) =>
+    active ? s.fileContents[s.activeFileId] : undefined,
+  );
+  const cursorPosition = useDocumentStore((s) =>
+    active ? s.cursorPosition : 0,
+  );
 
   const activeFile = useMemo(
     () => files.find((f) => f.id === activeFileId),
@@ -136,9 +142,9 @@ export const OutlinePanel: React.FC<{ className?: string }> = ({
   }, [activeFile]);
 
   const outlineItems = useMemo<OutlineItem[]>(() => {
-    if (!activeFile?.content) return [];
-    return parseDocumentOutline(activeFile.content, documentLanguage);
-  }, [activeFile?.content, documentLanguage]);
+    if (!activeFileContent) return [];
+    return parseDocumentOutline(activeFileContent, documentLanguage);
+  }, [activeFileContent, documentLanguage]);
 
   // Find active heading based on cursorPosition (scroll-spy)
   const activeItemId = useMemo<string | null>(() => {

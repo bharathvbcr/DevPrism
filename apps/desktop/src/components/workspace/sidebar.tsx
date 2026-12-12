@@ -134,7 +134,6 @@ import { open as openDialog } from "@tauri-apps/plugin-dialog";
 import { getCurrentWebview } from "@tauri-apps/api/webview";
 import { useUvSetupStore } from "@/stores/uv-setup-store";
 import { UvSetupDialog } from "@/components/uv-setup";
-import { triggerForwardSync } from "@/lib/forward-sync";
 import { createLogger } from "@/lib/debug/logger";
 
 const log = createLogger("sidebar");
@@ -182,40 +181,6 @@ export function readStoredSidebarSection(): SidebarSection {
     // localStorage unavailable — fall back to default
   }
   return "files";
-}
-
-// ─── Table of Contents ───
-
-interface TocItem {
-  level: number;
-  title: string;
-  line: number;
-}
-
-function parseTableOfContents(content: string): TocItem[] {
-  const lines = content.split("\n");
-  const toc: TocItem[] = [];
-  const sectionRegex =
-    /\\(section|subsection|subsubsection|chapter|part)\*?\s*\{([^}]*)\}/;
-  const levelMap: Record<string, number> = {
-    part: 0,
-    chapter: 1,
-    section: 2,
-    subsection: 3,
-    subsubsection: 4,
-  };
-  lines.forEach((line, index) => {
-    const match = line.match(sectionRegex);
-    if (match) {
-      const [, type, title] = match;
-      toc.push({
-        level: levelMap[type] ?? 2,
-        title: title.trim(),
-        line: index + 1,
-      });
-    }
-  });
-  return toc;
 }
 
 // ─── File Tree Builder ───
@@ -578,13 +543,6 @@ export function Sidebar({
   const createNewFile = useDocumentStore((s) => s.createNewFile);
   const createFolder = useDocumentStore((s) => s.createFolder);
   const importFiles = useDocumentStore((s) => s.importFiles);
-  const activeFileContent = useDocumentStore((s) => {
-    const active = s.files.find((f) => f.id === s.activeFileId);
-    return active?.content ?? "";
-  });
-  const requestJumpToPosition = useDocumentStore(
-    (s) => s.requestJumpToPosition,
-  );
   const requestRevealInTree = useDocumentStore((s) => s.requestRevealInTree);
   const _insertAtCursor = useDocumentStore((s) => s.insertAtCursor);
   const moveFile = useDocumentStore((s) => s.moveFile);
@@ -1416,49 +1374,6 @@ export function Sidebar({
   }, []);
 
   // Outline
-  const toc = useMemo(
-    () => parseTableOfContents(activeFileContent),
-    [activeFileContent],
-  );
-
-  // ─── Outline scroll-spy ───
-  // Char offset of each line start, so we can map the cursor to its section.
-  const lineStartOffsets = useMemo(() => {
-    const offsets: number[] = [];
-    let offset = 0;
-    for (const line of activeFileContent.split("\n")) {
-      offsets.push(offset);
-      offset += line.length + 1;
-    }
-    return offsets;
-  }, [activeFileContent]);
-  const cursorPosition = useDocumentStore((s) => s.cursorPosition);
-  const activeTocIndex = useMemo(() => {
-    let active = -1;
-    for (let i = 0; i < toc.length; i++) {
-      const start = lineStartOffsets[toc[i].line - 1] ?? 0;
-      if (start <= cursorPosition) active = i;
-      else break;
-    }
-    return active;
-  }, [toc, lineStartOffsets, cursorPosition]);
-
-  const _handleTocClick = useCallback(
-    (line: number) => {
-      const position = lineStartOffsets[line - 1] ?? 0;
-      requestJumpToPosition(position);
-      void triggerForwardSync({ line });
-    },
-    [lineStartOffsets, requestJumpToPosition],
-  );
-
-  // Keep the active outline entry scrolled into view while editing.
-  const activeTocRef = useRef<HTMLButtonElement>(null);
-  useEffect(() => {
-    if (activeSection !== "outline" || activeTocIndex < 0) return;
-    activeTocRef.current?.scrollIntoView({ block: "nearest" });
-  }, [activeTocIndex, activeSection]);
-
   // Check if a name already exists in the given folder
   // Case-insensitive on macOS/Windows (default case-insensitive filesystems)
   const isCaseInsensitiveFs =
@@ -1920,7 +1835,7 @@ export function Sidebar({
                 activeSection !== "outline" && "hidden",
               )}
             >
-              <OutlinePanel />
+              <OutlinePanel active={activeSection === "outline"} />
             </div>
 
             {/* Resume Organizer */}
@@ -3194,7 +3109,8 @@ function DevPrismSkillsDialog({
       // Prefer the in-memory content (reflects unsaved edits); fall back to disk
       // for large files whose content wasn't auto-loaded.
       const content =
-        file.content ?? (await readTexFileContent(file.absolutePath));
+        useDocumentStore.getState().fileContents[file.id] ??
+        (await readTexFileContent(file.absolutePath));
       await invoke("create_skill_from_markdown", {
         projectPath,
         name: mdName.trim(),

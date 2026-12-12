@@ -136,11 +136,13 @@ describe("useVariantsStore.switchTo", () => {
               name: "main.typ",
               relativePath: "main.typ",
               absolutePath: `${target}/main.typ`,
-              content: "= Main",
               type: "typst",
               isDirty: false,
             },
           ],
+          fileContents: {
+            [`${target}/main.typ`]: "= Main",
+          },
           activeFileId: `${target}/main.typ`,
         });
       }),

@@ -170,10 +170,12 @@ describe("useClaudeEvents handleComplete refresh resilience", () => {
           relativePath: "main.tex",
           absolutePath: "/proj/main.tex",
           type: "tex",
-          content: "\\documentclass{article}\\begin{document}Hi\\end{document}",
           isDirty: false,
         },
       ],
+      fileContents: {
+        "main.tex": "\\documentclass{article}\\begin{document}Hi\\end{document}",
+      },
       activeFileId: "main.tex",
     });
     useClaudeChatStore.setState({

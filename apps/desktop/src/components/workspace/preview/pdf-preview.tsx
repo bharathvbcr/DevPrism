@@ -373,7 +373,9 @@ export function PdfPreview() {
   const setCompiledPageCount = useDocumentStore((s) => s.setCompiledPageCount);
   const forwardSyncPulse = useDocumentStore((s) => s.forwardSyncPulse);
   const setForwardSyncPulse = useDocumentStore((s) => s.setForwardSyncPulse);
-  const content = useDocumentStore((s) => s.content);
+  const content = useDocumentStore(
+    (s) => s.fileContents[s.activeFileId] ?? "",
+  );
   const projectRoot = useDocumentStore((s) => s.projectRoot);
   const files = useDocumentStore((s) => s.files);
   const saveAllFiles = useDocumentStore((s) => s.saveAllFiles);
@@ -650,7 +652,7 @@ export function PdfPreview() {
         setActiveFile(targetFile.id);
       }
 
-      const fileContent = targetFile.content ?? "";
+      const fileContent = state.fileContents[targetFile.id] ?? "";
       const fileLines = fileContent.split("\n");
       const targetLine = Math.max(1, Math.min(result.line, fileLines.length));
       let offset = 0;
@@ -724,7 +726,7 @@ export function PdfPreview() {
     const needsSwitch = state.activeFileId !== targetFile.id;
     if (needsSwitch) setActiveFile(targetFile.id);
 
-    const fileContent = targetFile.content ?? "";
+    const fileContent = state.fileContents[targetFile.id] ?? "";
     const fileLines = fileContent.split("\n");
     const targetLine = Math.max(
       1,
@@ -855,7 +857,8 @@ export function PdfPreview() {
           );
           return;
         }
-        const fileContent = target.content ?? "";
+        const fileContent =
+          useDocumentStore.getState().fileContents[target.id] ?? "";
         const lines = fileContent.split("\n");
         const lineIdx = Math.max(
           0,
@@ -938,7 +941,9 @@ export function PdfPreview() {
           const targetFile = files.find(
             (f) => normalize(f.relativePath) === normalizedTarget,
           );
-          const fileContent = targetFile?.content;
+          const fileContent = targetFile
+            ? useDocumentStore.getState().fileContents[targetFile.id]
+            : undefined;
           if (targetFile && fileContent) {
             const span = findSourceSpan(
               fileContent,

@@ -72,9 +72,11 @@ describe("Feature 12: Stale PDF Preservation in PdfPreview", () => {
           absolutePath: "/mock/project/main.typ",
           type: "typst",
           isDirty: false,
-          content: "= Main Typst File",
         },
       ],
+      fileContents: {
+        root_typ: "= Main Typst File",
+      },
       compileError: null,
       isCompiling: false,
       pdfRevision: 0,

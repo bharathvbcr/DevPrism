@@ -55,11 +55,13 @@ describe("typst-autocomplete", () => {
           absolutePath: "/workspace/main.typ",
           type: "typst",
           isDirty: false,
-          content: "= Chapter 1 <ch:one>\nSee details in <sec:details>.",
         },
       ];
+      const fileContents = {
+        "1": "= Chapter 1 <ch:one>\nSee details in <sec:details>.",
+      };
 
-      const hits = getTypstCompletions("@", files);
+      const hits = getTypstCompletions("@", files, fileContents);
       expect(hits.some((h) => h.label === "@ch:one")).toBe(true);
       expect(hits.some((h) => h.label === "@sec:details")).toBe(true);
     });
@@ -73,17 +75,19 @@ describe("typst-autocomplete", () => {
           absolutePath: "/workspace/references.bib",
           type: "bib",
           isDirty: false,
-          content: [
-            "@article{vaswani2017attention,",
-            "  author = {Vaswani, Ashish},",
-            "  title = {Attention Is All You Need},",
-            "  year = {2017}",
-            "}",
-          ].join("\n"),
         },
       ];
+      const fileContents = {
+        bib1: [
+          "@article{vaswani2017attention,",
+          "  author = {Vaswani, Ashish},",
+          "  title = {Attention Is All You Need},",
+          "  year = {2017}",
+          "}",
+        ].join("\n"),
+      };
 
-      const hits = getTypstCompletions("@vas", files);
+      const hits = getTypstCompletions("@vas", files, fileContents);
       expect(hits.some((h) => h.label === "@vaswani2017attention")).toBe(true);
     });
   });

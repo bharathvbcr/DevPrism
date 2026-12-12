@@ -70,12 +70,14 @@ export const useProposedChangesStore = create<ProposedChangesState>()(
       // The caller (editor) already set the correct content via setContent().
       // Write the document store content to disk to stay in sync
       // (handles partial chunk resolution where finalContent differs from disk).
-      const file = useDocumentStore
-        .getState()
-        .files.find((f) => f.relativePath === change.filePath);
-      if (file?.content != null) {
+      const docState = useDocumentStore.getState();
+      const file = docState.files.find(
+        (f) => f.relativePath === change.filePath,
+      );
+      const fileContent = file ? docState.fileContents[file.id] : undefined;
+      if (fileContent != null) {
         try {
-          await writeTexFileContent(change.absolutePath, file.content);
+          await writeTexFileContent(change.absolutePath, fileContent);
         } catch (err) {
           // Keep the change pending so the UI and disk don't silently diverge.
           log.error("Failed to write kept change; leaving it pending", {
@@ -100,10 +102,12 @@ export const useProposedChangesStore = create<ProposedChangesState>()(
       // Drift check: if the file diverged from what Claude wrote, an intervening
       // (inline) edit is about to be discarded — surface it rather than clobber
       // silently.
-      const file = useDocumentStore
-        .getState()
-        .files.find((f) => f.relativePath === change.filePath);
-      if (file?.content != null && file.content !== change.newContent) {
+      const docState = useDocumentStore.getState();
+      const file = docState.files.find(
+        (f) => f.relativePath === change.filePath,
+      );
+      const fileContent = file ? docState.fileContents[file.id] : undefined;
+      if (fileContent != null && fileContent !== change.newContent) {
         log.warn(
           "Undoing a change whose file was edited since; that edit will be discarded",
           {
@@ -133,16 +137,17 @@ export const useProposedChangesStore = create<ProposedChangesState>()(
 
     keepAll: async () => {
       const { changes } = get();
-      const files = useDocumentStore.getState().files;
+      const { files, fileContents } = useDocumentStore.getState();
       // Persist each file's current content (which includes any accepted inline
       // edits) to disk — the old implementation only reloaded from disk, silently
       // reverting inline edits that were never written. Keep failed writes pending.
       const failed = new Set<string>();
       for (const change of changes) {
         const file = files.find((f) => f.relativePath === change.filePath);
-        if (file?.content != null) {
+        const fileContent = file ? fileContents[file.id] : undefined;
+        if (fileContent != null) {
           try {
-            await writeTexFileContent(change.absolutePath, file.content);
+            await writeTexFileContent(change.absolutePath, fileContent);
           } catch (err) {
             failed.add(change.id);
             log.error(

@@ -166,7 +166,7 @@ export function useClaudeEvents() {
       );
       if (!file) return;
 
-      const oldContent = file.content ?? "";
+      const oldContent = docState.fileContents[file.id] ?? "";
       try {
         const newContent = await readTexFileContent(file.absolutePath);
         if (oldContent !== newContent) {

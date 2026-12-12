@@ -11,12 +11,14 @@ interface MasterVariantCardProps {
 export function MasterVariantCard({ onTailorClick }: MasterVariantCardProps) {
   const activeVariantId = useVariantsStore((s) => s.activeVariantId);
   const switchTo = useVariantsStore((s) => s.switchTo);
-  const files = useDocumentStore((s) => s.files);
+  const formatLabel = useDocumentStore((s) => {
+    const isTypst = s.files.some((f) => f.name.endsWith(".typ"));
+    const isTex = s.files.some((f) => f.name.endsWith(".tex"));
+    return isTypst ? "Typst 0.15" : isTex ? "LaTeX" : "Document";
+  });
+  const fileCount = useDocumentStore((s) => s.files.length);
 
   const isActive = activeVariantId === null;
-  const isTypst = files.some((f) => f.name.endsWith(".typ"));
-  const isTex = files.some((f) => f.name.endsWith(".tex"));
-  const formatLabel = isTypst ? "Typst 0.15" : isTex ? "LaTeX" : "Document";
 
   return (
     <div
@@ -72,7 +74,7 @@ export function MasterVariantCard({ onTailorClick }: MasterVariantCardProps) {
 
       <div className="flex items-center justify-between border-border/50 border-t pt-2 text-xs">
         <span className="text-[11px] text-muted-foreground">
-          {files.length} project file{files.length === 1 ? "" : "s"}
+          {fileCount} project file{fileCount === 1 ? "" : "s"}
         </span>
         {onTailorClick && (
           <Button

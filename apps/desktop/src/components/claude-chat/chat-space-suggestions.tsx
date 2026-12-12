@@ -25,10 +25,9 @@ export function ChatSpaceSuggestions({
   const seedComposerInput = useClaudeChatStore((s) => s.seedComposerInput);
   const sendPrompt = useClaudeChatStore((s) => s.sendPrompt);
   const aiContextSuggestions = useSettingsStore((s) => s.aiContextSuggestions);
-  const activeContent = useDocumentStore((s) => {
-    const f = s.files.find((file) => file.id === s.activeFileId);
-    return f?.content ?? "";
-  });
+  const activeContent = useDocumentStore(
+    (s) => s.fileContents[s.activeFileId] ?? "",
+  );
   const activeFileName = useDocumentStore((s) => {
     const f = s.files.find((file) => file.id === s.activeFileId);
     return f?.name;

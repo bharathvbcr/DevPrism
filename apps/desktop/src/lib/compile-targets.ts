@@ -10,7 +10,11 @@
 
 import { engineForFileType } from "@/lib/tauri/fs-shared";
 import { listTypstRoots, resolveTypstRoot } from "@/lib/typst-project";
-import { resolveTexRoot, type ProjectFile } from "@/stores/document-store";
+import {
+  resolveTexRoot,
+  useDocumentStore,
+  type ProjectFile,
+} from "@/stores/document-store";
 
 export type CompileEngineKind = "latex" | "typst";
 
@@ -34,14 +38,16 @@ const COVER_LETTER_NAMES = new Set([
 ]);
 
 /** LaTeX roots: `.tex` files containing `\documentclass`. */
-function listLatexRoots(files: ProjectFile[]): CompileRootOption[] {
+function listLatexRoots(
+  files: ProjectFile[],
+  fileContents: Record<string, string>,
+): CompileRootOption[] {
   return files
-    .filter(
-      (f) =>
-        f.type === "tex" &&
-        f.content &&
-        /\\documentclass[\s{[]/.test(f.content),
-    )
+    .filter((f) => {
+      if (f.type !== "tex") return false;
+      const content = fileContents[f.id];
+      return Boolean(content && /\\documentclass[\s{[]/.test(content));
+    })
     .map((f) => {
       const lower = f.name.toLowerCase();
       let label = f.name;
@@ -60,10 +66,17 @@ function listLatexRoots(files: ProjectFile[]): CompileRootOption[] {
 }
 
 /** All compile roots across both engines, cover letters last. */
-export function listCompileRoots(files: ProjectFile[]): CompileRootOption[] {
+export function listCompileRoots(
+  files: ProjectFile[],
+  fileContents?: Record<string, string>,
+): CompileRootOption[] {
+  const contents = fileContents ?? useDocumentStore.getState().fileContents;
   const roots: CompileRootOption[] = [
-    ...listLatexRoots(files),
-    ...listTypstRoots(files).map((r) => ({ ...r, engine: "typst" as const })),
+    ...listLatexRoots(files, contents),
+    ...listTypstRoots(files, contents).map((r) => ({
+      ...r,
+      engine: "typst" as const,
+    })),
   ];
 
   return roots.sort((a, b) => {
@@ -85,9 +98,11 @@ export function resolveCompileTarget(
   activeFileId: string,
   files: ProjectFile[],
   preferredRootId?: string | null,
+  fileContents?: Record<string, string>,
 ): CompileTarget | null {
+  const contents = fileContents ?? useDocumentStore.getState().fileContents;
   if (preferredRootId) {
-    const preferred = listCompileRoots(files).find(
+    const preferred = listCompileRoots(files, contents).find(
       (r) => r.rootId === preferredRootId,
     );
     if (preferred) {
@@ -102,7 +117,7 @@ export function resolveCompileTarget(
   const active = files.find((f) => f.id === activeFileId);
 
   if (active?.type === "typst") {
-    const rootId = resolveTypstRoot(activeFileId, files);
+    const rootId = resolveTypstRoot(activeFileId, files, contents);
     const entry = files.find((f) => f.id === rootId);
     if (entry) {
       return {
@@ -114,7 +129,7 @@ export function resolveCompileTarget(
   }
 
   if (active?.type === "tex") {
-    const rootId = resolveTexRoot(activeFileId, files);
+    const rootId = resolveTexRoot(activeFileId, files, contents);
     const entry = files.find((f) => f.id === rootId);
     if (entry?.type === "tex") {
       return { rootId, targetPath: entry.relativePath, engine: "latex" };
@@ -123,7 +138,7 @@ export function resolveCompileTarget(
 
   // Active file is not a source document (or was not found): fall back to any
   // root in the project, preferring LaTeX to preserve prior behaviour.
-  const roots = listCompileRoots(files);
+  const roots = listCompileRoots(files, contents);
   const fallbackRoot =
     roots.find((r) => r.engine === "latex") ?? roots[0] ?? null;
   if (fallbackRoot) {

@@ -100,6 +100,9 @@ function ArtifactSummarize({ content }: { content: string }) {
 export function ArtifactPreview() {
   const activeFileId = useDocumentStore((s) => s.activeFileId);
   const files = useDocumentStore((s) => s.files);
+  const activeFileContent = useDocumentStore(
+    (s) => s.fileContents[s.activeFileId] ?? "",
+  );
 
   const activeFile = files.find((f) => f.id === activeFileId);
 
@@ -130,10 +133,10 @@ export function ArtifactPreview() {
       <div className="flex h-full flex-col bg-background">
         <div className="flex h-12 shrink-0 items-center justify-between border-b bg-muted/10 px-4">
           <div className="font-medium text-sm">Markdown Preview</div>
-          <ArtifactSummarize content={activeFile.content || ""} />
+          <ArtifactSummarize content={activeFileContent} />
         </div>
         <ScrollArea className="prose prose-sm dark:prose-invert max-w-none flex-1 p-6">
-          <ReactMarkdown>{activeFile.content || ""}</ReactMarkdown>
+          <ReactMarkdown>{activeFileContent}</ReactMarkdown>
         </ScrollArea>
       </div>
     );
@@ -147,11 +150,11 @@ export function ArtifactPreview() {
         <div className="font-medium text-sm">
           Code Preview ({activeFile.name})
         </div>
-        <ArtifactSummarize content={activeFile.content || ""} />
+        <ArtifactSummarize content={activeFileContent} />
       </div>
       <ScrollArea className="flex-1 p-6">
         <pre className="whitespace-pre-wrap break-words rounded-md border bg-muted/30 p-4 font-mono text-sm">
-          <code>{activeFile.content || ""}</code>
+          <code>{activeFileContent}</code>
         </pre>
       </ScrollArea>
     </div>

@@ -203,7 +203,7 @@ export function RichLatexEditor() {
   const compileError = useDocumentStore((s) => s.compileError);
   const activeContent = useDocumentStore((s) => {
     const f = s.files.find((file) => file.id === s.activeFileId);
-    return f?.type === "tex" ? (f.content ?? "") : null;
+    return f?.type === "tex" ? (s.fileContents[f.id] ?? "") : null;
   });
   const updateFileContent = useDocumentStore((s) => s.updateFileContent);
   const setViewMode = useEditorViewModeStore((s) => s.setMode);

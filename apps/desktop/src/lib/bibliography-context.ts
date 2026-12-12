@@ -3,7 +3,7 @@ import { useDocumentStore } from "@/stores/document-store";
 
 /** Compact bibliography summary for agent prompts. */
 export function buildBibliographyContext(): string | null {
-  const files = useDocumentStore.getState().files;
+  const { files, fileContents } = useDocumentStore.getState();
   const bibFiles = files.filter(
     (f) => f.type === "bib" || f.name.toLowerCase().endsWith(".bib"),
   );
@@ -12,7 +12,7 @@ export function buildBibliographyContext(): string | null {
   const lines: string[] = [];
   let totalEntries = 0;
   for (const file of bibFiles.slice(0, 4)) {
-    const content = file.content ?? "";
+    const content = fileContents[file.id] ?? "";
     const count = content ? parseBibFile(content).length : 0;
     totalEntries += count;
     lines.push(`- \`${file.relativePath}\`: ${count} entries`);

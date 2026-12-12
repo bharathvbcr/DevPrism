@@ -142,13 +142,14 @@ export function typstLinter() {
     });
 
     // Map to CodeMirror Diagnostics
+    const activeContent = useDocumentStore.getState().fileContents[activeFile.id];
     const cmDiags = fileDiags.map((d) =>
       mapTypstDiagnosticToCM(
         d,
         view.state.doc,
         activeFile.relativePath,
         activeFile.absolutePath,
-        activeFile.content,
+        activeContent,
       ),
     );
 

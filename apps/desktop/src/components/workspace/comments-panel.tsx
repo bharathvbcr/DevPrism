@@ -279,7 +279,6 @@ function CommentRow({ comment, isFocused, isActive }: CommentRowProps) {
   const updateComment = useCommentsStore((s) => s.updateComment);
   const reply = useCommentsStore((s) => s.reply);
   const setActiveFile = useDocumentStore((s) => s.setActiveFile);
-  const files = useDocumentStore((s) => s.files);
   const activeFilePath = useDocumentStore(
     (s) => s.files.find((f) => f.id === s.activeFileId)?.relativePath ?? null,
   );
@@ -377,7 +376,9 @@ function CommentRow({ comment, isFocused, isActive }: CommentRowProps) {
 
   const switchToCommentFile = (): boolean => {
     if (comment.file_path === activeFilePath) return true;
-    const target = files.find((f) => f.relativePath === comment.file_path);
+    const target = useDocumentStore
+      .getState()
+      .files.find((f) => f.relativePath === comment.file_path);
     if (!target) return false;
     setActiveFile(target.id);
     return true;
@@ -494,7 +495,10 @@ function CommentRow({ comment, isFocused, isActive }: CommentRowProps) {
     if (!aiEnabled || addressing || !hasResolvableRange) return;
     const instruction = comment.comment.trim();
     if (!instruction) return;
-    const target = files.find((f) => f.relativePath === comment.file_path);
+    const docState = useDocumentStore.getState();
+    const target = docState.files.find(
+      (f) => f.relativePath === comment.file_path,
+    );
     if (!target) {
       showWorkspaceError(
         "Comment not found",
@@ -506,7 +510,8 @@ function CommentRow({ comment, isFocused, isActive }: CommentRowProps) {
     setAddressing(true);
     try {
       const content =
-        target.content ?? (await readTexFileContent(target.absolutePath));
+        docState.fileContents[target.id] ??
+        (await readTexFileContent(target.absolutePath));
       const from = comment.anchor.char_start;
       const to = comment.anchor.char_end;
       const selectedText = content.slice(from, to);

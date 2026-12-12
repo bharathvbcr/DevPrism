@@ -71,7 +71,9 @@ export const ProblemsDock: React.FC<ProblemsDockProps> = ({
   const [typstDiags, setTypstDiags] = useState<TypstDiagnostic[]>([]);
   const compileError = useDocumentStore((s) => s.compileError);
   const activeFileId = useDocumentStore((s) => s.activeFileId);
-  const files = useDocumentStore((s) => s.files);
+  const activeFileRelativePath = useDocumentStore(
+    (s) => s.files.find((f) => f.id === s.activeFileId)?.relativePath ?? null,
+  );
 
   useEffect(() => {
     setTypstDiags(getAllTypstDiagnostics());
@@ -103,9 +105,7 @@ export const ProblemsDock: React.FC<ProblemsDockProps> = ({
 
     // LaTeX / general compile error
     if (compileError && list.length === 0) {
-      const activeFile = files.find((f) => f.id === activeFileId);
-      const defaultFile =
-        activeFile?.relativePath || activeFileId || "main.tex";
+      const defaultFile = activeFileRelativePath || activeFileId || "main.tex";
       const parsed = parseCompileErrors(compileError, defaultFile);
       parsed.forEach((err, idx) => {
         list.push({
@@ -121,7 +121,7 @@ export const ProblemsDock: React.FC<ProblemsDockProps> = ({
     }
 
     return list;
-  }, [typstDiags, compileError, activeFileId, files]);
+  }, [typstDiags, compileError, activeFileId, activeFileRelativePath]);
 
   const filteredDiagnostics = useMemo(() => {
     return allDiagnostics.filter((d) => {

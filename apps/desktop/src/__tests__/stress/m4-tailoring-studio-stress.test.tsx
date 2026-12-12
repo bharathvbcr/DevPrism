@@ -108,11 +108,13 @@ describe("Milestone 4 Feature 16 Adversarial Stress Suite", () => {
           name: "main.typ",
           relativePath: "main.typ",
           absolutePath: "/projects/stress-resume/main.typ",
-          content: "= Master Resume\n- Initial experience bullet",
           type: "typst",
           isDirty: false,
         },
       ],
+      fileContents: {
+        "main.typ": "= Master Resume\n- Initial experience bullet",
+      },
       activeFileId: "main.typ",
     });
 

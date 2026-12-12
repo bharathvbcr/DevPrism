@@ -121,11 +121,13 @@ describe("Tailoring Studio Components", () => {
           name: "main.typ",
           relativePath: "main.typ",
           absolutePath: "/projects/resume/main.typ",
-          content: "= Master Resume\n- Built software systems for payments",
           type: "typst",
           isDirty: false,
         },
       ],
+      fileContents: {
+        "main.typ": "= Master Resume\n- Built software systems for payments",
+      },
       activeFileId: "main.typ",
     });
 
@@ -455,7 +457,7 @@ describe("Tailoring Studio Components", () => {
           }),
         );
         const docState = useDocumentStore.getState();
-        expect(docState.files[0].content).toBe(
+        expect(docState.fileContents[docState.files[0].id]).toBe(
           "= Tailored Resume\n- Architected distributed payment rails with sub-5ms p99 latency",
         );
       });
@@ -571,11 +573,14 @@ describe("Tailoring Studio Components", () => {
             name: "main.typ",
             relativePath: "main.typ",
             absolutePath: "/projects/resume/main.typ",
-            content: "= Master Resume Document\n- Standard un-tailored bullet",
             type: "typst",
             isDirty: false,
           },
         ],
+        fileContents: {
+          "main.typ":
+            "= Master Resume Document\n- Standard un-tailored bullet",
+        },
         activeFileId: "main.typ",
       });
 
@@ -655,7 +660,7 @@ describe("Tailoring Studio Components", () => {
         docState.files.find((f) => f.id === docState.activeFileId) ||
         docState.files[0];
       expect(activeFile).toBeDefined();
-      expect(activeFile.content).toBe(tailoredContent);
+      expect(docState.fileContents[activeFile.id]).toBe(tailoredContent);
       expect(writeTextFile).toHaveBeenCalledWith(
         expect.stringContaining("main.typ"),
         tailoredContent,

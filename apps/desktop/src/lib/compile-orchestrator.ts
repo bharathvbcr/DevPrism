@@ -73,12 +73,17 @@ function isUpToDate(state: DocumentState, rootId: string): boolean {
  */
 function editCannotReachRoot(state: DocumentState, rootId: string): boolean {
   return (
-    hasPinnedCompileRoot(state.projectRoot ?? "", state.files) &&
+    hasPinnedCompileRoot(
+      state.projectRoot ?? "",
+      state.files,
+      state.fileContents,
+    ) &&
     Boolean(state.lastEditedFileId) &&
     !fileAffectsCompileRoot(
       state.lastEditedFileId as string,
       rootId,
       state.files,
+      state.fileContents,
     )
   );
 }

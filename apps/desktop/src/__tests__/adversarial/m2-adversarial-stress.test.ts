@@ -234,15 +234,17 @@ describe("Milestone 2 Adversarial Stress Testing", () => {
           absolutePath: "/project/chapter1.typ",
           type: "typst",
           isDirty: false,
-          content: [
-            "= Introduction <intro>",
-            "== Background <sec:background_2024>",
-            "Refer to <eq:euler-formula>.",
-          ].join("\n"),
         },
       ];
+      const fileContents = {
+        f1: [
+          "= Introduction <intro>",
+          "== Background <sec:background_2024>",
+          "Refer to <eq:euler-formula>.",
+        ].join("\n"),
+      };
 
-      const completions = getTypstCompletions("@", files);
+      const completions = getTypstCompletions("@", files, fileContents);
       expect(completions.some((c) => c.label === "@intro")).toBe(true);
       expect(completions.some((c) => c.label === "@sec:background_2024")).toBe(
         true,
@@ -261,25 +263,27 @@ describe("Milestone 2 Adversarial Stress Testing", () => {
           absolutePath: "/project/refs.bib",
           type: "bib",
           isDirty: false,
-          content: [
-            "@article{knuth1984tex,",
-            "  author = {Donald E. Knuth},",
-            "  title = {The TeXbook},",
-            "  year = {1984}",
-            "}",
-            "@book{lamport1994latex,",
-            "  author = {Leslie Lamport},",
-            "  title = {LaTeX: A Document Preparation System},",
-            "  year = {1994}",
-            "}",
-          ].join("\n"),
         },
       ];
+      const fileContents = {
+        b1: [
+          "@article{knuth1984tex,",
+          "  author = {Donald E. Knuth},",
+          "  title = {The TeXbook},",
+          "  year = {1984}",
+          "}",
+          "@book{lamport1994latex,",
+          "  author = {Leslie Lamport},",
+          "  title = {LaTeX: A Document Preparation System},",
+          "  year = {1994}",
+          "}",
+        ].join("\n"),
+      };
 
-      const knuthHits = getTypstCompletions("@knuth", files);
+      const knuthHits = getTypstCompletions("@knuth", files, fileContents);
       expect(knuthHits.some((c) => c.label === "@knuth1984tex")).toBe(true);
 
-      const lamportHits = getTypstCompletions("@lamport", files);
+      const lamportHits = getTypstCompletions("@lamport", files, fileContents);
       expect(lamportHits.some((c) => c.label === "@lamport1994latex")).toBe(
         true,
       );
@@ -294,11 +298,13 @@ describe("Milestone 2 Adversarial Stress Testing", () => {
           absolutePath: "/project/broken.bib",
           type: "bib",
           isDirty: false,
-          content: "@article{broken-entry\nno closing brace or comma",
         },
       ];
+      const fileContents = {
+        b2: "@article{broken-entry\nno closing brace or comma",
+      };
 
-      expect(() => getTypstCompletions("@", files)).not.toThrow();
+      expect(() => getTypstCompletions("@", files, fileContents)).not.toThrow();
     });
   });
 

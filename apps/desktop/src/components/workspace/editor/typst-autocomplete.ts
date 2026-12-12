@@ -479,18 +479,22 @@ export const TYPST_SYMBOLS: Completion[] = [
  * - `<label>` from all project .typ files
  * - BibTeX citation keys from all project .bib files
  */
-function collectDynamicLabels(files: ProjectFile[]): Completion[] {
+function collectDynamicLabels(
+  files: ProjectFile[],
+  fileContents: Record<string, string>,
+): Completion[] {
   const completions: Completion[] = [];
   const seenLabels = new Set<string>();
 
   for (const f of files) {
-    if (!f.content) continue;
+    const content = fileContents[f.id];
+    if (!content) continue;
 
     // 1. Typst labels: <my-label>
     if (f.type === "typst" || f.name.endsWith(".typ")) {
       const labelRegex = /<([a-zA-Z0-9_\-:]+)>/g;
       let m: RegExpExecArray | null;
-      while ((m = labelRegex.exec(f.content)) !== null) {
+      while ((m = labelRegex.exec(content)) !== null) {
         const lbl = m[1];
         if (!seenLabels.has(lbl)) {
           seenLabels.add(lbl);
@@ -508,7 +512,7 @@ function collectDynamicLabels(files: ProjectFile[]): Completion[] {
     // 2. BibTeX citations from .bib files
     if (f.type === "bib" || f.name.endsWith(".bib")) {
       try {
-        const entries = parseBibFile(f.content);
+        const entries = parseBibFile(content);
         for (const entry of entries) {
           if (!seenLabels.has(entry.key)) {
             seenLabels.add(entry.key);
@@ -536,9 +540,11 @@ function collectDynamicLabels(files: ProjectFile[]): Completion[] {
 export function getTypstCompletions(
   prefix: string,
   files: ProjectFile[] = [],
+  fileContents?: Record<string, string>,
 ): Completion[] {
+  const contents = fileContents ?? useDocumentStore.getState().fileContents;
   const norm = prefix.toLowerCase();
-  const dynamic = collectDynamicLabels(files);
+  const dynamic = collectDynamicLabels(files, contents);
   const pool = [
     ...TYPST_FUNCTIONS,
     ...TYPST_KEYWORDS,
@@ -612,8 +618,8 @@ export function typstCompletionSource(
   // 3. References / Citations: @...
   const refMatch = context.matchBefore(/@[a-zA-Z0-9_\-:]*/);
   if (refMatch) {
-    const docFiles = useDocumentStore.getState().files;
-    const dynamicLabels = collectDynamicLabels(docFiles);
+    const { files: docFiles, fileContents } = useDocumentStore.getState();
+    const dynamicLabels = collectDynamicLabels(docFiles, fileContents);
     const query = refMatch.text.toLowerCase();
     const options = dynamicLabels.filter((c) =>
       c.label.toLowerCase().startsWith(query),

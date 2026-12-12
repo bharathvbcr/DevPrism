@@ -56,8 +56,6 @@ export interface ProjectFile {
   relativePath: string;
   absolutePath: string;
   type: ProjectFileType;
-  content?: string;
-  dataUrl?: string;
   isDirty: boolean;
   /** File size in bytes (from stat). Used to skip auto-loading large files. */
   fileSize?: number;
@@ -95,6 +93,10 @@ export function clearPdfBytesCache() {
 export interface DocumentState {
   projectRoot: string | null;
   files: ProjectFile[];
+  /** Mutable text contents keyed by file id, kept outside ProjectFile so edits don't clone `files`. */
+  fileContents: Record<string, string>;
+  /** On-demand image preview data URLs keyed by file id. */
+  imageDataUrls: Record<string, string>;
   folders: string[];
   activeFileId: string;
   cursorPosition: number;
@@ -142,7 +144,12 @@ export interface DocumentState {
   setActiveFile: (id: string) => void;
   /** Switch the PDF preview to a compile root without changing the active editor file. */
   setPreviewRoot: (rootId: string) => void;
-  addFile: (file: Omit<ProjectFile, "id" | "isDirty">) => string;
+  addFile: (
+    file: Omit<ProjectFile, "id" | "isDirty"> & {
+      content?: string;
+      dataUrl?: string;
+    },
+  ) => string;
   deleteFile: (id: string) => Promise<void>;
   deleteFolder: (folderPath: string) => Promise<void>;
   renameFile: (id: string, name: string) => void;
@@ -213,6 +220,19 @@ function getActiveFile(state: { files: ProjectFile[]; activeFileId: string }) {
   return state.files.find((f) => f.id === state.activeFileId);
 }
 
+/** Read a file's text content from the document store by id. */
+export function getFileContent(id: string): string | undefined {
+  return useDocumentStore.getState().fileContents[id];
+}
+
+/** Read a file's text content from a given DocumentState snapshot by id. */
+export function getFileContentFromState(
+  state: Pick<DocumentState, "fileContents">,
+  id: string,
+): string | undefined {
+  return state.fileContents[id];
+}
+
 /**
  * Resolve the root .tex file for compilation.
  *
@@ -223,12 +243,18 @@ function getActiveFile(state: { files: ProjectFile[]; activeFileId: string }) {
  * 4. Any other .tex file in the project that contains `\documentclass`
  * 5. Fallback: the active file itself
  */
-export function resolveTexRoot(fileId: string, files: ProjectFile[]): string {
+export function resolveTexRoot(
+  fileId: string,
+  files: ProjectFile[],
+  fileContents?: Record<string, string>,
+): string {
+  const contents = fileContents ?? useDocumentStore.getState().fileContents;
   const file = files.find((f) => f.id === fileId);
-  if (!file || file.type !== "tex" || !file.content) return fileId;
+  const fileContent = contents[fileId];
+  if (!file || file.type !== "tex" || !fileContent) return fileId;
 
   // 1. Check for % !TEX root magic comment
-  const lines = file.content.split("\n").slice(0, 20);
+  const lines = fileContent.split("\n").slice(0, 20);
   for (const line of lines) {
     const match = line.match(/^%\s*!TEX\s+root\s*=\s*(.+)/i);
     if (match) {
@@ -241,32 +267,58 @@ export function resolveTexRoot(fileId: string, files: ProjectFile[]): string {
   }
 
   // 2. If the current file contains \documentclass, it is a root file
-  if (/\\documentclass[\s{[]/.test(file.content)) {
+  if (/\\documentclass[\s{[]/.test(fileContent)) {
     return fileId;
   }
 
   // 3. Look for main.tex or document.tex with \documentclass
-  const wellKnown = files.find(
-    (f) =>
-      (f.name === "main.tex" || f.name === "document.tex") &&
-      f.type === "tex" &&
-      f.content &&
-      /\\documentclass[\s{[]/.test(f.content),
-  );
+  const wellKnown = files.find((f) => {
+    if ((f.name !== "main.tex" && f.name !== "document.tex") || f.type !== "tex")
+      return false;
+    const c = contents[f.id];
+    return Boolean(c && /\\documentclass[\s{[]/.test(c));
+  });
   if (wellKnown) return wellKnown.id;
 
   // 4. Any .tex file with \documentclass
-  const anyRoot = files.find(
-    (f) =>
-      f.type === "tex" &&
-      f.id !== fileId &&
-      f.content &&
-      /\\documentclass[\s{[]/.test(f.content),
-  );
+  const anyRoot = files.find((f) => {
+    if (f.type !== "tex" || f.id === fileId) return false;
+    const c = contents[f.id];
+    return Boolean(c && /\\documentclass[\s{[]/.test(c));
+  });
   if (anyRoot) return anyRoot.id;
 
   // 5. Fallback: the active file itself
   return fileId;
+}
+
+/** Re-key a Record entry when a file is renamed/moved. */
+function migrateRecordKey<V>(
+  record: Record<string, V>,
+  oldKey: string,
+  newKey: string,
+): Record<string, V> {
+  if (!(oldKey in record)) return record;
+  const copy = { ...record };
+  const val = copy[oldKey];
+  delete copy[oldKey];
+  copy[newKey] = val;
+  return copy;
+}
+
+/** Remove one or more keys from a Record, returning the same object if none existed. */
+function omitRecordKeys<V>(
+  record: Record<string, V>,
+  keys: Iterable<string>,
+): Record<string, V> {
+  let copy: Record<string, V> | null = null;
+  for (const key of keys) {
+    if (key in record) {
+      if (!copy) copy = { ...record };
+      delete copy[key];
+    }
+  }
+  return copy ?? record;
 }
 
 /** Re-key the external PDF bytes cache when a file is renamed/moved. */
@@ -419,7 +471,7 @@ function scheduleAutoSave() {
     if (!store) return;
     const state = store.getState();
     const dirtyFiles = state.files.filter(
-      (f) => f.isDirty && f.content != null,
+      (f) => f.isDirty && state.fileContents[f.id] != null,
     );
     if (dirtyFiles.length > 0) {
       await state.saveAllFiles();
@@ -430,6 +482,8 @@ function scheduleAutoSave() {
 export const useDocumentStore = create<DocumentState>()((set, get) => ({
   projectRoot: null,
   files: [],
+  fileContents: {},
+  imageDataUrls: {},
   folders: [],
   activeFileId: "",
   cursorPosition: 0,
@@ -480,14 +534,15 @@ export const useDocumentStore = create<DocumentState>()((set, get) => ({
       return !isLargeNonEssential;
     });
     const TEXT_READ_CONCURRENCY = 8;
+    const loadedContents: Record<string, string> = {};
     let readCursor = 0;
     const readWorker = async () => {
       while (readCursor < loadableTextFiles.length) {
         const pf = loadableTextFiles[readCursor++];
         try {
-          pf.content = await readTexFileContent(pf.absolutePath);
+          loadedContents[pf.id] = await readTexFileContent(pf.absolutePath);
         } catch {
-          pf.content = "";
+          loadedContents[pf.id] = "";
         }
       }
     };
@@ -538,6 +593,8 @@ export const useDocumentStore = create<DocumentState>()((set, get) => ({
     set({
       projectRoot: rootPath,
       files: projectFiles,
+      fileContents: loadedContents,
+      imageDataUrls: {},
       folders: fsFolders,
       activeFileId:
         firstPinnedTex?.id || mainTex?.id || projectFiles[0]?.id || "",
@@ -554,9 +611,14 @@ export const useDocumentStore = create<DocumentState>()((set, get) => ({
     });
 
     const opened = get();
-    if (hasPinnedCompileRoot(rootPath, projectFiles)) {
+    if (hasPinnedCompileRoot(rootPath, projectFiles, opened.fileContents)) {
       get().setPreviewRoot(
-        resolvePreviewCompileRoot(rootPath, opened.activeFileId, projectFiles),
+        resolvePreviewCompileRoot(
+          rootPath,
+          opened.activeFileId,
+          projectFiles,
+          opened.fileContents,
+        ),
       );
     }
 
@@ -602,8 +664,9 @@ export const useDocumentStore = create<DocumentState>()((set, get) => ({
     }
 
     await state.saveAllFiles();
-    const dirtyFiles = get().files.filter(
-      (f) => f.isDirty && f.content != null,
+    const afterSaveState = get();
+    const dirtyFiles = afterSaveState.files.filter(
+      (f) => f.isDirty && afterSaveState.fileContents[f.id] != null,
     );
     if (dirtyFiles.length > 0) {
       throw new Error("Save failed. Please save changes before renaming.");
@@ -666,6 +729,8 @@ export const useDocumentStore = create<DocumentState>()((set, get) => ({
     set({
       projectRoot: null,
       files: [],
+      fileContents: {},
+      imageDataUrls: {},
       folders: [],
       activeFileId: "",
       pdfRevision: 0,
@@ -712,7 +777,7 @@ export const useDocumentStore = create<DocumentState>()((set, get) => ({
 
     // When a compile/preview target is pinned, keep showing that PDF while the
     // user edits other .tex files (e.g. \\input chapters).
-    if (hasPinnedCompileRoot(state.projectRoot, state.files)) {
+    if (hasPinnedCompileRoot(state.projectRoot, state.files, state.fileContents)) {
       set({
         activeFileId: id,
         selectionRange: null,
@@ -720,7 +785,7 @@ export const useDocumentStore = create<DocumentState>()((set, get) => ({
       return;
     }
 
-    const rootId = resolveTexRoot(id, state.files);
+    const rootId = resolveTexRoot(id, state.files, state.fileContents);
     const newPdfRootId = _pdfBytesCache.has(rootId) ? rootId : null;
     const pdfRootChanged = newPdfRootId !== _currentPdfRootId;
     _currentPdfRootId = newPdfRootId;
@@ -759,8 +824,15 @@ export const useDocumentStore = create<DocumentState>()((set, get) => ({
 
   addFile: (file) => {
     const id = file.relativePath;
+    const { content, dataUrl, ...meta } = file;
     set((state) => ({
-      files: [...state.files, { ...file, id, isDirty: false }],
+      files: [...state.files, { ...meta, id, isDirty: false }],
+      ...(content !== undefined
+        ? { fileContents: { ...state.fileContents, [id]: content } }
+        : {}),
+      ...(dataUrl !== undefined
+        ? { imageDataUrls: { ...state.imageDataUrls, [id]: dataUrl } }
+        : {}),
       activeFileId: id,
     }));
     return id;
@@ -790,12 +862,22 @@ export const useDocumentStore = create<DocumentState>()((set, get) => ({
     compileErrorCache.delete(id);
     lastCompiledGenerations.delete(id);
     compiledPageCounts.delete(id);
+    const nextFileContents = omitRecordKeys(state.fileContents, [id]);
     // If the deleted file was active, show the new active file's cached PDF
     const switchingActive = state.activeFileId === id;
-    const previewRootId = hasPinnedCompileRoot(state.projectRoot, newFiles)
-      ? resolvePreviewCompileRoot(state.projectRoot, newActiveId, newFiles)
+    const previewRootId = hasPinnedCompileRoot(
+      state.projectRoot,
+      newFiles,
+      nextFileContents,
+    )
+      ? resolvePreviewCompileRoot(
+          state.projectRoot,
+          newActiveId,
+          newFiles,
+          nextFileContents,
+        )
       : switchingActive
-        ? resolveTexRoot(newActiveId, newFiles)
+        ? resolveTexRoot(newActiveId, newFiles, nextFileContents)
         : undefined;
     if (switchingActive && previewRootId) {
       _currentPdfRootId = _pdfBytesCache.has(previewRootId)
@@ -804,6 +886,8 @@ export const useDocumentStore = create<DocumentState>()((set, get) => ({
     }
     set((s) => ({
       files: newFiles,
+      fileContents: omitRecordKeys(s.fileContents, [id]),
+      imageDataUrls: omitRecordKeys(s.imageDataUrls, [id]),
       activeFileId: newActiveId,
       compileErrorCache,
       lastCompiledGenerations,
@@ -854,12 +938,13 @@ export const useDocumentStore = create<DocumentState>()((set, get) => ({
     }
 
     const removedIds = new Set(filesToRemove.map((f) => f.id));
+    const nextFileContents = omitRecordKeys(state.fileContents, removedIds);
     const newActiveId = removedIds.has(state.activeFileId)
       ? remainingFiles[0].id
       : state.activeFileId;
     const switchingActive = newActiveId !== state.activeFileId;
     const newRootId = switchingActive
-      ? resolveTexRoot(newActiveId, remainingFiles)
+      ? resolveTexRoot(newActiveId, remainingFiles, nextFileContents)
       : undefined;
     if (switchingActive && newRootId) {
       _currentPdfRootId = _pdfBytesCache.has(newRootId) ? newRootId : null;
@@ -872,6 +957,8 @@ export const useDocumentStore = create<DocumentState>()((set, get) => ({
 
     set((s) => ({
       files: remainingFiles,
+      fileContents: omitRecordKeys(s.fileContents, removedIds),
+      imageDataUrls: omitRecordKeys(s.imageDataUrls, removedIds),
       folders: newFolders,
       activeFileId: newActiveId,
       compileErrorCache,
@@ -933,6 +1020,8 @@ export const useDocumentStore = create<DocumentState>()((set, get) => ({
               }
             : f,
         ),
+        fileContents: migrateRecordKey(s.fileContents, id, newRelativePath),
+        imageDataUrls: migrateRecordKey(s.imageDataUrls, id, newRelativePath),
         activeFileId: isActive ? newRelativePath : s.activeFileId,
         compileErrorCache,
         lastCompiledGenerations,
@@ -944,20 +1033,29 @@ export const useDocumentStore = create<DocumentState>()((set, get) => ({
 
   updateFileContent: (id, content) => {
     flushPendingEditorEdits();
-    set((state) => ({
-      files: state.files.map((f) =>
-        f.id === id ? { ...f, content, isDirty: true } : f,
-      ),
-      contentGeneration: state.contentGeneration + 1,
-      lastEditedFileId: id,
-    }));
+    set((state) => {
+      const target = state.files.find((f) => f.id === id);
+      const needsDirtyTransition = target !== undefined && !target.isDirty;
+      return {
+        ...(needsDirtyTransition
+          ? {
+              files: state.files.map((f) =>
+                f.id === id ? { ...f, isDirty: true } : f,
+              ),
+            }
+          : {}),
+        fileContents: { ...state.fileContents, [id]: content },
+        contentGeneration: state.contentGeneration + 1,
+        lastEditedFileId: id,
+      };
+    });
     useEditorTabsStore.getState().setDirty(id, true);
     scheduleAutoSave();
   },
 
   updateImageDataUrl: (id, dataUrl) => {
     set((state) => ({
-      files: state.files.map((f) => (f.id === id ? { ...f, dataUrl } : f)),
+      imageDataUrls: { ...state.imageDataUrls, [id]: dataUrl },
     }));
   },
 
@@ -1045,18 +1143,25 @@ export const useDocumentStore = create<DocumentState>()((set, get) => ({
     if (!activeFile || activeFile.type === "image" || activeFile.type === "pdf")
       return;
 
-    const content = activeFile.content ?? "";
+    const content = state.fileContents[activeFile.id] ?? "";
     const { cursorPosition } = state;
     const newContent =
       content.slice(0, cursorPosition) + text + content.slice(cursorPosition);
 
-    set({
-      files: state.files.map((f) =>
-        f.id === activeFile.id
-          ? { ...f, content: newContent, isDirty: true }
-          : f,
-      ),
-      cursorPosition: cursorPosition + text.length,
+    set((s) => {
+      const target = s.files.find((f) => f.id === activeFile.id);
+      const needsDirtyTransition = target !== undefined && !target.isDirty;
+      return {
+        ...(needsDirtyTransition
+          ? {
+              files: s.files.map((f) =>
+                f.id === activeFile.id ? { ...f, isDirty: true } : f,
+              ),
+            }
+          : {}),
+        fileContents: { ...s.fileContents, [activeFile.id]: newContent },
+        cursorPosition: cursorPosition + text.length,
+      };
     });
   },
 
@@ -1067,16 +1172,23 @@ export const useDocumentStore = create<DocumentState>()((set, get) => ({
     if (!activeFile || activeFile.type === "image" || activeFile.type === "pdf")
       return;
 
-    const content = activeFile.content ?? "";
+    const content = state.fileContents[activeFile.id] ?? "";
     const newContent = content.slice(0, start) + text + content.slice(end);
 
-    set({
-      files: state.files.map((f) =>
-        f.id === activeFile.id
-          ? { ...f, content: newContent, isDirty: true }
-          : f,
-      ),
-      cursorPosition: start + text.length,
+    set((s) => {
+      const target = s.files.find((f) => f.id === activeFile.id);
+      const needsDirtyTransition = target !== undefined && !target.isDirty;
+      return {
+        ...(needsDirtyTransition
+          ? {
+              files: s.files.map((f) =>
+                f.id === activeFile.id ? { ...f, isDirty: true } : f,
+              ),
+            }
+          : {}),
+        fileContents: { ...s.fileContents, [activeFile.id]: newContent },
+        cursorPosition: start + text.length,
+      };
     });
   },
 
@@ -1087,16 +1199,23 @@ export const useDocumentStore = create<DocumentState>()((set, get) => ({
     if (!activeFile || activeFile.type === "image" || activeFile.type === "pdf")
       return false;
 
-    const content = activeFile.content ?? "";
+    const content = state.fileContents[activeFile.id] ?? "";
     if (!content.includes(find)) return false;
 
     const newContent = content.replace(find, replace);
-    set({
-      files: state.files.map((f) =>
-        f.id === activeFile.id
-          ? { ...f, content: newContent, isDirty: true }
-          : f,
-      ),
+    set((s) => {
+      const target = s.files.find((f) => f.id === activeFile.id);
+      const needsDirtyTransition = target !== undefined && !target.isDirty;
+      return {
+        ...(needsDirtyTransition
+          ? {
+              files: s.files.map((f) =>
+                f.id === activeFile.id ? { ...f, isDirty: true } : f,
+              ),
+            }
+          : {}),
+        fileContents: { ...s.fileContents, [activeFile.id]: newContent },
+      };
     });
     return true;
   },
@@ -1106,13 +1225,15 @@ export const useDocumentStore = create<DocumentState>()((set, get) => ({
   saveFile: async (id) => {
     const state = get();
     const file = state.files.find((f) => f.id === id);
-    if (!file || !file.isDirty || file.content == null) return;
+    const snapshot = state.fileContents[id];
+    if (!file || !file.isDirty || snapshot == null) return;
 
-    const snapshot = file.content;
     await writeTexFileContent(file.absolutePath, snapshot);
     set((s) => ({
       files: s.files.map((f) =>
-        f.id === id && f.content === snapshot ? { ...f, isDirty: false } : f,
+        f.id === id && s.fileContents[id] === snapshot
+          ? { ...f, isDirty: false }
+          : f,
       ),
     }));
     useEditorTabsStore.getState().setDirty(id, false);
@@ -1121,9 +1242,11 @@ export const useDocumentStore = create<DocumentState>()((set, get) => ({
   saveAllFiles: async () => {
     const state = get();
     const dirtyFiles = state.files.filter(
-      (f) => f.isDirty && f.content != null,
+      (f) => f.isDirty && state.fileContents[f.id] != null,
     );
-    const snapshots = new Map(dirtyFiles.map((f) => [f.id, f.content!]));
+    const snapshots = new Map(
+      dirtyFiles.map((f) => [f.id, state.fileContents[f.id]!]),
+    );
     const results = await Promise.allSettled(
       dirtyFiles.map((f) =>
         writeTexFileContent(f.absolutePath, snapshots.get(f.id)!),
@@ -1138,7 +1261,7 @@ export const useDocumentStore = create<DocumentState>()((set, get) => ({
     if (savedIds.size > 0) {
       set((s) => ({
         files: s.files.map((f) =>
-          savedIds.has(f.id) && snapshots.get(f.id) === f.content
+          savedIds.has(f.id) && snapshots.get(f.id) === s.fileContents[f.id]
             ? { ...f, isDirty: false }
             : f,
         ),
@@ -1189,10 +1312,12 @@ export const useDocumentStore = create<DocumentState>()((set, get) => ({
           relativePath,
           absolutePath: fullPath,
           type,
-          content: type !== "image" ? content : undefined,
           isDirty: false,
         },
       ],
+      ...(type !== "image"
+        ? { fileContents: { ...s.fileContents, [relativePath]: content } }
+        : {}),
       activeFileId: relativePath,
     }));
   },
@@ -1280,6 +1405,16 @@ export const useDocumentStore = create<DocumentState>()((set, get) => ({
               }
             : f,
         ),
+        fileContents: migrateRecordKey(
+          s.fileContents,
+          fileId,
+          newRelativePath,
+        ),
+        imageDataUrls: migrateRecordKey(
+          s.imageDataUrls,
+          fileId,
+          newRelativePath,
+        ),
         activeFileId:
           s.activeFileId === fileId ? newRelativePath : s.activeFileId,
         compileErrorCache,
@@ -1316,17 +1451,27 @@ export const useDocumentStore = create<DocumentState>()((set, get) => ({
 
     if (file.type === "tex" || file.type === "typst" || file.type === "bib") {
       const content = await readTexFileContent(file.absolutePath);
-      set((s) => ({
-        files: s.files.map((f) =>
-          f.id === file.id ? { ...f, content, isDirty: false } : f,
-        ),
-        contentGeneration: s.contentGeneration + 1,
-      }));
+      set((s) => {
+        const current = s.files.find((f) => f.id === file.id);
+        const needsCleanTransition = current !== undefined && current.isDirty;
+        return {
+          ...(needsCleanTransition
+            ? {
+                files: s.files.map((f) =>
+                  f.id === file.id ? { ...f, isDirty: false } : f,
+                ),
+              }
+            : {}),
+          fileContents: { ...s.fileContents, [file.id]: content },
+          contentGeneration: s.contentGeneration + 1,
+        };
+      });
     }
   },
 
   refreshFiles: async () => {
-    const { projectRoot, files, activeFileId } = get();
+    const { projectRoot, files, fileContents, imageDataUrls, activeFileId } =
+      get();
     if (!projectRoot) return;
 
     const { files: fsFiles, folders: fsFolders } =
@@ -1335,28 +1480,40 @@ export const useDocumentStore = create<DocumentState>()((set, get) => ({
     const diskPaths = new Set(fsFiles.map((f) => f.relativePath));
 
     const merged: ProjectFile[] = [];
+    const nextFileContents: Record<string, string> = {};
+    const nextImageDataUrls: Record<string, string> = {};
 
     for (const fsFile of fsFiles) {
       const existing = existingMap.get(fsFile.relativePath);
 
       if (existing) {
+        if (imageDataUrls[existing.id] !== undefined) {
+          nextImageDataUrls[existing.id] = imageDataUrls[existing.id];
+        }
         // Existing file — reload content from disk unless the user has unsaved edits
         if (existing.isDirty) {
           merged.push(existing);
+          if (fileContents[existing.id] !== undefined) {
+            nextFileContents[existing.id] = fileContents[existing.id];
+          }
         } else {
           const updated = { ...existing, fileSize: fsFile.fileSize };
+          const prevContent = fileContents[existing.id];
           if (isTextContent(updated.type)) {
             const isLargeNonEssential =
               updated.type === "other" &&
               fsFile.fileSize > LARGE_FILE_THRESHOLD;
             // Only reload if it was previously loaded (not a skipped large file)
-            if (!isLargeNonEssential || updated.content !== undefined) {
+            if (!isLargeNonEssential || prevContent !== undefined) {
               try {
-                updated.content = await readTexFileContent(
+                nextFileContents[updated.id] = await readTexFileContent(
                   updated.absolutePath,
                 );
               } catch {
                 /* keep previous content */
+                if (prevContent !== undefined) {
+                  nextFileContents[updated.id] = prevContent;
+                }
               }
             }
           }
@@ -1377,7 +1534,7 @@ export const useDocumentStore = create<DocumentState>()((set, get) => ({
           pf.type === "other" && fsFile.fileSize > LARGE_FILE_THRESHOLD;
         if (isTextContent(pf.type) && !isLargeNonEssential) {
           try {
-            pf.content = await readTexFileContent(pf.absolutePath);
+            nextFileContents[pf.id] = await readTexFileContent(pf.absolutePath);
           } catch {
             /* skip unreadable */
           }
@@ -1391,6 +1548,9 @@ export const useDocumentStore = create<DocumentState>()((set, get) => ({
     for (const f of files) {
       if (!diskPaths.has(f.relativePath) && f.isDirty) {
         merged.push(f);
+        if (fileContents[f.id] !== undefined) {
+          nextFileContents[f.id] = fileContents[f.id];
+        }
       }
     }
 
@@ -1400,6 +1560,8 @@ export const useDocumentStore = create<DocumentState>()((set, get) => ({
 
     set((s) => ({
       files: merged,
+      fileContents: nextFileContents,
+      imageDataUrls: nextImageDataUrls,
       folders: fsFolders,
       activeFileId: newActiveId,
       contentGeneration: s.contentGeneration + 1,
@@ -1409,15 +1571,15 @@ export const useDocumentStore = create<DocumentState>()((set, get) => ({
   loadFileContent: async (id) => {
     const state = get();
     const file = state.files.find((f) => f.id === id);
-    if (!file || file.content !== undefined) return; // already loaded
+    if (!file || state.fileContents[id] !== undefined) return; // already loaded
     try {
       const content = await readTexFileContent(file.absolutePath);
       set((s) => ({
-        files: s.files.map((f) => (f.id === id ? { ...f, content } : f)),
+        fileContents: { ...s.fileContents, [id]: content },
       }));
     } catch {
       set((s) => ({
-        files: s.files.map((f) => (f.id === id ? { ...f, content: "" } : f)),
+        fileContents: { ...s.fileContents, [id]: "" },
       }));
     }
   },
@@ -1428,8 +1590,8 @@ export const useDocumentStore = create<DocumentState>()((set, get) => ({
   },
 
   get content() {
-    const activeFile = getActiveFile(get());
-    return activeFile?.content ?? "";
+    const state = get();
+    return state.fileContents[state.activeFileId] ?? "";
   },
 
   setFileName: (name) => {
@@ -1442,12 +1604,20 @@ export const useDocumentStore = create<DocumentState>()((set, get) => ({
   },
 
   setContent: (content) => {
-    const state = get();
-    set({
-      files: state.files.map((f) =>
-        f.id === state.activeFileId ? { ...f, content, isDirty: true } : f,
-      ),
-      contentGeneration: state.contentGeneration + 1,
+    set((state) => {
+      const target = state.files.find((f) => f.id === state.activeFileId);
+      const needsDirtyTransition = target !== undefined && !target.isDirty;
+      return {
+        ...(needsDirtyTransition
+          ? {
+              files: state.files.map((f) =>
+                f.id === state.activeFileId ? { ...f, isDirty: true } : f,
+              ),
+            }
+          : {}),
+        fileContents: { ...state.fileContents, [state.activeFileId]: content },
+        contentGeneration: state.contentGeneration + 1,
+      };
     });
     scheduleAutoSave();
   },

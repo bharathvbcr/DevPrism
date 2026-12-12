@@ -567,18 +567,19 @@ export class EditorTabsStore {
  * to satisfy multi-tab compilation without disk saves.
  */
 export function buildMultiTabCompileOverlay(): Record<string, string> {
-  const docFiles = useDocumentStore.getState().files;
+  const { files: docFiles, fileContents } = useDocumentStore.getState();
   const dirtyTabIds = new Set(useEditorTabsStore.getState().dirtyTabIds);
   const overlay: Record<string, string> = {};
 
   for (const file of docFiles) {
+    const content = fileContents[file.id];
     if (
       (file.isDirty ||
         dirtyTabIds.has(file.id) ||
         dirtyTabIds.has(file.relativePath)) &&
-      typeof file.content === "string"
+      typeof content === "string"
     ) {
-      overlay[file.relativePath] = file.content;
+      overlay[file.relativePath] = content;
     }
   }
   return overlay;

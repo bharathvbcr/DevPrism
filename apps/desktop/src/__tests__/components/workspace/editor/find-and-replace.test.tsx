@@ -91,9 +91,11 @@ function setupTexDocument(content = "alpha Beta alpha\nalphabet alpha\n") {
         absolutePath: "/mock/project/main.tex",
         type: "tex",
         isDirty: false,
-        content,
       },
     ],
+    fileContents: {
+      main_tex: content,
+    },
   });
 }
 

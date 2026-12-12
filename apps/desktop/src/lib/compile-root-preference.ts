@@ -1,4 +1,8 @@
-import { resolveTexRoot, type ProjectFile } from "@/stores/document-store";
+import {
+  resolveTexRoot,
+  useDocumentStore,
+  type ProjectFile,
+} from "@/stores/document-store";
 import {
   parseTypstImports,
   resolveTypstImport,
@@ -32,11 +36,14 @@ export function clearCompileRootPreference(projectRoot: string): void {
 export function hasPinnedCompileRoot(
   projectRoot: string | null,
   files: ProjectFile[],
+  fileContents?: Record<string, string>,
 ): boolean {
   if (!projectRoot) return false;
   const preferred = getCompileRootPreference(projectRoot);
   if (!preferred) return false;
-  return listCompileRoots(files).some((root) => root.rootId === preferred);
+  return listCompileRoots(files, fileContents).some(
+    (root) => root.rootId === preferred,
+  );
 }
 
 /**
@@ -47,15 +54,17 @@ export function resolvePreviewCompileRoot(
   projectRoot: string | null,
   activeFileId: string,
   files: ProjectFile[],
+  fileContents?: Record<string, string>,
 ): string {
-  if (hasPinnedCompileRoot(projectRoot, files)) {
+  const contents = fileContents ?? useDocumentStore.getState().fileContents;
+  if (hasPinnedCompileRoot(projectRoot, files, contents)) {
     return getCompileRootPreference(projectRoot!)!;
   }
   const active = files.find((f) => f.id === activeFileId);
   if (active?.type === "typst") {
-    return resolveTypstRoot(activeFileId, files);
+    return resolveTypstRoot(activeFileId, files, contents);
   }
-  return resolveTexRoot(activeFileId, files);
+  return resolveTexRoot(activeFileId, files, contents);
 }
 
 /** Resolve the compile target honoring the pinned preview root when set. */
@@ -63,9 +72,10 @@ export function resolveActiveCompileTarget(
   projectRoot: string | null,
   activeFileId: string,
   files: ProjectFile[],
+  fileContents?: Record<string, string>,
 ): CompileTarget | null {
   const preferred = projectRoot ? getCompileRootPreference(projectRoot) : null;
-  return resolveCompileTarget(activeFileId, files, preferred);
+  return resolveCompileTarget(activeFileId, files, preferred, fileContents);
 }
 
 const INPUT_RE =
@@ -92,7 +102,9 @@ function resolveTexInputRef(ref: string, files: ProjectFile[]): string | null {
 export function collectTransitiveTexInputs(
   rootId: string,
   files: ProjectFile[],
+  fileContents?: Record<string, string>,
 ): Set<string> {
+  const contents = fileContents ?? useDocumentStore.getState().fileContents;
   const visited = new Set<string>();
   const queue = [rootId];
   while (queue.length > 0) {
@@ -100,8 +112,9 @@ export function collectTransitiveTexInputs(
     if (visited.has(id)) continue;
     visited.add(id);
     const file = files.find((f) => f.id === id);
-    if (!file?.content || file.type !== "tex") continue;
-    for (const match of file.content.matchAll(INPUT_RE)) {
+    const content = contents[id];
+    if (!file || !content || file.type !== "tex") continue;
+    for (const match of content.matchAll(INPUT_RE)) {
       const childId = resolveTexInputRef(match[1], files);
       if (childId && !visited.has(childId)) queue.push(childId);
     }
@@ -113,7 +126,9 @@ export function collectTransitiveTexInputs(
 export function collectTransitiveTypstImports(
   rootId: string,
   files: ProjectFile[],
+  fileContents?: Record<string, string>,
 ): Set<string> {
+  const contents = fileContents ?? useDocumentStore.getState().fileContents;
   const byPath = new Map(
     files.filter((f) => f.type === "typst").map((f) => [f.relativePath, f]),
   );
@@ -124,8 +139,9 @@ export function collectTransitiveTypstImports(
     if (visited.has(id)) continue;
     visited.add(id);
     const file = files.find((f) => f.id === id);
-    if (!file?.content || file.type !== "typst") continue;
-    for (const raw of parseTypstImports(file.content)) {
+    const content = contents[id];
+    if (!file || !content || file.type !== "typst") continue;
+    for (const raw of parseTypstImports(content)) {
       const resolved = resolveTypstImport(file.relativePath, raw);
       if (!resolved) continue;
       const child = byPath.get(resolved) ?? byPath.get(`${resolved}.typ`);
@@ -143,7 +159,9 @@ export function fileAffectsCompileRoot(
   editedFileId: string,
   targetRootId: string,
   files: ProjectFile[],
+  fileContents?: Record<string, string>,
 ): boolean {
+  const contents = fileContents ?? useDocumentStore.getState().fileContents;
   if (!editedFileId) return true;
   if (editedFileId === targetRootId) return true;
 
@@ -151,22 +169,31 @@ export function fileAffectsCompileRoot(
   if (!edited) return false;
 
   if (edited.type === "tex") {
-    if (collectTransitiveTexInputs(targetRootId, files).has(editedFileId)) {
+    if (
+      collectTransitiveTexInputs(targetRootId, files, contents).has(
+        editedFileId,
+      )
+    ) {
       return true;
     }
-    return resolveTexRoot(editedFileId, files) === targetRootId;
+    return resolveTexRoot(editedFileId, files, contents) === targetRootId;
   }
 
   if (edited.type === "typst") {
-    if (collectTransitiveTypstImports(targetRootId, files).has(editedFileId)) {
+    if (
+      collectTransitiveTypstImports(targetRootId, files, contents).has(
+        editedFileId,
+      )
+    ) {
       return true;
     }
-    return resolveTypstRoot(editedFileId, files) === targetRootId;
+    return resolveTypstRoot(editedFileId, files, contents) === targetRootId;
   }
 
   const root = files.find((f) => f.id === targetRootId);
-  if (!root?.content) return false;
-  const haystack = root.content;
+  const rootContent = root ? contents[root.id] : undefined;
+  if (!rootContent) return false;
+  const haystack = rootContent;
   const bibStem =
     edited.type === "bib" ? edited.name.replace(/\.bib$/i, "") : null;
   const names = [
@@ -177,10 +204,14 @@ export function fileAffectsCompileRoot(
   ];
   if (names.some((name) => haystack.includes(name))) return true;
 
-  for (const texId of collectTransitiveTexInputs(targetRootId, files)) {
-    const tex = files.find((f) => f.id === texId);
-    if (!tex?.content) continue;
-    if (names.some((name) => tex.content!.includes(name))) return true;
+  for (const texId of collectTransitiveTexInputs(
+    targetRootId,
+    files,
+    contents,
+  )) {
+    const texContent = contents[texId];
+    if (!texContent) continue;
+    if (names.some((name) => texContent.includes(name))) return true;
   }
   return false;
 }

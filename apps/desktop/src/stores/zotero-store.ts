@@ -340,7 +340,7 @@ export const useZoteroStore = create<ZoteroState>()(
             });
           } else {
             // For "My Library", apply incremental diff
-            const currentContent = bibFile.content ?? "";
+            const currentContent = docStore.fileContents[bibFile.id] ?? "";
             const entries = parseBibEntries(currentContent);
             const newKeyMap = { ...syncInfo.keyMap };
 

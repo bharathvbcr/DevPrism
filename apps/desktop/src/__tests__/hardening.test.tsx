@@ -36,10 +36,12 @@ describe("Hardening & Ref Composition Suite", () => {
           absolutePath: "/test/project/main.tex",
           type: "tex",
           isDirty: false,
-          content:
-            "\\section{Introduction}\nSome intro text\n\\section{Methods}\nSome methods",
         },
       ],
+      fileContents: {
+        file1:
+          "\\section{Introduction}\nSome intro text\n\\section{Methods}\nSome methods",
+      },
     });
     useSettingsStore.setState({
       aiSummarize: true,

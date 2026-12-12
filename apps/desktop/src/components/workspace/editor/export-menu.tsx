@@ -111,10 +111,9 @@ export function ExportMenu() {
       // Optionally prepend an AI-generated abstract by exporting a temporary
       // copy of the root .tex — the user's source file is never modified.
       if (withAbstract && canAbstract) {
-        const rootEntry = useDocumentStore
-          .getState()
-          .files.find((f) => f.id === target.rootId);
-        const source = rootEntry?.content ?? "";
+        const docState = useDocumentStore.getState();
+        const rootEntry = docState.files.find((f) => f.id === target.rootId);
+        const source = rootEntry ? (docState.fileContents[rootEntry.id] ?? "") : "";
         if (source) {
           toast.loading("Generating AI abstract…", { id: toastId });
           let abstract = "";

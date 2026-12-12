@@ -97,10 +97,13 @@ function setMockDocumentState(overrides: Partial<any> = {}) {
         relativePath: "main.tex",
         absolutePath: "/project/main.tex",
         type: "tex",
-        content,
         isDirty: false,
       },
     ],
+    fileContents: {
+      "main.tex": content,
+    },
+    imageDataUrls: {},
     activeFileId: "main.tex",
     selectionRange: null,
     compileError: null,
@@ -173,10 +176,12 @@ describe("useClaudeChatStore.sendPrompt context assembly", () => {
           relativePath: "main.tex",
           absolutePath: "/project/main.tex",
           type: "tex",
-          content: "alpha\nbeta\ngamma\ndelta",
           isDirty: false,
         },
       ],
+      fileContents: {
+        "main.tex": "alpha\nbeta\ngamma\ndelta",
+      },
       selectionRange: { start: 6, end: 16 },
     });
 
@@ -266,10 +271,12 @@ describe("useClaudeChatStore.sendPrompt context assembly", () => {
           relativePath: "main.tex",
           absolutePath: "/project/main.tex",
           type: "tex",
-          content: "Line 1",
           isDirty: true,
         },
       ],
+      fileContents: {
+        "main.tex": "Line 1",
+      },
       saveAllFiles: vi.fn(async () => {
         // A finishing stream appends a message while sendPrompt is awaiting prep.
         useClaudeChatStore.setState((s) => ({
@@ -892,10 +899,12 @@ describe("useClaudeChatStore native agent", () => {
           relativePath: "main.tex",
           absolutePath: "/project/main.tex",
           type: "tex",
-          content: "Line 1",
           isDirty: true,
         },
       ],
+      fileContents: {
+        "main.tex": "Line 1",
+      },
       saveAllFiles: vi.fn(async () => {
         useClaudeChatStore.setState((s) => ({
           tabs: s.tabs.map((t) =>

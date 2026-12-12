@@ -33,13 +33,13 @@ import {
 } from "@/components/ui/dropdown-menu";
 
 function readJobDescriptionFromProject(): string | null {
-  const files = useDocumentStore.getState().files;
+  const { files, fileContents } = useDocumentStore.getState();
   const jdFile = files.find(
     (file) =>
       file.name.toLowerCase() === "job_description.md" ||
       file.relativePath?.toLowerCase().endsWith("/job_description.md"),
   );
-  const text = jdFile?.content?.trim();
+  const text = jdFile ? fileContents[jdFile.id]?.trim() : undefined;
   return text && text.length > 0 ? text : null;
 }
 
@@ -62,16 +62,14 @@ export function SpaceQuickActions({
 
   const aiPredictiveActions = useSettingsStore((s) => s.aiPredictiveActions);
   const { kind: spaceKind } = useSpaceFeatures();
+  const [open, setOpen] = useState(false);
   const activeFileName = useDocumentStore((s) => {
     const f = s.files.find((file) => file.id === s.activeFileId);
     return f?.name;
   });
-  const activeFileContent = useDocumentStore((s) => {
-    const f = s.files.find((file) => file.id === s.activeFileId);
-    return f?.content ?? "";
-  });
-
-  const [open, setOpen] = useState(false);
+  const activeFileContent = useDocumentStore((s) =>
+    open && aiPredictiveActions ? (s.fileContents[s.activeFileId] ?? "") : "",
+  );
   const [suggested, setSuggested] = useState<ContextSuggestion[]>([]);
   const [loading, setLoading] = useState(false);
   const debounceRef = useRef<ReturnType<typeof setTimeout> | null>(null);

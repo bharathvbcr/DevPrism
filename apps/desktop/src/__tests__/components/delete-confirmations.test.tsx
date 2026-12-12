@@ -94,11 +94,13 @@ describe("Delete confirmations and guarded TailoringStudioModal lifecycle", () =
           name: "main.typ",
           relativePath: "main.typ",
           absolutePath: "/projects/resume/main.typ",
-          content: "= Master Resume\n- Built scalable systems",
           type: "typst",
           isDirty: false,
         },
       ],
+      fileContents: {
+        "main.typ": "= Master Resume\n- Built scalable systems",
+      },
       activeFileId: "main.typ",
     });
   });

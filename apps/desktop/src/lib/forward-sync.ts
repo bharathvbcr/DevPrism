@@ -34,7 +34,7 @@ export async function triggerForwardSync(options?: {
     return false;
   }
 
-  const editorRootId = resolveTexRoot(activeFileId, files);
+  const editorRootId = resolveTexRoot(activeFileId, files, state.fileContents);
   const preferredRoot = getCompileRootPreference(projectRoot);
   if (preferredRoot && preferredRoot !== editorRootId) {
     setCompileRootPreference(projectRoot, editorRootId);
@@ -50,7 +50,7 @@ export async function triggerForwardSync(options?: {
   const line =
     options?.line ??
     (() => {
-      const content = activeFile.content ?? "";
+      const content = state.fileContents[activeFile.id] ?? "";
       const pos = Math.min(state.cursorPosition, content.length);
       const upto = content.slice(0, pos);
       return (upto.match(/\n/g) || []).length + 1;

@@ -286,16 +286,14 @@ export function EditorToolbar({
   const projectRoot = useDocumentStore((s) => s.projectRoot);
   const requestRevealInTree = useDocumentStore((s) => s.requestRevealInTree);
   const activeFileId = useDocumentStore((s) => s.activeFileId);
-  const files = useDocumentStore((s) => s.files);
   const updateFileContent = useDocumentStore((s) => s.updateFileContent);
   const activeTexContent = useDocumentStore((s) => {
     const f = s.files.find((file) => file.id === s.activeFileId);
-    return f?.type === "tex" ? (f.content ?? "") : "";
+    return f?.type === "tex" ? (s.fileContents[f.id] ?? "") : "";
   });
 
-  const isCompileRoot = useMemo(
-    () => resolveTexRoot(activeFileId, files) === activeFileId,
-    [activeFileId, files],
+  const isCompileRoot = useDocumentStore(
+    (s) => resolveTexRoot(s.activeFileId, s.files, s.fileContents) === s.activeFileId,
   );
   const currentProfile = useMemo(
     () => detectCompileProfile(activeTexContent),
@@ -418,12 +416,9 @@ export function EditorToolbar({
   };
 
   const handleProfileChange = (profileId: string) => {
-    const file = files.find((f) => f.id === activeFileId);
-    if (!file?.content) return;
-    updateFileContent(
-      activeFileId,
-      applyCompileProfile(file.content, profileId),
-    );
+    const content = useDocumentStore.getState().fileContents[activeFileId];
+    if (!content) return;
+    updateFileContent(activeFileId, applyCompileProfile(content, profileId));
   };
 
   const wrapSelection = (wrapper: string) => {

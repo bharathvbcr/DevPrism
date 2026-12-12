@@ -52,7 +52,6 @@ function makeFile(overrides: Partial<ProjectFile> = {}): ProjectFile {
     relativePath: "main.tex",
     absolutePath: "/project/main.tex",
     type: "tex",
-    content: "Hello World",
     isDirty: false,
     ...overrides,
   };
@@ -65,6 +64,8 @@ describe("useDocumentStore", () => {
     useDocumentStore.setState({
       projectRoot: "/project",
       files: [makeFile()],
+      fileContents: { "main.tex": "Hello World" },
+      imageDataUrls: {},
       folders: [],
       activeFileId: "main.tex",
       cursorPosition: 5, // after "Hello"
@@ -89,20 +90,18 @@ describe("useDocumentStore", () => {
       // Validates that getActiveFile() correctly resolves the active file
       // by confirming insertAtCursor modifies the right file's content
       useDocumentStore.getState().insertAtCursor("!");
-      const file = useDocumentStore
-        .getState()
-        .files.find((f) => f.id === "main.tex")!;
-      expect(file.content).toBe("Hello! World");
+      expect(useDocumentStore.getState().fileContents["main.tex"]).toBe(
+        "Hello! World",
+      );
     });
 
     it("returns null for nonexistent activeFileId (no-op on insert)", () => {
       useDocumentStore.setState({ activeFileId: "nonexistent" });
       useDocumentStore.getState().insertAtCursor("text");
       // Files should not be modified
-      const file = useDocumentStore
-        .getState()
-        .files.find((f) => f.id === "main.tex")!;
-      expect(file.content).toBe("Hello World");
+      expect(useDocumentStore.getState().fileContents["main.tex"]).toBe(
+        "Hello World",
+      );
     });
   });
 
@@ -210,11 +209,12 @@ describe("useDocumentStore", () => {
         "/project/main.tex",
         "/project/refs.bib",
       ]);
-      expect(state.files.find((f) => f.id === "main.tex")?.content).toBe(
+      expect(state.fileContents["main.tex"]).toBe(
         "content of /project/main.tex",
       );
       const image = state.files.find((f) => f.type === "image");
-      expect(image?.dataUrl).toBeUndefined();
+      expect(image).toBeDefined();
+      expect(state.imageDataUrls[image!.id]).toBeUndefined();
     });
   });
 
@@ -282,10 +282,10 @@ describe("useDocumentStore", () => {
         files: [
           makeFile({
             absolutePath: "/work/old/main.tex",
-            content: "dirty",
             isDirty: true,
           }),
         ],
+        fileContents: { "main.tex": "dirty" },
       });
 
       await useDocumentStore.getState().renameProject("renamed");
@@ -326,7 +326,7 @@ describe("useDocumentStore", () => {
       useDocumentStore.getState().insertAtCursor(", Beautiful");
       const state = useDocumentStore.getState();
       const file = state.files.find((f) => f.id === "main.tex")!;
-      expect(file.content).toBe("Hello, Beautiful World");
+      expect(state.fileContents["main.tex"]).toBe("Hello, Beautiful World");
       expect(file.isDirty).toBe(true);
     });
 
@@ -338,38 +338,38 @@ describe("useDocumentStore", () => {
     it("inserts at beginning when cursor is at 0", () => {
       useDocumentStore.setState({ cursorPosition: 0 });
       useDocumentStore.getState().insertAtCursor(">> ");
-      const file = useDocumentStore
-        .getState()
-        .files.find((f) => f.id === "main.tex")!;
-      expect(file.content).toBe(">> Hello World");
+      expect(useDocumentStore.getState().fileContents["main.tex"]).toBe(
+        ">> Hello World",
+      );
     });
 
     it("inserts at end when cursor is at content length", () => {
       useDocumentStore.setState({ cursorPosition: 11 }); // "Hello World".length
       useDocumentStore.getState().insertAtCursor("!");
-      const file = useDocumentStore
-        .getState()
-        .files.find((f) => f.id === "main.tex")!;
-      expect(file.content).toBe("Hello World!");
+      expect(useDocumentStore.getState().fileContents["main.tex"]).toBe(
+        "Hello World!",
+      );
     });
 
     it("does nothing for image files", () => {
       useDocumentStore.setState({
-        files: [makeFile({ type: "image", content: undefined })],
+        files: [makeFile({ type: "image" })],
+        fileContents: {},
       });
       useDocumentStore.getState().insertAtCursor("text");
-      const file = useDocumentStore.getState().files[0];
-      expect(file.content).toBeUndefined();
+      expect(useDocumentStore.getState().fileContents["main.tex"]).toBeUndefined();
     });
 
     it("handles empty content", () => {
       useDocumentStore.setState({
-        files: [makeFile({ content: "" })],
+        files: [makeFile()],
+        fileContents: { "main.tex": "" },
         cursorPosition: 0,
       });
       useDocumentStore.getState().insertAtCursor("New text");
-      const file = useDocumentStore.getState().files[0];
-      expect(file.content).toBe("New text");
+      expect(useDocumentStore.getState().fileContents["main.tex"]).toBe(
+        "New text",
+      );
     });
   });
 
@@ -377,10 +377,9 @@ describe("useDocumentStore", () => {
     it("replaces a range of text", () => {
       // Replace "World" (indices 6-11) with "Universe"
       useDocumentStore.getState().replaceSelection(6, 11, "Universe");
-      const file = useDocumentStore
-        .getState()
-        .files.find((f) => f.id === "main.tex")!;
-      expect(file.content).toBe("Hello Universe");
+      const state = useDocumentStore.getState();
+      const file = state.files.find((f) => f.id === "main.tex")!;
+      expect(state.fileContents["main.tex"]).toBe("Hello Universe");
       expect(file.isDirty).toBe(true);
     });
 
@@ -391,26 +390,25 @@ describe("useDocumentStore", () => {
 
     it("can delete text (empty replacement)", () => {
       useDocumentStore.getState().replaceSelection(5, 11, "");
-      const file = useDocumentStore
-        .getState()
-        .files.find((f) => f.id === "main.tex")!;
-      expect(file.content).toBe("Hello");
+      expect(useDocumentStore.getState().fileContents["main.tex"]).toBe("Hello");
     });
 
     it("can insert at a point (start === end)", () => {
       useDocumentStore.getState().replaceSelection(5, 5, " Beautiful");
-      const file = useDocumentStore
-        .getState()
-        .files.find((f) => f.id === "main.tex")!;
-      expect(file.content).toBe("Hello Beautiful World");
+      expect(useDocumentStore.getState().fileContents["main.tex"]).toBe(
+        "Hello Beautiful World",
+      );
     });
 
     it("does nothing for pdf files", () => {
       useDocumentStore.setState({
-        files: [makeFile({ type: "pdf", content: "pdf-data" })],
+        files: [makeFile({ type: "pdf" })],
+        fileContents: { "main.tex": "pdf-data" },
       });
       useDocumentStore.getState().replaceSelection(0, 3, "new");
-      expect(useDocumentStore.getState().files[0].content).toBe("pdf-data");
+      expect(useDocumentStore.getState().fileContents["main.tex"]).toBe(
+        "pdf-data",
+      );
     });
   });
 
@@ -420,10 +418,9 @@ describe("useDocumentStore", () => {
         .getState()
         .findAndReplace("World", "Universe");
       expect(result).toBe(true);
-      const file = useDocumentStore
-        .getState()
-        .files.find((f) => f.id === "main.tex")!;
-      expect(file.content).toBe("Hello Universe");
+      const state = useDocumentStore.getState();
+      const file = state.files.find((f) => f.id === "main.tex")!;
+      expect(state.fileContents["main.tex"]).toBe("Hello Universe");
       expect(file.isDirty).toBe(true);
     });
 
@@ -438,22 +435,25 @@ describe("useDocumentStore", () => {
 
     it("replaces only first occurrence (String.replace behavior)", () => {
       useDocumentStore.setState({
-        files: [makeFile({ content: "aaa bbb aaa" })],
+        files: [makeFile()],
+        fileContents: { "main.tex": "aaa bbb aaa" },
       });
       useDocumentStore.getState().findAndReplace("aaa", "ccc");
-      const file = useDocumentStore.getState().files[0];
-      expect(file.content).toBe("ccc bbb aaa");
+      expect(useDocumentStore.getState().fileContents["main.tex"]).toBe(
+        "ccc bbb aaa",
+      );
     });
 
     it("handles special regex characters in find string", () => {
       useDocumentStore.setState({
-        files: [makeFile({ content: "price is $10.00" })],
+        files: [makeFile()],
+        fileContents: { "main.tex": "price is $10.00" },
       });
       const result = useDocumentStore
         .getState()
         .findAndReplace("$10.00", "€12.00");
       expect(result).toBe(true);
-      expect(useDocumentStore.getState().files[0].content).toBe(
+      expect(useDocumentStore.getState().fileContents["main.tex"]).toBe(
         "price is €12.00",
       );
     });
@@ -470,10 +470,9 @@ describe("useDocumentStore", () => {
   describe("updateFileContent", () => {
     it("updates content and marks dirty", () => {
       useDocumentStore.getState().updateFileContent("main.tex", "New content");
-      const file = useDocumentStore
-        .getState()
-        .files.find((f) => f.id === "main.tex")!;
-      expect(file.content).toBe("New content");
+      const state = useDocumentStore.getState();
+      const file = state.files.find((f) => f.id === "main.tex")!;
+      expect(state.fileContents["main.tex"]).toBe("New content");
       expect(file.isDirty).toBe(true);
     });
 
@@ -485,15 +484,14 @@ describe("useDocumentStore", () => {
             id: "other.tex",
             name: "other.tex",
             relativePath: "other.tex",
-            content: "Other",
           }),
         ],
+        fileContents: { "main.tex": "Hello World", "other.tex": "Other" },
       });
       useDocumentStore.getState().updateFileContent("main.tex", "Changed");
-      const other = useDocumentStore
-        .getState()
-        .files.find((f) => f.id === "other.tex")!;
-      expect(other.content).toBe("Other");
+      const state = useDocumentStore.getState();
+      const other = state.files.find((f) => f.id === "other.tex")!;
+      expect(state.fileContents["other.tex"]).toBe("Other");
       expect(other.isDirty).toBe(false);
     });
 
@@ -501,9 +499,7 @@ describe("useDocumentStore", () => {
       // Simulate un-flushed keystrokes held by the editor's debounce.
       const flush = vi.fn(() => {
         useDocumentStore.setState((s) => ({
-          files: s.files.map((f) =>
-            f.id === "main.tex" ? { ...f, content: "Hello Typed" } : f,
-          ),
+          fileContents: { ...s.fileContents, "main.tex": "Hello Typed" },
         }));
       });
       registerEditorContentFlush(flush);
@@ -511,10 +507,9 @@ describe("useDocumentStore", () => {
         useDocumentStore.getState().updateFileContent("main.tex", "Replaced");
         expect(flush).toHaveBeenCalledTimes(1);
         // The external write wins, but it observed the flushed base.
-        expect(
-          useDocumentStore.getState().files.find((f) => f.id === "main.tex")
-            ?.content,
-        ).toBe("Replaced");
+        expect(useDocumentStore.getState().fileContents["main.tex"]).toBe(
+          "Replaced",
+        );
       } finally {
         registerEditorContentFlush(null);
       }
@@ -526,20 +521,17 @@ describe("useDocumentStore", () => {
       useDocumentStore.setState({ cursorPosition: 5 }); // after "Hello"
       const flush = vi.fn(() => {
         useDocumentStore.setState((s) => ({
-          files: s.files.map((f) =>
-            f.id === "main.tex" ? { ...f, content: "Hello Typed World" } : f,
-          ),
+          fileContents: { ...s.fileContents, "main.tex": "Hello Typed World" },
           cursorPosition: 11,
         }));
       });
       registerEditorContentFlush(flush);
       try {
         useDocumentStore.getState().insertAtCursor(" [x]");
-        const file = useDocumentStore
-          .getState()
-          .files.find((f) => f.id === "main.tex")!;
         // Insertion applied against the flushed content, not the stale base.
-        expect(file.content).toBe("Hello Typed [x] World");
+        expect(useDocumentStore.getState().fileContents["main.tex"]).toBe(
+          "Hello Typed [x] World",
+        );
       } finally {
         registerEditorContentFlush(null);
       }
@@ -548,10 +540,9 @@ describe("useDocumentStore", () => {
     it("findAndReplace works when no editor flush is registered", () => {
       const result = useDocumentStore.getState().findAndReplace("World", "Bye");
       expect(result).toBe(true);
-      expect(
-        useDocumentStore.getState().files.find((f) => f.id === "main.tex")
-          ?.content,
-      ).toBe("Hello Bye");
+      expect(useDocumentStore.getState().fileContents["main.tex"]).toBe(
+        "Hello Bye",
+      );
     });
   });
 
@@ -593,19 +584,20 @@ describe("useDocumentStore", () => {
       const pdfBytes = new Uint8Array([1, 2, 3]);
       useDocumentStore.setState({
         files: [
-          makeFile({
-            content:
-              "\\documentclass{article}\\begin{document}Hi\\end{document}",
-          }),
+          makeFile(),
           makeFile({
             id: "analysis.py",
             name: "analysis.py",
             relativePath: "analysis.py",
             absolutePath: "/project/analysis.py",
             type: "other",
-            content: "print('hello')",
           }),
         ],
+        fileContents: {
+          "main.tex":
+            "\\documentclass{article}\\begin{document}Hi\\end{document}",
+          "analysis.py": "print('hello')",
+        },
         activeFileId: "main.tex",
         selectionRange: { start: 0, end: 3 },
       });
@@ -628,25 +620,26 @@ describe("useDocumentStore", () => {
       useDocumentStore.setState({
         projectRoot: "/project",
         files: [
-          makeFile({
-            content:
-              "\\documentclass{article}\\begin{document}\\input{ch1}\\end{document}",
-          }),
+          makeFile(),
           makeFile({
             id: "ch1.tex",
             name: "ch1.tex",
             relativePath: "ch1.tex",
-            content: "% !TEX root = main.tex\n\\section{One}",
           }),
           makeFile({
             id: "cover.tex",
             name: "cover.tex",
             relativePath: "cover.tex",
             absolutePath: "/project/cover.tex",
-            content:
-              "\\documentclass{letter}\\begin{document}Hi\\end{document}",
           }),
         ],
+        fileContents: {
+          "main.tex":
+            "\\documentclass{article}\\begin{document}\\input{ch1}\\end{document}",
+          "ch1.tex": "% !TEX root = main.tex\n\\section{One}",
+          "cover.tex":
+            "\\documentclass{letter}\\begin{document}Hi\\end{document}",
+        },
         activeFileId: "main.tex",
       });
       useDocumentStore.getState().setPdfData(mainPdf, "main.tex");
@@ -670,7 +663,8 @@ describe("useDocumentStore", () => {
 
     it("saves a dirty file with content to disk", async () => {
       useDocumentStore.setState({
-        files: [makeFile({ isDirty: true, content: "saved content" })],
+        files: [makeFile({ isDirty: true })],
+        fileContents: { "main.tex": "saved content" },
       });
       await useDocumentStore.getState().saveFile("main.tex");
       expect(writeTextFile).toHaveBeenCalledWith(
@@ -682,7 +676,8 @@ describe("useDocumentStore", () => {
 
     it("saves a dirty file with empty string content (regression: empty content is not falsy-skipped)", async () => {
       useDocumentStore.setState({
-        files: [makeFile({ isDirty: true, content: "" })],
+        files: [makeFile({ isDirty: true })],
+        fileContents: { "main.tex": "" },
       });
       await useDocumentStore.getState().saveFile("main.tex");
       expect(writeTextFile).toHaveBeenCalledWith("/project/main.tex", "");
@@ -691,9 +686,8 @@ describe("useDocumentStore", () => {
 
     it("skips saving when content is null", async () => {
       useDocumentStore.setState({
-        files: [
-          makeFile({ isDirty: true, content: null as unknown as string }),
-        ],
+        files: [makeFile({ isDirty: true })],
+        fileContents: { "main.tex": null as unknown as string },
       });
       await useDocumentStore.getState().saveFile("main.tex");
       expect(writeTextFile).not.toHaveBeenCalled();
@@ -701,7 +695,8 @@ describe("useDocumentStore", () => {
 
     it("skips saving when file is not dirty", async () => {
       useDocumentStore.setState({
-        files: [makeFile({ isDirty: false, content: "clean" })],
+        files: [makeFile({ isDirty: false })],
+        fileContents: { "main.tex": "clean" },
       });
       await useDocumentStore.getState().saveFile("main.tex");
       expect(writeTextFile).not.toHaveBeenCalled();
@@ -717,16 +712,19 @@ describe("useDocumentStore", () => {
     it("saves all dirty files", async () => {
       useDocumentStore.setState({
         files: [
-          makeFile({ isDirty: true, content: "dirty content" }),
+          makeFile({ isDirty: true }),
           makeFile({
             id: "clean.tex",
             name: "clean.tex",
             absolutePath: "/project/clean.tex",
             relativePath: "clean.tex",
             isDirty: false,
-            content: "clean",
           }),
         ],
+        fileContents: {
+          "main.tex": "dirty content",
+          "clean.tex": "clean",
+        },
       });
       await useDocumentStore.getState().saveAllFiles();
       expect(writeTextFile).toHaveBeenCalledTimes(1);
@@ -739,16 +737,19 @@ describe("useDocumentStore", () => {
     it("saves dirty files with empty string content (regression: empty string is not falsy-skipped)", async () => {
       useDocumentStore.setState({
         files: [
-          makeFile({ isDirty: true, content: "" }),
+          makeFile({ isDirty: true }),
           makeFile({
             id: "slide.tex",
             name: "slide.tex",
             absolutePath: "/project/slide.tex",
             relativePath: "slide.tex",
             isDirty: true,
-            content: "",
           }),
         ],
+        fileContents: {
+          "main.tex": "",
+          "slide.tex": "",
+        },
       });
       await useDocumentStore.getState().saveAllFiles();
       expect(writeTextFile).toHaveBeenCalledTimes(2);
@@ -761,9 +762,8 @@ describe("useDocumentStore", () => {
 
     it("skips files with null content even if dirty", async () => {
       useDocumentStore.setState({
-        files: [
-          makeFile({ isDirty: true, content: null as unknown as string }),
-        ],
+        files: [makeFile({ isDirty: true })],
+        fileContents: { "main.tex": null as unknown as string },
       });
       await useDocumentStore.getState().saveAllFiles();
       expect(writeTextFile).not.toHaveBeenCalled();
@@ -778,9 +778,8 @@ describe("useDocumentStore", () => {
 
     function editDuringPendingSave(id: string, content: string) {
       useDocumentStore.setState((s) => ({
-        files: s.files.map((f) =>
-          f.id === id ? { ...f, content, isDirty: true } : f,
-        ),
+        files: s.files.map((f) => (f.id === id ? { ...f, isDirty: true } : f)),
+        fileContents: { ...s.fileContents, [id]: content },
       }));
     }
 
@@ -793,7 +792,8 @@ describe("useDocumentStore", () => {
           }),
       );
       useDocumentStore.setState({
-        files: [makeFile({ isDirty: true, content: "v1" })],
+        files: [makeFile({ isDirty: true })],
+        fileContents: { "main.tex": "v1" },
       });
 
       const savePromise = useDocumentStore.getState().saveFile("main.tex");
@@ -801,14 +801,16 @@ describe("useDocumentStore", () => {
       resolveWrite();
       await savePromise;
 
-      const file = useDocumentStore.getState().files[0];
-      expect(file.content).toBe("v2");
+      const state = useDocumentStore.getState();
+      const file = state.files[0];
+      expect(state.fileContents["main.tex"]).toBe("v2");
       expect(file.isDirty).toBe(true);
     });
 
     it("saveFile clears dirty state when content did not change during the write", async () => {
       useDocumentStore.setState({
-        files: [makeFile({ isDirty: true, content: "v1" })],
+        files: [makeFile({ isDirty: true })],
+        fileContents: { "main.tex": "v1" },
       });
       await useDocumentStore.getState().saveFile("main.tex");
       expect(useDocumentStore.getState().files[0].isDirty).toBe(false);
@@ -826,16 +828,19 @@ describe("useDocumentStore", () => {
       });
       useDocumentStore.setState({
         files: [
-          makeFile({ isDirty: true, content: "editing..." }),
+          makeFile({ isDirty: true }),
           makeFile({
             id: "slide.tex",
             name: "slide.tex",
             absolutePath: "/project/slide.tex",
             relativePath: "slide.tex",
             isDirty: true,
-            content: "slide",
           }),
         ],
+        fileContents: {
+          "main.tex": "editing...",
+          "slide.tex": "slide",
+        },
       });
 
       const savePromise = useDocumentStore.getState().saveAllFiles();
@@ -847,12 +852,12 @@ describe("useDocumentStore", () => {
         "/project/main.tex",
         "editing...",
       );
-      const files = useDocumentStore.getState().files;
-      expect(files.find((f) => f.id === "main.tex")?.isDirty).toBe(true);
-      expect(files.find((f) => f.id === "main.tex")?.content).toBe(
-        "edited more",
+      const state = useDocumentStore.getState();
+      expect(state.files.find((f) => f.id === "main.tex")?.isDirty).toBe(true);
+      expect(state.fileContents["main.tex"]).toBe("edited more");
+      expect(state.files.find((f) => f.id === "slide.tex")?.isDirty).toBe(
+        false,
       );
-      expect(files.find((f) => f.id === "slide.tex")?.isDirty).toBe(false);
     });
   });
 

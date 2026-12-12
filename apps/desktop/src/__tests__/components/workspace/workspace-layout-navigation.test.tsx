@@ -196,10 +196,12 @@ describe("WorkspaceLayout consolidated Activity Bar navigation", () => {
           relativePath: "main.tex",
           absolutePath: "/tmp/research-paper/main.tex",
           type: "tex",
-          content: "\\section{Intro}",
           isDirty: false,
         },
       ],
+      fileContents: {
+        "main.tex": "\\section{Intro}",
+      },
       folders: [],
       activeFileId: "main.tex",
       compileError: null,

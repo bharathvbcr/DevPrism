@@ -8,7 +8,7 @@
  */
 
 import { invoke } from "@tauri-apps/api/core";
-import type { ProjectFile } from "@/stores/document-store";
+import { useDocumentStore, type ProjectFile } from "@/stores/document-store";
 import type { TypstCompileResult } from "@/lib/resume-synthesis/typst-compile";
 
 /** Well-known entry-point names, preferred when several roots exist. */
@@ -68,11 +68,16 @@ export function resolveTypstImport(
 }
 
 /** Project-relative paths of every `.typ` file imported by another `.typ`. */
-export function typstImportedPaths(files: ProjectFile[]): Set<string> {
+export function typstImportedPaths(
+  files: ProjectFile[],
+  fileContents?: Record<string, string>,
+): Set<string> {
+  const contents = fileContents ?? useDocumentStore.getState().fileContents;
   const imported = new Set<string>();
   for (const file of files) {
-    if (file.type !== "typst" || !file.content) continue;
-    for (const raw of parseTypstImports(file.content)) {
+    const content = contents[file.id];
+    if (file.type !== "typst" || !content) continue;
+    for (const raw of parseTypstImports(content)) {
       const resolved = resolveTypstImport(file.relativePath, raw);
       if (!resolved) continue;
       imported.add(resolved);
@@ -96,11 +101,14 @@ export interface TypstRootOption {
  * see), all of them are returned rather than none, so the UI never offers an
  * empty list for a project that clearly has Typst sources.
  */
-export function listTypstRoots(files: ProjectFile[]): TypstRootOption[] {
+export function listTypstRoots(
+  files: ProjectFile[],
+  fileContents?: Record<string, string>,
+): TypstRootOption[] {
   const typFiles = files.filter((f) => f.type === "typst");
   if (typFiles.length === 0) return [];
 
-  const imported = typstImportedPaths(files);
+  const imported = typstImportedPaths(files, fileContents);
   let roots = typFiles.filter((f) => !imported.has(f.relativePath));
   if (roots.length === 0) roots = typFiles;
 
@@ -126,11 +134,16 @@ export function listTypstRoots(files: ProjectFile[]): TypstRootOption[] {
  * If the active file is itself a root, that is the answer. Otherwise the
  * first root that reaches it transitively; failing that, the file itself.
  */
-export function resolveTypstRoot(fileId: string, files: ProjectFile[]): string {
+export function resolveTypstRoot(
+  fileId: string,
+  files: ProjectFile[],
+  fileContents?: Record<string, string>,
+): string {
+  const contents = fileContents ?? useDocumentStore.getState().fileContents;
   const file = files.find((f) => f.id === fileId);
   if (!file || file.type !== "typst") return fileId;
 
-  const roots = listTypstRoots(files);
+  const roots = listTypstRoots(files, contents);
   if (roots.some((r) => r.rootId === fileId)) return fileId;
 
   const byPath = new Map(
@@ -146,8 +159,9 @@ export function resolveTypstRoot(fileId: string, files: ProjectFile[]): string {
       seen.add(current);
       if (current === file.relativePath) return root.rootId;
       const node = byPath.get(current);
-      if (!node?.content) continue;
-      for (const raw of parseTypstImports(node.content)) {
+      const nodeContent = node ? contents[node.id] : undefined;
+      if (!nodeContent) continue;
+      for (const raw of parseTypstImports(nodeContent)) {
         const resolved = resolveTypstImport(current, raw);
         if (resolved && !seen.has(resolved)) stack.push(resolved);
       }

@@ -75,11 +75,13 @@ describe("ResumeOrganizerPanel Component", () => {
           name: "main.typ",
           relativePath: "main.typ",
           absolutePath: "/projects/resume/main.typ",
-          content: "= Master Resume Document\n- Experienced Platform Engineer",
           type: "typst",
           isDirty: false,
         },
       ],
+      fileContents: {
+        "main.typ": "= Master Resume Document\n- Experienced Platform Engineer",
+      },
       activeFileId: "main.typ",
     });
 

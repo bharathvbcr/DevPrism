@@ -79,9 +79,10 @@ export function ImagePreview({
   // Crop needs the decoded pixels as a dataUrl. Image bytes are no longer
   // embedded in the store at project open (they render via asset URLs), so
   // load the dataUrl on demand when crop mode activates.
+  const imageDataUrl = useDocumentStore((s) => s.imageDataUrls[file.id]);
   const [isLoadingCropSource, setIsLoadingCropSource] = useState(false);
   useEffect(() => {
-    if (!cropMode || file.dataUrl || !isTauri()) return;
+    if (!cropMode || imageDataUrl || !isTauri()) return;
     let cancelled = false;
     setIsLoadingCropSource(true);
     readImageAsDataUrl(file.absolutePath)
@@ -99,7 +100,7 @@ export function ImagePreview({
     return () => {
       cancelled = true;
     };
-  }, [cropMode, file.dataUrl, file.id, file.absolutePath]);
+  }, [cropMode, imageDataUrl, file.id, file.absolutePath]);
 
   // ESC to cancel crop mode
   useEffect(() => {
@@ -172,7 +173,7 @@ export function ImagePreview({
     (e: React.MouseEvent) => {
       if (!cropMode || activeHandle) return;
       // Crop source (dataUrl) may still be loading on demand.
-      if (isLoadingCropSource || !file.dataUrl) return;
+      if (isLoadingCropSource || !imageDataUrl) return;
       // Only start a new selection if clicking outside the existing crop rect
       const coords = getImageRelativeCoords(e);
       if (!coords) return;
@@ -207,7 +208,7 @@ export function ImagePreview({
       cropRect,
       getImageRelativeCoords,
       isLoadingCropSource,
-      file.dataUrl,
+      imageDataUrl,
     ],
   );
 
@@ -314,12 +315,12 @@ export function ImagePreview({
 
   // Apply crop
   const handleApplyCrop = useCallback(async () => {
-    if (!cropRect || !file.dataUrl || isSaving) return;
+    if (!cropRect || !imageDataUrl || isSaving) return;
     setIsSaving(true);
 
     try {
       const img = new Image();
-      img.src = file.dataUrl;
+      img.src = imageDataUrl;
       await new Promise<void>((resolve, reject) => {
         img.onload = () => resolve();
         img.onerror = () => reject(new Error("Failed to load image"));
@@ -383,12 +384,12 @@ export function ImagePreview({
     } finally {
       setIsSaving(false);
     }
-  }, [cropRect, file, isSaving, onCropModeChange]);
+  }, [cropRect, file, imageDataUrl, isSaving, onCropModeChange]);
 
   // Use dataUrl if available (in-memory), otherwise fall back to asset URL (large images)
-  const imageSrc = file.dataUrl || getAssetUrl(file.absolutePath);
+  const imageSrc = imageDataUrl || getAssetUrl(file.absolutePath);
   // Crop requires dataUrl (canvas manipulation needs same-origin data)
-  const _canCrop = !!file.dataUrl;
+  const _canCrop = !!imageDataUrl;
 
   return (
     <div

@@ -9,6 +9,7 @@ vi.mock("@/stores/document-store", () => ({
   useDocumentStore: {
     getState: vi.fn(() => ({
       files: [],
+      fileContents: {},
       reloadFile: vi.fn(),
     })),
   },
@@ -25,8 +26,19 @@ function setDocFiles(
   files: DocFile[],
   reloadFile = vi.fn(() => Promise.resolve()),
 ) {
+  const fileContents: Record<string, string> = {};
+  const projectFiles = files.map((f) => {
+    if (f.content != null) {
+      fileContents[f.relativePath] = f.content;
+    }
+    return {
+      id: f.relativePath,
+      relativePath: f.relativePath,
+    };
+  });
   vi.mocked(useDocumentStore.getState).mockReturnValue({
-    files,
+    files: projectFiles,
+    fileContents,
     reloadFile,
   } as never);
   return reloadFile;

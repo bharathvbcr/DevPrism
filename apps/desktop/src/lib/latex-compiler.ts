@@ -204,8 +204,9 @@ export async function compileLatex(
   try {
     const docState = useDocumentStore.getState();
     const file = docState.files.find((f) => f.relativePath === mainFile);
-    if (file?.content) {
-      const match = file.content.match(
+    const fileContent = file ? docState.fileContents[file.id] : undefined;
+    if (fileContent) {
+      const match = fileContent.match(
         /\\documentclass(?:\[[^\]]*\])?\{([^}]+)\}/,
       );
       if (match?.[1]) {

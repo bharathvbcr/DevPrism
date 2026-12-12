@@ -920,6 +920,9 @@ export const ChatComposer: FC<{ isOpen?: boolean }> = ({ isOpen }) => {
   const selectionRange = useDocumentStore((s) => s.selectionRange);
   const activeFileId = useDocumentStore((s) => s.activeFileId);
   const files = useDocumentStore((s) => s.files);
+  const activeFileContent = useDocumentStore(
+    (s) => s.fileContents[s.activeFileId],
+  );
   const importFiles = useDocumentStore((s) => s.importFiles);
   const refreshFiles = useDocumentStore((s) => s.refreshFiles);
   const projectRoot = useDocumentStore((s) => s.projectRoot);
@@ -1005,18 +1008,18 @@ export const ChatComposer: FC<{ isOpen?: boolean }> = ({ isOpen }) => {
   const currentContextLabel = useMemo(() => {
     if (!selectionRange) return null;
     const file = files.find((f) => f.id === activeFileId);
-    if (!file?.content) return null;
-    const start = offsetToLineCol(file.content, selectionRange.start);
-    const end = offsetToLineCol(file.content, selectionRange.end);
+    if (!file || !activeFileContent) return null;
+    const start = offsetToLineCol(activeFileContent, selectionRange.start);
+    const end = offsetToLineCol(activeFileContent, selectionRange.end);
     return `@${file.relativePath}:${start.line}:${start.col}-${end.line}:${end.col}`;
-  }, [selectionRange, activeFileId, files]);
+  }, [selectionRange, activeFileId, files, activeFileContent]);
 
   // Auto-pin when a new selection is made
   useEffect(() => {
     if (!selectionRange || !currentContextLabel) return;
     const file = files.find((f) => f.id === activeFileId);
-    if (!file?.content) return;
-    const nextText = file.content.slice(
+    if (!file || !activeFileContent) return;
+    const nextText = activeFileContent.slice(
       selectionRange.start,
       selectionRange.end,
     );
@@ -1038,7 +1041,7 @@ export const ChatComposer: FC<{ isOpen?: boolean }> = ({ isOpen }) => {
         },
       ];
     });
-  }, [selectionRange, currentContextLabel, activeFileId, files]);
+  }, [selectionRange, currentContextLabel, activeFileId, files, activeFileContent]);
 
   // Compute @ mention matches
   useEffect(() => {
@@ -1076,7 +1079,7 @@ export const ChatComposer: FC<{ isOpen?: boolean }> = ({ isOpen }) => {
         label: `@${file.relativePath}`,
         filePath: file.relativePath,
         selectedText: isTextFile
-          ? (file.content ?? "")
+          ? (useDocumentStore.getState().fileContents[file.id] ?? "")
           : `[Referenced file: ${file.relativePath} (${file.type} file)]`,
       };
     },

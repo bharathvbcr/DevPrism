@@ -275,7 +275,6 @@ describe("Tier 5 White-Box Adversarial Coverage Hardening Suite", () => {
             name: "main.typ",
             relativePath: "main.typ",
             absolutePath: "/project/main.typ",
-            content: "= Valid Content",
             type: "typst",
             isDirty: true,
           },
@@ -284,12 +283,15 @@ describe("Tier 5 White-Box Adversarial Coverage Hardening Suite", () => {
             name: "broken.typ",
             relativePath: "broken.typ",
             absolutePath: "/project/broken.typ",
-            // Corrupt non-string content (e.g. unread binary file)
-            content: null as unknown as string,
             type: "typst",
             isDirty: true,
           },
         ],
+        fileContents: {
+          f1: "= Valid Content",
+          // Corrupt non-string content (e.g. unread binary file)
+          f2: null as unknown as string,
+        },
       });
 
       const overlay = buildMultiTabCompileOverlay();
@@ -367,11 +369,13 @@ Title after comment}
             name: "main.typ",
             relativePath: "main.typ",
             absolutePath: "/project/main.typ",
-            content: "\n\n\n\n\n= Chapter 1\nText here\n= Chapter 2",
             type: "typst",
             isDirty: false,
           },
         ],
+        fileContents: {
+          doc1: "\n\n\n\n\n= Chapter 1\nText here\n= Chapter 2",
+        },
         activeFileId: "doc1",
         cursorPosition: 0, // Cursor is at offset 0, before "= Chapter 1" at offset 5
       });

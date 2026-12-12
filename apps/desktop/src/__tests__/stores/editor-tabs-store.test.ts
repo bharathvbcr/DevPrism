@@ -226,7 +226,6 @@ describe("editor-tabs-store", () => {
             name: "main.typ",
             relativePath: "main.typ",
             absolutePath: "/workspace/main.typ",
-            content: "= Clean Content",
             type: "typst",
             isDirty: false,
           },
@@ -235,11 +234,14 @@ describe("editor-tabs-store", () => {
             name: "chapter1.typ",
             relativePath: "chapter1.typ",
             absolutePath: "/workspace/chapter1.typ",
-            content: "= Unsaved Edits",
             type: "typst",
             isDirty: true,
           },
         ],
+        fileContents: {
+          f1: "= Clean Content",
+          f2: "= Unsaved Edits",
+        },
         activeFileId: "f2",
       });
 

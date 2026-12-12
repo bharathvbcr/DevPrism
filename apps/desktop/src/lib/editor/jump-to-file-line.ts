@@ -51,8 +51,9 @@ export function jumpToFileLine(
     docState.setActiveFile(targetId);
   }
 
-  if (docFile?.content != null) {
-    const lines = docFile.content.split("\n");
+  const docContent = docFile ? docState.fileContents[docFile.id] : undefined;
+  if (docContent != null) {
+    const lines = docContent.split("\n");
     const safeLine =
       line != null && Number.isFinite(line) ? Math.floor(line) : 1;
     const targetLine = Math.max(1, Math.min(safeLine, lines.length));

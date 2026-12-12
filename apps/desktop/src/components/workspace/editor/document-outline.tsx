@@ -122,11 +122,14 @@ export function DocumentOutline({
   const aiSummarize = useSettingsStore((s) => s.aiSummarize);
   const activeFileId = useDocumentStore((s) => s.activeFileId);
   const files = useDocumentStore((s) => s.files);
+  const activeFileContent = useDocumentStore(
+    (s) => s.fileContents[s.activeFileId] ?? "",
+  );
   const activeFile = files.find((file) => file.id === activeFileId);
   const activeSource = useMemo(() => {
     if (activeFile?.type !== "tex" && activeFile?.type !== "typst") return null;
-    return { kind: activeFile.type, content: activeFile.content ?? "" };
-  }, [activeFile?.type, activeFile?.content]);
+    return { kind: activeFile.type, content: activeFileContent };
+  }, [activeFile?.type, activeFileContent]);
 
   const outline = useMemo(() => {
     if (!activeSource) return [];

@@ -65,7 +65,7 @@ export function EditorStatusBar({ content }: { content: string }) {
         file.name.toLowerCase() === "job_description.md" ||
         file.relativePath?.toLowerCase().endsWith("/job_description.md"),
     );
-    return f?.content ?? null;
+    return f ? (s.fileContents[f.id] ?? null) : null;
   });
   const pdfRevision = useDocumentStore((s) => s.pdfRevision);
   const compiledPageCount = useDocumentStore((s) => {
@@ -73,6 +73,7 @@ export function EditorStatusBar({ content }: { content: string }) {
       s.projectRoot,
       s.activeFileId,
       s.files,
+      s.fileContents,
     );
     return s.compiledPageCounts.get(rootId) ?? null;
   });

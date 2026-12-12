@@ -1295,8 +1295,9 @@ export const useClaudeChatStore = create<ClaudeChatState>()((set, get) => ({
       contextLabel = contextOverride.label;
     } else if (activeFile) {
       const selRange = docState.selectionRange;
-      if (selRange && activeFile.content && selRange.end > selRange.start) {
-        const content = activeFile.content;
+      const activeFileContent = docState.fileContents[activeFile.id];
+      if (selRange && activeFileContent && selRange.end > selRange.start) {
+        const content = activeFileContent;
         const startLine = offsetToLineCol(content, selRange.start).line;
         const endLine = offsetToLineCol(content, selRange.end).line;
         contextLabel =
@@ -1377,10 +1378,13 @@ export const useClaudeChatStore = create<ClaudeChatState>()((set, get) => ({
       const activeDoc = docState.files.find(
         (f) => f.id === docState.activeFileId,
       );
-      if (activeDoc?.content) {
+      const activeDocContent = activeDoc
+        ? docState.fileContents[activeDoc.id]
+        : undefined;
+      if (activeDoc && activeDocContent) {
         usePersonalizationStore
           .getState()
-          .analyzeLaTeXContent(activeDoc.relativePath, activeDoc.content);
+          .analyzeLaTeXContent(activeDoc.relativePath, activeDocContent);
       }
       // Re-read the tab so messages appended during the awaits above
       // (e.g. a concurrently finishing stream) are included.
@@ -1410,16 +1414,17 @@ export const useClaudeChatStore = create<ClaudeChatState>()((set, get) => ({
       let prompt = userPrompt;
       if (activeFile) {
         const selRange = docState.selectionRange;
+        const activeFileContent = docState.fileContents[activeFile.id];
         const selectedText =
-          selRange && activeFile.content
-            ? activeFile.content.slice(selRange.start, selRange.end)
+          selRange && activeFileContent
+            ? activeFileContent.slice(selRange.start, selRange.end)
             : null;
         let ctx = `[Currently open file: ${activeFile.relativePath}]`;
         if (contextOverride) {
           ctx += `\n[Selection: ${contextOverride.label}]`;
           ctx += `\n[Selected text:\n${contextOverride.selectedText}\n]`;
         } else if (selectedText && selRange) {
-          const content = activeFile.content ?? "";
+          const content = activeFileContent ?? "";
           const startLC = offsetToLineCol(content, selRange.start);
           const endLC = offsetToLineCol(content, selRange.end);
           ctx += `\n[Selection: @${activeFile.relativePath}:${startLC.line}:${startLC.col}-${endLC.line}:${endLC.col}]`;
@@ -1513,15 +1518,17 @@ export const useClaudeChatStore = create<ClaudeChatState>()((set, get) => ({
         );
         const activeFilePath = activeDoc?.relativePath ?? null;
         const sel = docStateNative.selectionRange;
+        const selContent = activeDoc
+          ? docStateNative.fileContents[activeDoc.id]
+          : undefined;
         const liveSelText =
-          activeDoc?.content && sel && sel.end > sel.start
-            ? activeDoc.content.slice(sel.start, sel.end)
+          selContent && sel && sel.end > sel.start
+            ? selContent.slice(sel.start, sel.end)
             : null;
         const rawSelection = contextOverride?.selectedText ?? liveSelText;
         const selection = rawSelection ? rawSelection.slice(0, 4000) : null;
         let selectionStartLine: number | null = null;
         let selectionEndLine: number | null = null;
-        const selContent = activeDoc?.content;
         if (selContent && contextOverride?.selectedText) {
           const at = selContent.indexOf(contextOverride.selectedText);
           if (
@@ -1715,15 +1722,17 @@ export const useClaudeChatStore = create<ClaudeChatState>()((set, get) => ({
         );
         const activeFilePath = activeDocManvi?.relativePath ?? null;
         const sel = docStateManvi.selectionRange;
+        const selContent = activeDocManvi
+          ? docStateManvi.fileContents[activeDocManvi.id]
+          : undefined;
         const liveSelText =
-          activeDocManvi?.content && sel && sel.end > sel.start
-            ? activeDocManvi.content.slice(sel.start, sel.end)
+          selContent && sel && sel.end > sel.start
+            ? selContent.slice(sel.start, sel.end)
             : null;
         const rawSelection = contextOverride?.selectedText ?? liveSelText;
         const selection = rawSelection ? rawSelection.slice(0, 4000) : null;
         let selectionStartLine: number | null = null;
         let selectionEndLine: number | null = null;
-        const selContent = activeDocManvi?.content;
         if (selContent && contextOverride?.selectedText) {
           const at = selContent.indexOf(contextOverride.selectedText);
           if (

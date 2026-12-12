@@ -58,19 +58,23 @@ export function lastOutlineSectionTitle(content: string): string | null {
   return last;
 }
 
-function collectBibKeys(files: ProjectFile[]): Set<string> {
+function collectBibKeys(
+  files: ProjectFile[],
+  fileContents: Record<string, string>,
+): Set<string> {
   const keys = new Set<string>();
   const bibitemRe = /\\bibitem(?:\[[^\]]*\])?\s*\{([^}]+)\}/g;
   for (const f of files) {
-    if (f.type === "bib" && f.content) {
-      for (const e of parseBibFile(f.content)) {
+    const content = fileContents[f.id];
+    if (f.type === "bib" && content) {
+      for (const e of parseBibFile(content)) {
         keys.add(e.key);
       }
     }
-    if (f.type === "tex" && f.content) {
+    if (f.type === "tex" && content) {
       bibitemRe.lastIndex = 0;
       let m: RegExpExecArray | null;
-      while ((m = bibitemRe.exec(f.content)) !== null) {
+      while ((m = bibitemRe.exec(content)) !== null) {
         keys.add(m[1].trim());
       }
     }
@@ -78,13 +82,17 @@ function collectBibKeys(files: ProjectFile[]): Set<string> {
   return keys;
 }
 
-function collectCiteKeys(files: ProjectFile[]): Set<string> {
+function collectCiteKeys(
+  files: ProjectFile[],
+  fileContents: Record<string, string>,
+): Set<string> {
   const keys = new Set<string>();
   for (const f of files) {
-    if (f.type !== "tex" || !f.content) continue;
+    const content = fileContents[f.id];
+    if (f.type !== "tex" || !content) continue;
     CITE_RE.lastIndex = 0;
     let m: RegExpExecArray | null;
-    while ((m = CITE_RE.exec(f.content)) !== null) {
+    while ((m = CITE_RE.exec(content)) !== null) {
       for (const part of m[1].split(",")) {
         const key = part.trim();
         if (key) keys.add(key);
@@ -94,11 +102,15 @@ function collectCiteKeys(files: ProjectFile[]): Set<string> {
   return keys;
 }
 
-export function countUnresolvedCitations(files: ProjectFile[]): number {
-  const bibKeys = collectBibKeys(files);
+export function countUnresolvedCitations(
+  files: ProjectFile[],
+  fileContents?: Record<string, string>,
+): number {
+  const contents = fileContents ?? useDocumentStore.getState().fileContents;
+  const bibKeys = collectBibKeys(files, contents);
   if (bibKeys.size === 0) return 0;
   let unresolved = 0;
-  for (const key of collectCiteKeys(files)) {
+  for (const key of collectCiteKeys(files, contents)) {
     if (!bibKeys.has(key)) unresolved++;
   }
   return unresolved;
@@ -109,6 +121,7 @@ export interface ChatStarterPromptContext {
   activeFileContent: string | null;
   compileError: string | null;
   files: ProjectFile[];
+  fileContents?: Record<string, string>;
 }
 
 /** Gather project-aware context from the document store. */
@@ -117,9 +130,10 @@ export function gatherChatStarterContext(): ChatStarterPromptContext {
   const active = doc.files.find((f) => f.id === doc.activeFileId);
   return {
     activeFileName: active?.name ?? null,
-    activeFileContent: active?.content ?? null,
+    activeFileContent: active ? (doc.fileContents[active.id] ?? null) : null,
     compileError: doc.compileError,
     files: doc.files,
+    fileContents: doc.fileContents,
   };
 }
 
@@ -150,7 +164,9 @@ export function buildChatStarterPrompts(
     prompts.push(`Summarize ${args.activeFileName}`);
   }
 
-  const unresolved = hasBib ? countUnresolvedCitations(args.files) : 0;
+  const unresolved = hasBib
+    ? countUnresolvedCitations(args.files, args.fileContents)
+    : 0;
   if (unresolved > 0) {
     prompts.push(
       unresolved === 1

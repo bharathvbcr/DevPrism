@@ -1,4 +1,5 @@
 import { useMemo, useState } from "react";
+import { useShallow } from "zustand/react/shallow";
 import {
   BookOpenIcon,
   CopyIcon,
@@ -75,8 +76,36 @@ interface IndexedEntry extends BibEntry {
   bibFileName: string;
 }
 
+const bibParseCache = new Map<string, BibEntry[]>();
+const MAX_BIB_CACHE_ENTRIES = 64;
+
+function parseBibFileCached(content: string): BibEntry[] {
+  const cached = bibParseCache.get(content);
+  if (cached) return cached;
+  const parsed = parseBibFile(content);
+  if (bibParseCache.size >= MAX_BIB_CACHE_ENTRIES) {
+    bibParseCache.clear();
+  }
+  bibParseCache.set(content, parsed);
+  return parsed;
+}
+
 export function BibliographyPanel() {
-  const files = useDocumentStore((s) => s.files);
+  const bibFiles = useDocumentStore(
+    useShallow((s) => s.files.filter((f) => f.type === "bib")),
+  );
+  const bibContents = useDocumentStore(
+    useShallow((s) => {
+      const map: Record<string, string> = {};
+      for (const f of s.files) {
+        if (f.type === "bib") {
+          const c = s.fileContents[f.id];
+          if (c !== undefined) map[f.id] = c;
+        }
+      }
+      return map;
+    }),
+  );
   const updateFileContent = useDocumentStore((s) => s.updateFileContent);
   const setActiveFile = useDocumentStore((s) => s.setActiveFile);
   const refreshFiles = useDocumentStore((s) => s.refreshFiles);
@@ -103,16 +132,12 @@ export function BibliographyPanel() {
     year: "",
   });
 
-  const bibFiles = useMemo(
-    () => files.filter((f) => f.type === "bib"),
-    [files],
-  );
-
-  const entries = useMemo(() => {
+  const allEntries = useMemo(() => {
     const all: IndexedEntry[] = [];
     for (const f of bibFiles) {
-      if (!f.content) continue;
-      for (const e of parseBibFile(f.content)) {
+      const content = bibContents[f.id];
+      if (!content) continue;
+      for (const e of parseBibFileCached(content)) {
         all.push({
           ...e,
           bibFileId: f.id,
@@ -120,16 +145,20 @@ export function BibliographyPanel() {
         });
       }
     }
+    return all;
+  }, [bibFiles, bibContents]);
+
+  const entries = useMemo(() => {
     const q = query.trim().toLowerCase();
-    if (!q) return all;
-    return all.filter((e) => {
+    if (!q) return allEntries;
+    return allEntries.filter((e) => {
       const haystack = [e.key, e.title, e.author, e.year, e.journal]
         .filter(Boolean)
         .join(" ")
         .toLowerCase();
       return haystack.includes(q);
     });
-  }, [bibFiles, query]);
+  }, [allEntries, query]);
 
   const writeBib = (fileId: string, content: string) => {
     updateFileContent(fileId, content);
@@ -137,10 +166,11 @@ export function BibliographyPanel() {
 
   const existingKeys = useMemo(() => {
     const fileId = newEntry.bibFileId || bibFiles[0]?.id;
-    const file = files.find((f) => f.id === fileId);
-    if (!file?.content) return [] as string[];
-    return parseBibFile(file.content).map((e) => e.key);
-  }, [files, bibFiles, newEntry.bibFileId]);
+    if (!fileId) return [] as string[];
+    return allEntries
+      .filter((e) => e.bibFileId === fileId)
+      .map((e) => e.key);
+  }, [allEntries, bibFiles, newEntry.bibFileId]);
 
   const trimmedKey = newEntry.key.trim();
   const keyValid = trimmedKey === "" || /^[A-Za-z0-9_:-]+$/.test(trimmedKey);
@@ -150,9 +180,9 @@ export function BibliographyPanel() {
     entry: IndexedEntry,
     fields: Record<string, string>,
   ) => {
-    const file = files.find((f) => f.id === entry.bibFileId);
-    if (!file?.content) return;
-    const updated = replaceBibEntry(file.content, entry, {
+    const content = useDocumentStore.getState().fileContents[entry.bibFileId];
+    if (!content) return;
+    const updated = replaceBibEntry(content, entry, {
       key: entry.key,
       type: entry.type,
       fields,
@@ -162,9 +192,9 @@ export function BibliographyPanel() {
   };
 
   const handleDelete = (entry: IndexedEntry) => {
-    const file = files.find((f) => f.id === entry.bibFileId);
-    if (!file?.content) return;
-    writeBib(entry.bibFileId, removeBibEntry(file.content, entry));
+    const content = useDocumentStore.getState().fileContents[entry.bibFileId];
+    if (!content) return;
+    writeBib(entry.bibFileId, removeBibEntry(content, entry));
     if (expandedKey === `${entry.bibFileId}:${entry.key}`) {
       setExpandedKey(null);
     }
@@ -197,12 +227,12 @@ export function BibliographyPanel() {
   const handleAddEntry = () => {
     const fileId = newEntry.bibFileId || bibFiles[0]?.id;
     if (!fileId || !newEntry.key.trim()) return;
-    const file = files.find((f) => f.id === fileId);
+    const currentContent = useDocumentStore.getState().fileContents[fileId];
     const fields: Record<string, string> = {};
     if (newEntry.title.trim()) fields.title = newEntry.title.trim();
     if (newEntry.author.trim()) fields.author = newEntry.author.trim();
     if (newEntry.year.trim()) fields.year = newEntry.year.trim();
-    const body = appendBibEntry(file?.content ?? "", {
+    const body = appendBibEntry(currentContent ?? "", {
       key: newEntry.key.trim(),
       type: newEntry.type,
       fields,
@@ -283,9 +313,9 @@ export function BibliographyPanel() {
   const handlePasteImport = () => {
     const fileId = pasteTargetId || bibFiles[0]?.id;
     if (!fileId || !pasteText.trim()) return;
-    const file = files.find((f) => f.id === fileId);
+    const currentContent = useDocumentStore.getState().fileContents[fileId];
     const { content, added, skipped } = importBibEntries(
-      file?.content ?? "",
+      currentContent ?? "",
       pasteText,
     );
     if (added === 0) {
@@ -789,7 +819,10 @@ export function BibliographyHeader() {
   const count = useDocumentStore((s) => {
     let n = 0;
     for (const f of s.files) {
-      if (f.type === "bib" && f.content) n += parseBibFile(f.content).length;
+      if (f.type === "bib") {
+        const content = s.fileContents[f.id];
+        if (content) n += parseBibFileCached(content).length;
+      }
     }
     return n;
   });

@@ -290,7 +290,6 @@ describe("Milestone 2 Adversarial Stress Testing", () => {
             name: "main.typ",
             relativePath: "main.typ",
             absolutePath: "/project/main.typ",
-            content: "= Clean Title",
             type: "typst",
             isDirty: false,
           },
@@ -299,11 +298,14 @@ describe("Milestone 2 Adversarial Stress Testing", () => {
             name: "appendix.typ",
             relativePath: "appendix.typ",
             absolutePath: "/project/appendix.typ",
-            content: "= Appendix Content",
             type: "typst",
             isDirty: false,
           },
         ],
+        fileContents: {
+          clean1: "= Clean Title",
+          clean2: "= Appendix Content",
+        },
       });
       const cleanOverlay = buildMultiTabCompileOverlay();
       expect(cleanOverlay).toEqual({});
@@ -332,7 +334,6 @@ describe("Milestone 2 Adversarial Stress Testing", () => {
             name: "main.typ",
             relativePath: "main.typ",
             absolutePath: "/project/main.typ",
-            content: "= Clean Main",
             type: "typst",
             isDirty: false,
           },
@@ -341,7 +342,6 @@ describe("Milestone 2 Adversarial Stress Testing", () => {
             name: "appendix.typ",
             relativePath: "appendix.typ",
             absolutePath: "/project/appendix.typ",
-            content: "= Clean Appendix",
             type: "typst",
             isDirty: false,
           },
@@ -350,7 +350,6 @@ describe("Milestone 2 Adversarial Stress Testing", () => {
             name: "chapter1.typ",
             relativePath: "chapter1.typ",
             absolutePath: "/project/chapter1.typ",
-            content: "= Edited Chapter 1 Buffer",
             type: "typst",
             isDirty: true,
           },
@@ -359,11 +358,16 @@ describe("Milestone 2 Adversarial Stress Testing", () => {
             name: "chapter2.typ",
             relativePath: "chapter2.typ",
             absolutePath: "/project/chapter2.typ",
-            content: "= Edited Chapter 2 Buffer",
             type: "typst",
             isDirty: false,
           },
         ],
+        fileContents: {
+          clean1: "= Clean Main",
+          clean2: "= Clean Appendix",
+          dirty1: "= Edited Chapter 1 Buffer",
+          dirty2: "= Edited Chapter 2 Buffer",
+        },
       });
 
       useEditorTabsStore.getState().setDirty("dirty2", true);
@@ -454,7 +458,6 @@ describe("Milestone 2 Adversarial Stress Testing", () => {
             name: "main.typ",
             relativePath: "main.typ",
             absolutePath: "/project/main.typ",
-            content: "= Content",
             type: "typst",
             isDirty: false,
           },
@@ -463,11 +466,14 @@ describe("Milestone 2 Adversarial Stress Testing", () => {
             name: "intro.typ",
             relativePath: "intro.typ",
             absolutePath: "/project/intro.typ",
-            content: "= Intro",
             type: "typst",
             isDirty: false,
           },
         ],
+        fileContents: {
+          f1: "= Content",
+          f2: "= Intro",
+        },
         activeFileId: "f1",
       });
 

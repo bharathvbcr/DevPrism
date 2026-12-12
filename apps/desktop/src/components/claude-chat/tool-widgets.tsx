@@ -813,8 +813,8 @@ const ExitPlanModeWidget: FC<{ input: any; result?: ContentBlock }> = ({
       }`}
     >
       <div className="flex items-center gap-2 px-3 py-2">
-        <SparklesIcon className="size-3.5 text-warning" />
-        <span className="font-medium text-warning">
+        <SparklesIcon className="size-3.5 text-warning-text" />
+        <span className="font-medium text-warning-text">
           {needsApproval
             ? "Plan needs approval"
             : answered

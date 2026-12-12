@@ -160,9 +160,9 @@ function ContextTruncationNotice({
       <div
         role="status"
         aria-live="polite"
-        className="flex items-start gap-2 rounded-lg border border-warning/40 bg-warning/10 px-3 py-2 text-warning-foreground text-xs"
+        className="flex items-start gap-2 rounded-lg border border-warning/40 bg-warning/10 px-3 py-2 text-warning-text text-xs"
       >
-        <AlertTriangleIcon className="mt-0.5 size-3.5 shrink-0 text-warning" />
+        <AlertTriangleIcon className="mt-0.5 size-3.5 shrink-0 text-warning-text" />
         <div className="min-w-0">
           <p className="font-medium text-foreground">{title}</p>
           <p className="mt-0.5 text-muted-foreground leading-snug">

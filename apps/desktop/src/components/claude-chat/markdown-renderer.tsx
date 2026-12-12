@@ -356,7 +356,7 @@ const CodeBlock: FC<{ language: string; code: string }> = ({
 
       {/* Error */}
       {runState.status === "error" && (
-        <div className="mt-1 flex items-center gap-2 rounded-lg border border-destructive/30 bg-destructive/10 px-3 py-2 text-destructive text-xs">
+        <div className="mt-1 flex items-center gap-2 rounded-lg border border-destructive/30 bg-destructive/10 px-3 py-2 text-destructive-text text-xs">
           <XIcon className="size-3.5" />
           {runState.message}
         </div>

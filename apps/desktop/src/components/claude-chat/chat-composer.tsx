@@ -2721,7 +2721,7 @@ export const ChatComposer: FC<{ isOpen?: boolean }> = ({ isOpen }) => {
             </DialogDescription>
           </DialogHeader>
           {providerDeleteError && (
-            <p className="rounded-md border border-destructive/30 bg-destructive/10 px-3 py-2 text-destructive text-xs">
+            <p className="rounded-md border border-destructive/30 bg-destructive/10 px-3 py-2 text-destructive-text text-xs">
               {providerDeleteError}
             </p>
           )}
@@ -3006,7 +3006,7 @@ export const ChatComposer: FC<{ isOpen?: boolean }> = ({ isOpen }) => {
         />
 
         {promptImproveError && (
-          <p className="mx-2 mb-1 rounded-md border border-destructive/30 bg-destructive/10 px-2.5 py-1.5 text-destructive text-xs">
+          <p className="mx-2 mb-1 rounded-md border border-destructive/30 bg-destructive/10 px-2.5 py-1.5 text-destructive-text text-xs">
             {promptImproveError}
           </p>
         )}

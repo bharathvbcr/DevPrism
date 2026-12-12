@@ -14,11 +14,11 @@ const KIND_STYLES: Record<
   { container: string; icon: typeof AlertCircleIcon }
 > = {
   error: {
-    container: "border-destructive/40 bg-destructive/10 text-destructive",
+    container: "border-destructive/40 bg-destructive/10 text-destructive-text",
     icon: AlertCircleIcon,
   },
   warning: {
-    container: "border-warning/40 bg-warning/10 text-warning-foreground",
+    container: "border-warning/40 bg-warning/10 text-warning-text",
     icon: AlertTriangleIcon,
   },
   info: {

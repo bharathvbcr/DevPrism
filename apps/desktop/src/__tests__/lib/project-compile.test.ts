@@ -147,6 +147,12 @@ describe("compileTargetToPdf routing", () => {
     expect(Array.from(bytes)).toEqual([0x25, 0x50, 0x44, 0x46]);
   });
 
+  it("decodes Base64 pdf_bytes returned by career_typst_compile_project", async () => {
+    invoke.mockResolvedValueOnce(typstResult({ pdf_bytes: btoa("%PDF-1.7") }));
+    const bytes = await compileTargetToPdf("/proj", "main.typ", "typst", false);
+    expect(new TextDecoder().decode(bytes)).toBe("%PDF-1.7");
+  });
+
   it("sends a latex target to compile_latex with the backend flag", async () => {
     invoke.mockResolvedValueOnce(new Uint8Array([1, 2, 3]).buffer);
     const bytes = await compileTargetToPdf("/proj", "main.tex", "latex", true);

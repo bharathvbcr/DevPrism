@@ -136,15 +136,18 @@ fn career_typst_compile_round_trips_through_ipc() {
     assert!(res["errors"].is_array());
     assert!(res["warnings"].is_array());
 
-    // The frontend reads `pdf_bytes` as number[] and rebuilds a Uint8Array.
-    let bytes = res["pdf_bytes"].as_array().expect("pdf_bytes array");
+    // The frontend reads `pdf_bytes` as a Base64 string and decodes a Uint8Array.
+    assert!(
+        !res["pdf_bytes"].is_array(),
+        "pdf_bytes must not serialize as a JSON number array"
+    );
+    let encoded = res["pdf_bytes"]
+        .as_str()
+        .expect("pdf_bytes should serialize as a Base64 string");
+    let bytes = base64::Engine::decode(&base64::engine::general_purpose::STANDARD, encoded)
+        .expect("pdf_bytes should be valid Base64");
     assert!(bytes.len() > 1000, "suspiciously small pdf");
-    let header: Vec<u8> = bytes
-        .iter()
-        .take(5)
-        .map(|v| v.as_u64().unwrap() as u8)
-        .collect();
-    assert_eq!(&header, b"%PDF-", "pdf_bytes is not a PDF");
+    assert!(bytes.starts_with(b"%PDF-"), "pdf_bytes is not a PDF");
 }
 
 #[test]
@@ -199,6 +202,63 @@ fn career_typst_compile_project_accepts_camel_case_arguments() {
 
     assert_eq!(res["success"], json!(true), "got {res}");
     assert_eq!(res["page_count"], json!(1));
+    assert!(
+        !res["pdf_bytes"].is_array(),
+        "pdf_bytes must not serialize as a JSON number array"
+    );
+    let encoded = res["pdf_bytes"]
+        .as_str()
+        .expect("pdf_bytes should serialize as a Base64 string");
+    let bytes = base64::Engine::decode(&base64::engine::general_purpose::STANDARD, encoded)
+        .expect("pdf_bytes should be valid Base64");
+    assert!(bytes.len() > 1000, "suspiciously small pdf");
+    assert!(bytes.starts_with(b"%PDF-"), "pdf_bytes is not a PDF");
+}
+
+#[test]
+fn career_typst_compile_ipc_never_serializes_pdf_bytes_as_json_array() {
+    let dir = tempfile::TempDir::new().unwrap();
+    std::fs::write(
+        dir.path().join("main.typ"),
+        "#set page(paper: \"us-letter\")\n= Base64 IPC Regression\n",
+    )
+    .unwrap();
+
+    let app = app();
+    let wv = webview(&app);
+
+    let single = invoke(
+        &wv,
+        "career_typst_compile",
+        json!({ "source": "#set page(paper: \"us-letter\")\n= Single\n" }),
+    )
+    .expect("career_typst_compile should succeed");
+    assert!(
+        !single["pdf_bytes"].is_array(),
+        "regression: career_typst_compile serialized pdf_bytes as JSON array"
+    );
+    assert!(
+        single["pdf_bytes"].is_string(),
+        "career_typst_compile must serialize pdf_bytes as a Base64 string"
+    );
+
+    let project = invoke(
+        &wv,
+        "career_typst_compile_project",
+        json!({
+            "projectDir": dir.path().to_string_lossy(),
+            "mainFile": "main.typ",
+        }),
+    )
+    .expect("career_typst_compile_project should succeed");
+    assert!(
+        !project["pdf_bytes"].is_array(),
+        "regression: career_typst_compile_project serialized pdf_bytes as JSON array"
+    );
+    assert!(
+        project["pdf_bytes"].is_string(),
+        "career_typst_compile_project must serialize pdf_bytes as a Base64 string"
+    );
 }
 
 #[test]

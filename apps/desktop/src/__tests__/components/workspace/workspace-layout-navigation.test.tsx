@@ -152,14 +152,10 @@ vi.mock("@/components/workspace/space-features-bar", () => ({
 vi.mock("@/components/claude-chat/claude-chat-drawer", () => ({
   ClaudeChatDrawer: () => <div data-testid="claude-chat-drawer" />,
 }));
-vi.mock("@/components/command-palette", async (importOriginal) => {
-  const actual =
-    await importOriginal<typeof import("@/components/command-palette")>();
-  return {
-    ...actual,
-    CommandPalette: () => null,
-  };
-});
+vi.mock("@/lib/ai-assist", () => ({
+  aiComplete: vi.fn(),
+  canUseAiAssist: () => false,
+}));
 vi.mock("@/hooks/use-compile-request", () => ({
   useCompileRequest: () => {},
 }));
@@ -217,7 +213,8 @@ describe("WorkspaceLayout consolidated Activity Bar navigation", () => {
     vi.restoreAllMocks();
   });
 
-  it("opens and stays on all 7 sidebar sections without resetting to Files and persists to localStorage", () => {
+  it("opens and stays on all 7 sidebar sections in a resume space without resetting to Files and persists to localStorage", () => {
+    useDocumentStore.setState({ projectRoot: "/tmp/my-resume" });
     render(<WorkspaceLayout />);
 
     const activityBar = screen.getByRole("toolbar", { name: "Activity Bar" });
@@ -226,6 +223,9 @@ describe("WorkspaceLayout consolidated Activity Bar navigation", () => {
     });
     const tabs = within(tablist).getAllByRole("tab");
     expect(tabs).toHaveLength(7);
+    expect(
+      screen.getByRole("button", { name: "Career database" }),
+    ).not.toBeNull();
 
     // No internal 7-section tab rail inside the sidebar
     expect(
@@ -246,6 +246,55 @@ describe("WorkspaceLayout consolidated Activity Bar navigation", () => {
       const panel = document.getElementById(`sidebar-panel-${section.id}`);
       expect(panel).not.toBeNull();
       expect(panel?.className).not.toContain("hidden");
+    }
+  });
+
+  it("hides Resume Organizer and Career database controls in non-resume spaces and falls back to Files if resume-organizer was stored", () => {
+    localStorage.setItem(SIDEBAR_SECTION_STORAGE_KEY, "resume-organizer");
+    render(<WorkspaceLayout />);
+
+    const activityBar = screen.getByRole("toolbar", { name: "Activity Bar" });
+    const tablist = within(activityBar).getByRole("tablist", {
+      name: "Workspace sections",
+    });
+    const tabs = within(tablist).getAllByRole("tab");
+    expect(tabs).toHaveLength(6);
+    expect(
+      within(tablist).queryByRole("tab", { name: "Resume Organizer" }),
+    ).toBeNull();
+    expect(
+      screen.queryByRole("button", { name: "Career database" }),
+    ).toBeNull();
+
+    // Stored resume-organizer falls back cleanly to Files
+    const filesTab = within(tablist).getByRole("tab", { name: "Files" });
+    expect(filesTab.getAttribute("data-active")).toBe("true");
+    expect(localStorage.getItem(SIDEBAR_SECTION_STORAGE_KEY)).toBe("files");
+
+    // ArrowRight from Outline skips Resume Organizer and lands on BibTeX
+    fireEvent.keyDown(tablist, { key: "ArrowRight" });
+    expect(
+      within(tablist)
+        .getByRole("tab", { name: "Outline" })
+        .getAttribute("data-active"),
+    ).toBe("true");
+    fireEvent.keyDown(tablist, { key: "ArrowRight" });
+    expect(
+      within(tablist)
+        .getByRole("tab", { name: "BibTeX" })
+        .getAttribute("data-active"),
+    ).toBe("true");
+
+    // Clicking BibTeX, Zotero, Comments, and Environment keeps each active
+    for (const section of SIDEBAR_SECTIONS.filter(
+      (s) => s.id !== "resume-organizer",
+    )) {
+      const tab = within(tablist).getByRole("tab", { name: section.label });
+      fireEvent.click(tab);
+      expect(tab.getAttribute("data-active")).toBe("true");
+      expect(localStorage.getItem(SIDEBAR_SECTION_STORAGE_KEY)).toBe(
+        section.id,
+      );
     }
   });
 
@@ -396,5 +445,33 @@ describe("WorkspaceLayout consolidated Activity Bar navigation", () => {
     ).length;
 
     expect(callsAfterRerender).toBe(callsAfterMount);
+  });
+
+  it("opens sidebar sections and expands collapsed sidebar via Command Palette actions", () => {
+    render(<WorkspaceLayout />);
+
+    // Collapse sidebar first
+    fireEvent.click(screen.getByRole("tab", { name: "Files" }));
+    expect(panelState.collapsed).toBe(true);
+    expect(panelState.size).toBe(0);
+
+    // Open Command Palette and run "Open Comments"
+    fireEvent.keyDown(window, { key: "k", metaKey: true });
+    fireEvent.click(screen.getByText("Open Comments"));
+
+    const commentsTab = screen.getByRole("tab", { name: "Comments" });
+    expect(commentsTab.getAttribute("data-active")).toBe("true");
+    expect(panelState.collapsed).toBe(false);
+    expect(localStorage.getItem(SIDEBAR_SECTION_STORAGE_KEY)).toBe("comments");
+
+    // Open Command Palette again and run "Open BibTeX"
+    fireEvent.keyDown(window, { key: "k", metaKey: true });
+    fireEvent.click(screen.getByText("Open BibTeX"));
+
+    const bibtexTab = screen.getByRole("tab", { name: "BibTeX" });
+    expect(bibtexTab.getAttribute("data-active")).toBe("true");
+    expect(localStorage.getItem(SIDEBAR_SECTION_STORAGE_KEY)).toBe(
+      "bibliography",
+    );
   });
 });

@@ -22,7 +22,6 @@ mod history;
 pub mod latex;
 pub mod latexdiff;
 pub mod mcp;
-#[allow(dead_code)]
 pub(crate) mod native_agent;
 mod personalization;
 pub mod plugins;
@@ -873,6 +872,10 @@ pub fn command_handler() -> impl Fn(tauri::ipc::Invoke<tauri::Wry>) -> bool + Se
         latex::check_tectonic_bundle,
         project_import::import_zip_project,
         project_import::import_loose_files,
+        variants::list_variants,
+        variants::create_variant,
+        variants::update_variant,
+        variants::delete_variant,
         variants::diff_variant,
         variants::variant_list,
         variants::variant_get,

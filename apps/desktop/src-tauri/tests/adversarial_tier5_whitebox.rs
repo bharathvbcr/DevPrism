@@ -42,7 +42,6 @@ mod plugins {
 
 #[allow(dead_code)]
 #[path = "../src/variants.rs"]
-#[allow(dead_code)]
 mod variants;
 
 // ============================================================================

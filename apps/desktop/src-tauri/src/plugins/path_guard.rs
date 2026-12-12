@@ -1220,9 +1220,9 @@ mod tests {
             "case-only relative child refused"
         );
 
-        let _flipped = flip_component_case(&root.join("secret.txt"), root.file_name().unwrap());
         #[cfg(not(target_os = "linux"))]
         {
+            let flipped = flip_component_case(&root.join("secret.txt"), root.file_name().unwrap());
             assert!(
                 flipped.exists(),
                 "case-variant path did not resolve on this volume: {}",

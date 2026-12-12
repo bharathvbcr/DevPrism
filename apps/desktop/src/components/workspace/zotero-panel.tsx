@@ -21,6 +21,7 @@ import { useSettingsStore } from "@/stores/settings-store";
 import { canUseAiAssist, aiComplete } from "@/lib/ai-assist";
 import { cn } from "@/lib/utils";
 import { Button } from "@/components/ui/button";
+import { FormField } from "@/components/ui/form-field";
 import { Skeleton } from "@/components/ui/skeleton";
 import { Input } from "@/components/ui/input";
 import {
@@ -482,6 +483,7 @@ function SuggestCollection({ collectionNames }: { collectionNames: string[] }) {
         <div className="flex flex-col gap-1 py-0.5">
           <div className="flex items-center gap-1">
             <Input
+              aria-label="Topic or paper title for collection suggestion"
               className="h-6 text-xs"
               placeholder="Topic or paper title…"
               value={topic}
@@ -562,17 +564,26 @@ function ZoteroApiKeyDialog({
           <p className="text-muted-foreground text-sm">
             Enter your Zotero API key.
           </p>
-          <Input
-            type="password"
-            placeholder="Zotero API Key"
-            value={apiKey}
-            onChange={(e) => setApiKey(e.target.value)}
-            onKeyDown={(e) => {
-              if (e.key === "Enter") handleConnect();
-            }}
-            autoFocus
-          />
-          {error && <p className="text-destructive text-xs">{error}</p>}
+          <FormField
+            label="Zotero API Key"
+            hideLabel
+            error={error || undefined}
+            errorClassName="text-destructive text-xs"
+          >
+            {(fieldProps) => (
+              <Input
+                {...fieldProps}
+                type="password"
+                placeholder="Zotero API Key"
+                value={apiKey}
+                onChange={(e) => setApiKey(e.target.value)}
+                onKeyDown={(e) => {
+                  if (e.key === "Enter") handleConnect();
+                }}
+                autoFocus
+              />
+            )}
+          </FormField>
           <p className="text-muted-foreground text-xs">
             Create a key at{" "}
             <a

@@ -757,6 +757,7 @@ const NativeAskUserWidget: FC<{
           >
             <input
               type="text"
+              aria-label="Type your answer"
               value={text}
               onChange={(e) => setText(e.target.value)}
               placeholder="Type your answer…"

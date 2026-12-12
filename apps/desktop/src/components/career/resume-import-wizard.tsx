@@ -10,6 +10,7 @@ import {
   DialogTitle,
 } from "@/components/ui/dialog";
 import { Button } from "@/components/ui/button";
+import { FormField } from "@/components/ui/form-field";
 import { Textarea } from "@/components/ui/textarea";
 import { Checkbox } from "@/components/ui/checkbox";
 import { Badge } from "@/components/ui/badge";
@@ -267,6 +268,7 @@ export function ResumeImportWizard({
               <input
                 ref={fileInputRef}
                 type="file"
+                aria-label="Upload resume file"
                 accept=".tex,.ltx,.zip,.pdf,.md,.markdown,.txt,text/plain,text/markdown,text/x-tex,application/pdf,application/zip,application/x-zip-compressed"
                 className="hidden"
                 onChange={(e) => void applyResumeFile(e.target.files?.[0])}
@@ -283,12 +285,17 @@ export function ResumeImportWizard({
                 </span>
               </p>
             )}
-            <Textarea
-              value={source}
-              onChange={(e) => setSource(e.target.value)}
-              placeholder="\documentclass{article} …"
-              className="min-h-[220px] font-mono text-xs"
-            />
+            <FormField label="Resume source" hideLabel>
+              {(fieldProps) => (
+                <Textarea
+                  {...fieldProps}
+                  value={source}
+                  onChange={(e) => setSource(e.target.value)}
+                  placeholder="\documentclass{article} …"
+                  className="min-h-[220px] font-mono text-xs"
+                />
+              )}
+            </FormField>
             {!canUseAiAssist() && (
               <div className="flex flex-wrap items-center gap-2 rounded-md border border-border/60 bg-muted/40 px-2.5 py-2">
                 <p className="min-w-0 flex-1 text-muted-foreground text-xs">

@@ -8,6 +8,7 @@ import {
   DialogTitle,
 } from "@/components/ui/dialog";
 import { Button } from "@/components/ui/button";
+import { FormField } from "@/components/ui/form-field";
 import { Input } from "@/components/ui/input";
 import type { VaniApprovalRequiredPayload } from "./types";
 import {
@@ -139,30 +140,38 @@ export function ApprovalModal({
           </div>
 
           {/* Optional Write-in override */}
-          <div>
-            <span className="block font-medium text-muted-foreground text-xs">
-              Write-in Override (Optional)
-            </span>
-            <Input
-              value={writeIn}
-              onChange={(e) => setWriteIn(e.target.value)}
-              placeholder="Custom bullet phrasing or modification..."
-              className="mt-1 h-8 text-xs"
-            />
-          </div>
+          <FormField
+            label="Write-in Override (Optional)"
+            className="gap-1"
+            labelClassName="block font-medium text-muted-foreground text-xs"
+          >
+            {(fieldProps) => (
+              <Input
+                {...fieldProps}
+                value={writeIn}
+                onChange={(e) => setWriteIn(e.target.value)}
+                placeholder="Custom bullet phrasing or modification..."
+                className="h-8 text-xs"
+              />
+            )}
+          </FormField>
 
           {/* Reason */}
-          <div>
-            <span className="block font-medium text-muted-foreground text-xs">
-              Decision Reason (Optional)
-            </span>
-            <Input
-              value={reason}
-              onChange={(e) => setReason(e.target.value)}
-              placeholder="e.g. Aligns better with role's primary latency objective"
-              className="mt-1 h-8 text-xs"
-            />
-          </div>
+          <FormField
+            label="Decision Reason (Optional)"
+            className="gap-1"
+            labelClassName="block font-medium text-muted-foreground text-xs"
+          >
+            {(fieldProps) => (
+              <Input
+                {...fieldProps}
+                value={reason}
+                onChange={(e) => setReason(e.target.value)}
+                placeholder="e.g. Aligns better with role's primary latency objective"
+                className="h-8 text-xs"
+              />
+            )}
+          </FormField>
         </div>
 
         <DialogFooter className="gap-2 sm:gap-0">

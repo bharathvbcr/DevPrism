@@ -8,6 +8,7 @@ import {
   DialogTitle,
 } from "@/components/ui/dialog";
 import { Button } from "@/components/ui/button";
+import { FormField } from "@/components/ui/form-field";
 import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
 import {
@@ -241,66 +242,83 @@ export function BindJdDialog({
 
         {/* Metadata Inputs */}
         <div className="grid grid-cols-2 gap-3 pt-1">
-          <div>
-            <span className="block font-medium text-muted-foreground text-xs">
-              Target Company
-            </span>
-            <Input
-              value={company}
-              onChange={(e) => setCompany(e.target.value)}
-              placeholder="e.g. Stripe, Datadog"
-              className="mt-1 h-8 text-xs"
-            />
-          </div>
-          <div>
-            <span className="block font-medium text-muted-foreground text-xs">
-              Target Role
-            </span>
-            <Input
-              value={role}
-              onChange={(e) => setRole(e.target.value)}
-              placeholder="e.g. Staff Infrastructure Engineer"
-              className="mt-1 h-8 text-xs"
-            />
-          </div>
+          <FormField
+            label="Target Company"
+            className="gap-1"
+            labelClassName="block font-medium text-muted-foreground text-xs"
+          >
+            {(fieldProps) => (
+              <Input
+                {...fieldProps}
+                value={company}
+                onChange={(e) => setCompany(e.target.value)}
+                placeholder="e.g. Stripe, Datadog"
+                className="h-8 text-xs"
+              />
+            )}
+          </FormField>
+          <FormField
+            label="Target Role"
+            className="gap-1"
+            labelClassName="block font-medium text-muted-foreground text-xs"
+          >
+            {(fieldProps) => (
+              <Input
+                {...fieldProps}
+                value={role}
+                onChange={(e) => setRole(e.target.value)}
+                placeholder="e.g. Staff Infrastructure Engineer"
+                className="h-8 text-xs"
+              />
+            )}
+          </FormField>
         </div>
 
         <div className="grid grid-cols-2 gap-3">
-          <div>
-            <span className="block font-medium text-muted-foreground text-xs">
-              Seniority Level
-            </span>
-            <Select value={seniority} onValueChange={setSeniority}>
-              <SelectTrigger className="mt-1 h-8 text-xs">
-                <SelectValue placeholder="Select seniority" />
-              </SelectTrigger>
-              <SelectContent>
-                <SelectItem value="ic">IC (Individual Contributor)</SelectItem>
-                <SelectItem value="senior">Senior</SelectItem>
-                <SelectItem value="lead">Staff / Lead</SelectItem>
-                <SelectItem value="manager">Manager</SelectItem>
-                <SelectItem value="director">Director / Executive</SelectItem>
-              </SelectContent>
-            </Select>
-          </div>
+          <FormField
+            label="Seniority Level"
+            className="gap-1"
+            labelClassName="block font-medium text-muted-foreground text-xs"
+          >
+            {(fieldProps) => (
+              <Select value={seniority} onValueChange={setSeniority}>
+                <SelectTrigger {...fieldProps} className="h-8 text-xs">
+                  <SelectValue placeholder="Select seniority" />
+                </SelectTrigger>
+                <SelectContent>
+                  <SelectItem value="ic">
+                    IC (Individual Contributor)
+                  </SelectItem>
+                  <SelectItem value="senior">Senior</SelectItem>
+                  <SelectItem value="lead">Staff / Lead</SelectItem>
+                  <SelectItem value="manager">Manager</SelectItem>
+                  <SelectItem value="director">Director / Executive</SelectItem>
+                </SelectContent>
+              </Select>
+            )}
+          </FormField>
           <div className="flex items-end justify-end pb-1 text-muted-foreground text-xs">
             <span>{wordCount} words</span>
           </div>
         </div>
 
         {/* Raw JD Textarea */}
-        <div>
-          <span className="block font-medium text-muted-foreground text-xs">
-            Job Description Text
-          </span>
-          <Textarea
-            value={jdText}
-            onChange={(e) => setJdText(e.target.value)}
-            placeholder="Paste target job description requirements, responsibilities, and qualifications..."
-            rows={6}
-            className="mt-1 font-mono text-xs"
-          />
-        </div>
+        <FormField
+          label="Job Description Text"
+          className="gap-1"
+          labelClassName="block font-medium text-muted-foreground text-xs"
+        >
+          {(fieldProps) => (
+            <Textarea
+              {...fieldProps}
+              value={jdText}
+              onChange={(e) => setJdText(e.target.value)}
+              placeholder="Paste target job description requirements, responsibilities, and qualifications..."
+              rows={6}
+              className="font-mono text-xs"
+            />
+          )}
+        </FormField>
 
         <DialogFooter className="gap-2 sm:gap-0">
           <Button

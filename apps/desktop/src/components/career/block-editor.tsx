@@ -1,12 +1,4 @@
-import {
-  cloneElement,
-  isValidElement,
-  useEffect,
-  useId,
-  useMemo,
-  useState,
-  type ReactNode,
-} from "react";
+import { useEffect, useId, useMemo, useState } from "react";
 import {
   BookOpenIcon,
   Loader2Icon,
@@ -18,6 +10,7 @@ import {
 } from "lucide-react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
+import { FormField } from "@/components/ui/form-field";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Textarea } from "@/components/ui/textarea";
@@ -245,42 +238,54 @@ export function BlockEditor({
       }}
     >
       <div className="grid gap-3 sm:grid-cols-2">
-        <Field label="Title">
-          <Input
-            value={draft.title}
-            onChange={(e) => update("title", e.target.value)}
-            placeholder="Senior ML Engineer"
-            required
-          />
-        </Field>
-        <Field label="Organization">
-          <Input
-            value={draft.org}
-            onChange={(e) => update("org", e.target.value)}
-            placeholder="Acme Labs"
-          />
-        </Field>
-        <Field label="Location">
-          <Input
-            value={draft.location ?? ""}
-            onChange={(e) => update("location", e.target.value)}
-            placeholder="Remote · New York, NY"
-          />
-        </Field>
-        <Field label="Link (optional)">
-          <Input
-            value={draft.url ?? ""}
-            onChange={(e) => update("url", e.target.value)}
-            placeholder="https://acme.example"
-          />
-        </Field>
-        <Field label="Kind">
-          {(id) => (
+        <FormField label="Title">
+          {(fieldProps) => (
+            <Input
+              {...fieldProps}
+              value={draft.title}
+              onChange={(e) => update("title", e.target.value)}
+              placeholder="Senior ML Engineer"
+              required
+            />
+          )}
+        </FormField>
+        <FormField label="Organization">
+          {(fieldProps) => (
+            <Input
+              {...fieldProps}
+              value={draft.org}
+              onChange={(e) => update("org", e.target.value)}
+              placeholder="Acme Labs"
+            />
+          )}
+        </FormField>
+        <FormField label="Location">
+          {(fieldProps) => (
+            <Input
+              {...fieldProps}
+              value={draft.location ?? ""}
+              onChange={(e) => update("location", e.target.value)}
+              placeholder="Remote · New York, NY"
+            />
+          )}
+        </FormField>
+        <FormField label="Link (optional)">
+          {(fieldProps) => (
+            <Input
+              {...fieldProps}
+              value={draft.url ?? ""}
+              onChange={(e) => update("url", e.target.value)}
+              placeholder="https://acme.example"
+            />
+          )}
+        </FormField>
+        <FormField label="Kind">
+          {(fieldProps) => (
             <Select
               value={draft.kind}
               onValueChange={(v) => update("kind", v as BlockKind)}
             >
-              <SelectTrigger id={id} className="w-full">
+              <SelectTrigger {...fieldProps} className="w-full">
                 <SelectValue />
               </SelectTrigger>
               <SelectContent>
@@ -292,16 +297,16 @@ export function BlockEditor({
               </SelectContent>
             </Select>
           )}
-        </Field>
-        <Field label="Seniority">
-          {(id) => (
+        </FormField>
+        <FormField label="Seniority">
+          {(fieldProps) => (
             <Select
               value={draft.seniorityLevel}
               onValueChange={(v) =>
                 update("seniorityLevel", v as SeniorityLevel)
               }
             >
-              <SelectTrigger id={id} className="w-full">
+              <SelectTrigger {...fieldProps} className="w-full">
                 <SelectValue />
               </SelectTrigger>
               <SelectContent>
@@ -313,40 +318,49 @@ export function BlockEditor({
               </SelectContent>
             </Select>
           )}
-        </Field>
-        <Field label="Start (YYYY-MM)">
-          <Input
-            value={draft.dateRange.start}
-            onChange={(e) =>
-              update("dateRange", {
-                ...draft.dateRange,
-                start: e.target.value,
-              })
-            }
-            placeholder="2021-03"
-          />
-        </Field>
-        <Field label="End (blank = present)">
-          <Input
-            value={draft.dateRange.end ?? ""}
-            onChange={(e) =>
-              update("dateRange", {
-                ...draft.dateRange,
-                end: e.target.value.trim() ? e.target.value : null,
-              })
-            }
-            placeholder="2024-06"
-          />
-        </Field>
+        </FormField>
+        <FormField label="Start (YYYY-MM)">
+          {(fieldProps) => (
+            <Input
+              {...fieldProps}
+              value={draft.dateRange.start}
+              onChange={(e) =>
+                update("dateRange", {
+                  ...draft.dateRange,
+                  start: e.target.value,
+                })
+              }
+              placeholder="2021-03"
+            />
+          )}
+        </FormField>
+        <FormField label="End (blank = present)">
+          {(fieldProps) => (
+            <Input
+              {...fieldProps}
+              value={draft.dateRange.end ?? ""}
+              onChange={(e) =>
+                update("dateRange", {
+                  ...draft.dateRange,
+                  end: e.target.value.trim() ? e.target.value : null,
+                })
+              }
+              placeholder="2024-06"
+            />
+          )}
+        </FormField>
       </div>
 
-      <Field label="Domains (comma-separated)">
-        <Input
-          value={formatCommaList(draft.domains)}
-          onChange={(e) => update("domains", parseCommaList(e.target.value))}
-          placeholder="mlops, genomics"
-        />
-      </Field>
+      <FormField label="Domains (comma-separated)">
+        {(fieldProps) => (
+          <Input
+            {...fieldProps}
+            value={formatCommaList(draft.domains)}
+            onChange={(e) => update("domains", parseCommaList(e.target.value))}
+            placeholder="mlops, genomics"
+          />
+        )}
+      </FormField>
 
       <div role="group" aria-labelledby={skillsLabelId} className="space-y-2">
         <div className="flex items-center justify-between">
@@ -375,17 +389,20 @@ export function BlockEditor({
                 key={`skill-${index}`}
                 className="grid grid-cols-[1fr_5.5rem_5rem_auto] items-end gap-2"
               >
-                <Field label={index === 0 ? "Name" : undefined}>
-                  <Input
-                    value={skill.name}
-                    onChange={(e) =>
-                      updateSkill(index, { name: e.target.value })
-                    }
-                    placeholder="python"
-                  />
-                </Field>
-                <Field label={index === 0 ? "Level" : undefined}>
-                  {(id) => (
+                <FormField label="Name" hideLabel={index > 0}>
+                  {(fieldProps) => (
+                    <Input
+                      {...fieldProps}
+                      value={skill.name}
+                      onChange={(e) =>
+                        updateSkill(index, { name: e.target.value })
+                      }
+                      placeholder="python"
+                    />
+                  )}
+                </FormField>
+                <FormField label="Level" hideLabel={index > 0}>
+                  {(fieldProps) => (
                     <Select
                       value={String(skill.level)}
                       onValueChange={(v) =>
@@ -394,7 +411,7 @@ export function BlockEditor({
                         })
                       }
                     >
-                      <SelectTrigger id={id} className="w-full">
+                      <SelectTrigger {...fieldProps} className="w-full">
                         <SelectValue />
                       </SelectTrigger>
                       <SelectContent>
@@ -406,27 +423,30 @@ export function BlockEditor({
                       </SelectContent>
                     </Select>
                   )}
-                </Field>
-                <Field label={index === 0 ? "Years" : undefined}>
-                  <Input
-                    type="number"
-                    min={0}
-                    step={0.5}
-                    value={skill.years ?? ""}
-                    onChange={(e) => {
-                      const raw = e.target.value.trim();
-                      if (!raw) {
-                        updateSkill(index, { years: undefined });
-                        return;
-                      }
-                      const n = Number(raw);
-                      updateSkill(index, {
-                        years: Number.isFinite(n) ? n : undefined,
-                      });
-                    }}
-                    placeholder="—"
-                  />
-                </Field>
+                </FormField>
+                <FormField label="Years" hideLabel={index > 0}>
+                  {(fieldProps) => (
+                    <Input
+                      {...fieldProps}
+                      type="number"
+                      min={0}
+                      step={0.5}
+                      value={skill.years ?? ""}
+                      onChange={(e) => {
+                        const raw = e.target.value.trim();
+                        if (!raw) {
+                          updateSkill(index, { years: undefined });
+                          return;
+                        }
+                        const n = Number(raw);
+                        updateSkill(index, {
+                          years: Number.isFinite(n) ? n : undefined,
+                        });
+                      }}
+                      placeholder="—"
+                    />
+                  )}
+                </FormField>
                 <Button
                   type="button"
                   size="icon"
@@ -539,6 +559,7 @@ export function BlockEditor({
                 </div>
               </div>
               <Textarea
+                aria-label={`Bullet ${index + 1} canonical text`}
                 value={bullet.canonical}
                 onChange={(e) => {
                   updateBullet(bullet.id, { canonical: e.target.value });
@@ -547,6 +568,7 @@ export function BlockEditor({
                 rows={2}
               />
               <Input
+                aria-label={`Bullet ${index + 1} metrics to preserve`}
                 value={bullet.metrics.map((m) => m.value).join(", ")}
                 onChange={(e) => {
                   const metrics = parseCommaList(e.target.value).map(
@@ -574,20 +596,23 @@ export function BlockEditor({
                   </p>
                   <div className="space-y-2">
                     {personas.map((persona) => (
-                      <Field key={persona.id} label={persona.label}>
-                        <Textarea
-                          value={bullet.variants[persona.id] ?? ""}
-                          onChange={(e) => {
-                            const next = { ...bullet.variants };
-                            const value = e.target.value;
-                            if (value.trim()) next[persona.id] = value;
-                            else delete next[persona.id];
-                            updateBullet(bullet.id, { variants: next });
-                          }}
-                          placeholder={`Variant for ${persona.label}…`}
-                          rows={2}
-                        />
-                      </Field>
+                      <FormField key={persona.id} label={persona.label}>
+                        {(fieldProps) => (
+                          <Textarea
+                            {...fieldProps}
+                            value={bullet.variants[persona.id] ?? ""}
+                            onChange={(e) => {
+                              const next = { ...bullet.variants };
+                              const value = e.target.value;
+                              if (value.trim()) next[persona.id] = value;
+                              else delete next[persona.id];
+                              updateBullet(bullet.id, { variants: next });
+                            }}
+                            placeholder={`Variant for ${persona.label}…`}
+                            rows={2}
+                          />
+                        )}
+                      </FormField>
                     ))}
                   </div>
                 </div>
@@ -635,22 +660,28 @@ export function BlockEditor({
           </Button>
         </div>
 
-        <Field label="Extra line (GPA, honors, coursework)">
-          <Input
-            value={draft.extra ?? ""}
-            onChange={(e) => update("extra", e.target.value)}
-            placeholder="GPA 3.9/4.0 · Dean's List"
-          />
-        </Field>
-        <Field label="Notes scratchpad">
-          <Textarea
-            value={draft.notes ?? ""}
-            onChange={(e) => update("notes", e.target.value)}
-            placeholder="Paste raw notes, metrics, ownership details…"
-            rows={3}
-            className="font-mono text-xs"
-          />
-        </Field>
+        <FormField label="Extra line (GPA, honors, coursework)">
+          {(fieldProps) => (
+            <Input
+              {...fieldProps}
+              value={draft.extra ?? ""}
+              onChange={(e) => update("extra", e.target.value)}
+              placeholder="GPA 3.9/4.0 · Dean's List"
+            />
+          )}
+        </FormField>
+        <FormField label="Notes scratchpad">
+          {(fieldProps) => (
+            <Textarea
+              {...fieldProps}
+              value={draft.notes ?? ""}
+              onChange={(e) => update("notes", e.target.value)}
+              placeholder="Paste raw notes, metrics, ownership details…"
+              rows={3}
+              className="font-mono text-xs"
+            />
+          )}
+        </FormField>
 
         <div className="flex flex-wrap items-center gap-2">
           <Button
@@ -759,6 +790,7 @@ export function BlockEditor({
                   </Button>
                 </div>
                 <Textarea
+                  aria-label={`Fact ${index + 1} text`}
                   value={fact.text}
                   onChange={(e) =>
                     updateFact(fact.id, { text: e.target.value })
@@ -768,6 +800,7 @@ export function BlockEditor({
                 />
                 <div className="grid gap-2 sm:grid-cols-2">
                   <Input
+                    aria-label={`Fact ${index + 1} skills`}
                     value={formatCommaList(fact.skills)}
                     onChange={(e) =>
                       updateFact(fact.id, {
@@ -777,6 +810,7 @@ export function BlockEditor({
                     placeholder="Skills (e.g. python, k8s)"
                   />
                   <Input
+                    aria-label={`Fact ${index + 1} metrics`}
                     value={fact.metrics.map((m) => m.value).join(", ")}
                     onChange={(e) =>
                       updateFact(fact.id, {
@@ -868,6 +902,7 @@ function EvidenceRefsEditor({
           </PopoverTrigger>
           <PopoverContent align="end" className="w-80 p-2">
             <Input
+              aria-label="Search knowledge-base chunks"
               value={query}
               onChange={(e) => setQuery(e.target.value)}
               placeholder="Search chunks…"
@@ -959,29 +994,4 @@ function EvidenceRefsEditor({
 function blankToUndefined(value: string | undefined): string | undefined {
   const trimmed = value?.trim();
   return trimmed ? trimmed : undefined;
-}
-
-function Field({
-  label,
-  htmlFor,
-  children,
-}: {
-  label?: string;
-  htmlFor?: string;
-  children: ReactNode | ((id: string) => ReactNode);
-}) {
-  const generatedId = useId();
-  const id = htmlFor ?? generatedId;
-  const content =
-    typeof children === "function"
-      ? children(id)
-      : !htmlFor && isValidElement<{ id?: string }>(children)
-        ? cloneElement(children, { id: children.props.id ?? id })
-        : children;
-  return (
-    <div className="space-y-1.5">
-      {label ? <Label htmlFor={id}>{label}</Label> : null}
-      {content}
-    </div>
-  );
 }

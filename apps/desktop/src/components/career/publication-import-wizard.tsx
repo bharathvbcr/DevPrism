@@ -10,6 +10,7 @@ import {
   DialogTitle,
 } from "@/components/ui/dialog";
 import { Button } from "@/components/ui/button";
+import { FormField } from "@/components/ui/form-field";
 import { Textarea } from "@/components/ui/textarea";
 import { Checkbox } from "@/components/ui/checkbox";
 import { Badge } from "@/components/ui/badge";
@@ -244,6 +245,7 @@ export function PublicationImportWizard({
               <input
                 ref={fileInputRef}
                 type="file"
+                aria-label="Upload BibTeX file"
                 accept=".bib,text/plain,application/x-bibtex"
                 className="hidden"
                 onChange={(e) => void handleBrowserFile(e.target.files?.[0])}
@@ -253,22 +255,27 @@ export function PublicationImportWizard({
                 {sourceLabel ? ` · ${sourceLabel}` : ""}
               </span>
             </div>
-            <Textarea
-              value={source}
-              onChange={(e) => {
-                setSource(e.target.value);
-                setSourceLabel(null);
-              }}
-              placeholder={
-                "@article{smith2024,\n  title = {…},\n  author = {…},\n  year = {2024},\n}"
-              }
-              className="min-h-[220px] font-mono text-xs"
-            />
-            {error && (
-              <p className="text-destructive text-xs" role="alert">
-                {error}
-              </p>
-            )}
+            <FormField
+              label="BibTeX source"
+              hideLabel
+              error={error || undefined}
+              errorClassName="text-destructive text-xs"
+            >
+              {(fieldProps) => (
+                <Textarea
+                  {...fieldProps}
+                  value={source}
+                  onChange={(e) => {
+                    setSource(e.target.value);
+                    setSourceLabel(null);
+                  }}
+                  placeholder={
+                    "@article{smith2024,\n  title = {…},\n  author = {…},\n  year = {2024},\n}"
+                  }
+                  className="min-h-[220px] font-mono text-xs"
+                />
+              )}
+            </FormField>
           </div>
         ) : (
           <div className="min-h-0 flex-1 space-y-2">

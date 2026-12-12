@@ -1,13 +1,12 @@
-import { type ReactNode, useId } from "react";
+import type { ReactNode } from "react";
 
-import { Label } from "@/components/ui/label";
+import {
+  FormField,
+  type FormFieldControlProps,
+} from "@/components/ui/form-field";
 import { cn } from "@/lib/utils";
 
-export interface SettingsFieldControlProps {
-  id: string;
-  "aria-describedby"?: string;
-  "aria-invalid"?: boolean;
-}
+export type SettingsFieldControlProps = FormFieldControlProps;
 
 export interface SettingsFieldProps {
   label: ReactNode;
@@ -23,69 +22,22 @@ export interface SettingsFieldProps {
 /**
  * Reusable accessible Settings form field that enforces top-aligned label,
  * optional description, control, helper text, and validation error slots.
- * Generates stable IDs with `useId()` to bind `Label`, `Input`, and `Select`
- * via `htmlFor`, `aria-describedby`, and `aria-invalid`.
+ * Thin settings-layout wrapper around `FormField`.
  */
 export function SettingsField({
-  label,
-  id,
-  description,
-  helperText,
-  error,
   className,
   labelClassName,
-  children,
+  ...props
 }: SettingsFieldProps) {
-  const generatedId = useId();
-  const controlId = id ?? generatedId;
-  const descriptionId = description ? `${controlId}-description` : undefined;
-  const helperId = helperText ? `${controlId}-helper` : undefined;
-  const errorId = error ? `${controlId}-error` : undefined;
-  const describedBy =
-    [descriptionId, helperId, errorId].filter(Boolean).join(" ") || undefined;
-
   return (
-    <div className={cn("grid min-w-0 content-start gap-1.5", className)}>
-      <Label
-        htmlFor={controlId}
-        className={cn(
-          "font-medium text-muted-foreground text-xs leading-snug",
-          labelClassName,
-        )}
-      >
-        {label}
-      </Label>
-      {description && (
-        <p
-          id={descriptionId}
-          className="text-muted-foreground text-xs leading-relaxed"
-        >
-          {description}
-        </p>
+    <FormField
+      className={cn("grid min-w-0 content-start gap-1.5", className)}
+      labelClassName={cn(
+        "font-medium text-muted-foreground text-xs leading-snug",
+        labelClassName,
       )}
-      {children({
-        id: controlId,
-        "aria-describedby": describedBy,
-        "aria-invalid": error ? true : undefined,
-      })}
-      {helperText && (
-        <p
-          id={helperId}
-          className="text-[11px] text-muted-foreground leading-snug"
-        >
-          {helperText}
-        </p>
-      )}
-      {error && (
-        <p
-          id={errorId}
-          role="alert"
-          className="text-[11px] text-destructive leading-snug"
-        >
-          {error}
-        </p>
-      )}
-    </div>
+      {...props}
+    />
   );
 }
 

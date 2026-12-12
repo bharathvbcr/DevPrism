@@ -37,6 +37,7 @@ import { cn } from "@/lib/utils";
 import { toast } from "sonner";
 import { InlineBanner } from "@/components/ui/inline-banner";
 import { Button } from "@/components/ui/button";
+import { FormField } from "@/components/ui/form-field";
 import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
 import {
@@ -74,6 +75,8 @@ function countTargetWords(text: string): number {
 
 function TargetDescriptionTextarea({
   id,
+  "aria-describedby": ariaDescribedBy,
+  "aria-invalid": ariaInvalid,
   value,
   onChange,
   placeholder,
@@ -83,6 +86,8 @@ function TargetDescriptionTextarea({
   maxHeightClass = "max-h-[min(28rem,calc(85vh-14rem))]",
 }: {
   id?: string;
+  "aria-describedby"?: string;
+  "aria-invalid"?: boolean;
   value: string;
   onChange: (value: string) => void;
   placeholder: string;
@@ -97,6 +102,8 @@ function TargetDescriptionTextarea({
     <div className="flex flex-col gap-1">
       <Textarea
         id={id}
+        aria-describedby={ariaDescribedBy}
+        aria-invalid={ariaInvalid}
         autoFocus={autoFocus}
         rows={rows}
         className={cn(
@@ -656,14 +663,19 @@ function RenameDialog({
         <DialogHeader>
           <DialogTitle>Rename version</DialogTitle>
         </DialogHeader>
-        <Input
-          autoFocus
-          value={name}
-          onChange={(e) => setName(e.target.value)}
-          onKeyDown={(e) => {
-            if (e.key === "Enter") void submit();
-          }}
-        />
+        <FormField label="Version name" hideLabel>
+          {(fieldProps) => (
+            <Input
+              {...fieldProps}
+              autoFocus
+              value={name}
+              onChange={(e) => setName(e.target.value)}
+              onKeyDown={(e) => {
+                if (e.key === "Enter") void submit();
+              }}
+            />
+          )}
+        </FormField>
         {dialogError && (
           <InlineBanner
             kind="error"
@@ -750,16 +762,21 @@ function JdDialog({
           }}
         >
           <div className={SCROLLABLE_DIALOG_BODY}>
-            <TargetDescriptionTextarea
-              autoFocus
-              rows={12}
-              placeholder={labels.targetPlaceholder}
-              value={jd}
-              onChange={setJd}
-              onSubmit={() => {
-                if (!busy) void submit();
-              }}
-            />
+            <FormField label={labels.targetLabel} hideLabel>
+              {(fieldProps) => (
+                <TargetDescriptionTextarea
+                  {...fieldProps}
+                  autoFocus
+                  rows={12}
+                  placeholder={labels.targetPlaceholder}
+                  value={jd}
+                  onChange={setJd}
+                  onSubmit={() => {
+                    if (!busy) void submit();
+                  }}
+                />
+              )}
+            </FormField>
           </div>
           {dialogError && (
             <InlineBanner

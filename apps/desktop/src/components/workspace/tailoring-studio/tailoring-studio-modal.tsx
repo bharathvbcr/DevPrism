@@ -10,6 +10,7 @@ import {
 } from "@/components/ui/dialog";
 import { ConfirmDialog } from "@/components/ui/confirm-dialog";
 import { Button } from "@/components/ui/button";
+import { FormField } from "@/components/ui/form-field";
 import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
 import {
@@ -607,116 +608,139 @@ export function TailoringStudioModal({
                 </div>
 
                 <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
-                  <div>
-                    <span className="block font-medium text-muted-foreground text-xs">
-                      Variant Name
-                    </span>
-                    <Input
-                      value={variantName}
-                      onChange={(e) => setVariantName(e.target.value)}
-                      placeholder="e.g. Datadog - Staff SRE"
-                      className="mt-1 h-8 text-xs"
-                    />
-                  </div>
+                  <FormField
+                    label="Variant Name"
+                    className="gap-1"
+                    labelClassName="block font-medium text-muted-foreground text-xs"
+                  >
+                    {(fieldProps) => (
+                      <Input
+                        {...fieldProps}
+                        value={variantName}
+                        onChange={(e) => setVariantName(e.target.value)}
+                        placeholder="e.g. Datadog - Staff SRE"
+                        className="h-8 text-xs"
+                      />
+                    )}
+                  </FormField>
 
-                  <div>
-                    <span className="block font-medium text-muted-foreground text-xs">
-                      Target Company
-                    </span>
-                    <Input
-                      value={targetCompany}
-                      onChange={(e) => setTargetCompany(e.target.value)}
-                      placeholder="e.g. Datadog, Stripe"
-                      className="mt-1 h-8 text-xs"
-                    />
-                  </div>
+                  <FormField
+                    label="Target Company"
+                    className="gap-1"
+                    labelClassName="block font-medium text-muted-foreground text-xs"
+                  >
+                    {(fieldProps) => (
+                      <Input
+                        {...fieldProps}
+                        value={targetCompany}
+                        onChange={(e) => setTargetCompany(e.target.value)}
+                        placeholder="e.g. Datadog, Stripe"
+                        className="h-8 text-xs"
+                      />
+                    )}
+                  </FormField>
                 </div>
 
                 <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
-                  <div>
-                    <span className="block font-medium text-muted-foreground text-xs">
-                      Target Role
-                    </span>
-                    <Input
-                      value={targetRole}
-                      onChange={(e) => setRole(e.target.value)}
-                      placeholder="e.g. Staff Infrastructure Engineer"
-                      className="mt-1 h-8 text-xs"
-                    />
-                  </div>
+                  <FormField
+                    label="Target Role"
+                    className="gap-1"
+                    labelClassName="block font-medium text-muted-foreground text-xs"
+                  >
+                    {(fieldProps) => (
+                      <Input
+                        {...fieldProps}
+                        value={targetRole}
+                        onChange={(e) => setRole(e.target.value)}
+                        placeholder="e.g. Staff Infrastructure Engineer"
+                        className="h-8 text-xs"
+                      />
+                    )}
+                  </FormField>
 
-                  <div>
-                    <span className="block font-medium text-muted-foreground text-xs">
-                      Seniority Level
-                    </span>
-                    <Select
-                      value={seniority}
-                      onValueChange={(val) =>
-                        setSeniority(val as SeniorityLevel)
-                      }
-                    >
-                      <SelectTrigger className="mt-1 h-8 text-xs">
-                        <SelectValue placeholder="Seniority" />
-                      </SelectTrigger>
-                      <SelectContent>
-                        <SelectItem value="ic">IC</SelectItem>
-                        <SelectItem value="senior">Senior</SelectItem>
-                        <SelectItem value="lead">Staff / Lead</SelectItem>
-                        <SelectItem value="manager">Manager</SelectItem>
-                        <SelectItem value="director">Director</SelectItem>
-                      </SelectContent>
-                    </Select>
-                  </div>
+                  <FormField
+                    label="Seniority Level"
+                    className="gap-1"
+                    labelClassName="block font-medium text-muted-foreground text-xs"
+                  >
+                    {(fieldProps) => (
+                      <Select
+                        value={seniority}
+                        onValueChange={(val) =>
+                          setSeniority(val as SeniorityLevel)
+                        }
+                      >
+                        <SelectTrigger {...fieldProps} className="h-8 text-xs">
+                          <SelectValue placeholder="Seniority" />
+                        </SelectTrigger>
+                        <SelectContent>
+                          <SelectItem value="ic">IC</SelectItem>
+                          <SelectItem value="senior">Senior</SelectItem>
+                          <SelectItem value="lead">Staff / Lead</SelectItem>
+                          <SelectItem value="manager">Manager</SelectItem>
+                          <SelectItem value="director">Director</SelectItem>
+                        </SelectContent>
+                      </Select>
+                    )}
+                  </FormField>
 
-                  <div>
-                    <span className="block font-medium text-muted-foreground text-xs">
-                      Persona Spin
-                    </span>
-                    <Select value={personaId} onValueChange={setPersonaId}>
-                      <SelectTrigger className="mt-1 h-8 text-xs">
-                        <SelectValue placeholder="Persona" />
-                      </SelectTrigger>
-                      <SelectContent>
-                        {personas.length > 0 ? (
-                          personas.map((p) => (
-                            <SelectItem key={p.id} value={p.id}>
-                              {p.label}
-                            </SelectItem>
-                          ))
-                        ) : (
-                          <>
-                            <SelectItem value="ai">AI / ML Engineer</SelectItem>
-                            <SelectItem value="lead">Staff / Lead</SelectItem>
-                            <SelectItem value="backend">
-                              Backend Systems
-                            </SelectItem>
-                          </>
-                        )}
-                      </SelectContent>
-                    </Select>
-                  </div>
+                  <FormField
+                    label="Persona Spin"
+                    className="gap-1"
+                    labelClassName="block font-medium text-muted-foreground text-xs"
+                  >
+                    {(fieldProps) => (
+                      <Select value={personaId} onValueChange={setPersonaId}>
+                        <SelectTrigger {...fieldProps} className="h-8 text-xs">
+                          <SelectValue placeholder="Persona" />
+                        </SelectTrigger>
+                        <SelectContent>
+                          {personas.length > 0 ? (
+                            personas.map((p) => (
+                              <SelectItem key={p.id} value={p.id}>
+                                {p.label}
+                              </SelectItem>
+                            ))
+                          ) : (
+                            <>
+                              <SelectItem value="ai">
+                                AI / ML Engineer
+                              </SelectItem>
+                              <SelectItem value="lead">Staff / Lead</SelectItem>
+                              <SelectItem value="backend">
+                                Backend Systems
+                              </SelectItem>
+                            </>
+                          )}
+                        </SelectContent>
+                      </Select>
+                    )}
+                  </FormField>
                 </div>
 
                 <div className="grid grid-cols-1 gap-3 border-t pt-1 sm:grid-cols-2">
-                  <div>
-                    <span className="block font-medium text-muted-foreground text-xs">
-                      Page Budget
-                    </span>
-                    <Select
-                      value={String(pageBudget)}
-                      onValueChange={(val) =>
-                        setPageBudget(Number.parseInt(val, 10))
-                      }
-                    >
-                      <SelectTrigger className="mt-1 h-8 text-xs">
-                        <SelectValue placeholder="Page Budget" />
-                      </SelectTrigger>
-                      <SelectContent>
-                        <SelectItem value="1">1 Page (~36 lines)</SelectItem>
-                        <SelectItem value="2">2 Pages (~72 lines)</SelectItem>
-                      </SelectContent>
-                    </Select>
-                  </div>
+                  <FormField
+                    label="Page Budget"
+                    className="gap-1"
+                    labelClassName="block font-medium text-muted-foreground text-xs"
+                  >
+                    {(fieldProps) => (
+                      <Select
+                        value={String(pageBudget)}
+                        onValueChange={(val) =>
+                          setPageBudget(Number.parseInt(val, 10))
+                        }
+                      >
+                        <SelectTrigger {...fieldProps} className="h-8 text-xs">
+                          <SelectValue placeholder="Page Budget" />
+                        </SelectTrigger>
+                        <SelectContent>
+                          <SelectItem value="1">1 Page (~36 lines)</SelectItem>
+                          <SelectItem value="2">2 Pages (~72 lines)</SelectItem>
+                        </SelectContent>
+                      </Select>
+                    )}
+                  </FormField>
 
                   <div className="flex items-center gap-2 pt-5">
                     <input
@@ -737,18 +761,22 @@ export function TailoringStudioModal({
                 </div>
               </div>
 
-              <div>
-                <span className="block font-medium text-muted-foreground text-xs">
-                  Target Job Description *
-                </span>
-                <Textarea
-                  value={jobDescription}
-                  onChange={(e) => setJobDescription(e.target.value)}
-                  placeholder="Paste the full job posting responsibilities, qualifications, and requirements..."
-                  rows={8}
-                  className="mt-1 font-mono text-xs"
-                />
-              </div>
+              <FormField
+                label="Target Job Description *"
+                className="gap-1"
+                labelClassName="block font-medium text-muted-foreground text-xs"
+              >
+                {(fieldProps) => (
+                  <Textarea
+                    {...fieldProps}
+                    value={jobDescription}
+                    onChange={(e) => setJobDescription(e.target.value)}
+                    placeholder="Paste the full job posting responsibilities, qualifications, and requirements..."
+                    rows={8}
+                    className="font-mono text-xs"
+                  />
+                )}
+              </FormField>
 
               <div className="flex justify-end gap-2 pt-2">
                 <Button

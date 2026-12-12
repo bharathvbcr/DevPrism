@@ -1,11 +1,6 @@
-import {
-  cloneElement,
-  isValidElement,
-  useId,
-  useState,
-  type ReactNode,
-} from "react";
+import { useId, useState } from "react";
 import { Button } from "@/components/ui/button";
+import { FormField } from "@/components/ui/form-field";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Textarea } from "@/components/ui/textarea";
@@ -69,24 +64,29 @@ export function PersonaEditor({
       }}
     >
       <div className="grid gap-3 sm:grid-cols-2">
-        <Field label="ID">
-          <Input value={draft.id} disabled readOnly />
-        </Field>
-        <Field label="Label">
-          <Input
-            value={draft.label}
-            onChange={(e) => update("label", e.target.value)}
-            placeholder="AI / ML"
-            required
-          />
-        </Field>
-        <Field label="Default template">
-          {(id) => (
+        <FormField label="ID">
+          {(fieldProps) => (
+            <Input {...fieldProps} value={draft.id} disabled readOnly />
+          )}
+        </FormField>
+        <FormField label="Label">
+          {(fieldProps) => (
+            <Input
+              {...fieldProps}
+              value={draft.label}
+              onChange={(e) => update("label", e.target.value)}
+              placeholder="AI / ML"
+              required
+            />
+          )}
+        </FormField>
+        <FormField label="Default template">
+          {(fieldProps) => (
             <Select
               value={draft.defaultTemplateId}
               onValueChange={(v) => update("defaultTemplateId", v)}
             >
-              <SelectTrigger id={id}>
+              <SelectTrigger {...fieldProps}>
                 <SelectValue placeholder="Select template" />
               </SelectTrigger>
               <SelectContent>
@@ -98,25 +98,31 @@ export function PersonaEditor({
               </SelectContent>
             </Select>
           )}
-        </Field>
+        </FormField>
       </div>
 
-      <Field label="Tone directive">
-        <Textarea
-          value={draft.toneDirective}
-          onChange={(e) => update("toneDirective", e.target.value)}
-          placeholder="Emphasize technical depth and measurable outcomes…"
-          rows={3}
-        />
-      </Field>
+      <FormField label="Tone directive">
+        {(fieldProps) => (
+          <Textarea
+            {...fieldProps}
+            value={draft.toneDirective}
+            onChange={(e) => update("toneDirective", e.target.value)}
+            placeholder="Emphasize technical depth and measurable outcomes…"
+            rows={3}
+          />
+        )}
+      </FormField>
 
-      <Field label="Skill weights (skill:weight, comma-separated)">
-        <Input
-          value={weightsRaw}
-          onChange={(e) => setWeightsRaw(e.target.value)}
-          placeholder="python:1.2, mlops:1.3"
-        />
-      </Field>
+      <FormField label="Skill weights (skill:weight, comma-separated)">
+        {(fieldProps) => (
+          <Input
+            {...fieldProps}
+            value={weightsRaw}
+            onChange={(e) => setWeightsRaw(e.target.value)}
+            placeholder="python:1.2, mlops:1.3"
+          />
+        )}
+      </FormField>
 
       <div
         role="group"
@@ -144,18 +150,21 @@ export function PersonaEditor({
             Order: {draft.sectionOrder.join(" → ")}
           </p>
         )}
-        <Field label="Reorder (comma-separated section ids)">
-          <Input
-            value={formatCommaList(draft.sectionOrder)}
-            onChange={(e) => {
-              const next = parseCommaList(e.target.value).filter(
-                (s): s is SectionKind =>
-                  (SECTION_KINDS as string[]).includes(s),
-              );
-              update("sectionOrder", next);
-            }}
-          />
-        </Field>
+        <FormField label="Reorder (comma-separated section ids)">
+          {(fieldProps) => (
+            <Input
+              {...fieldProps}
+              value={formatCommaList(draft.sectionOrder)}
+              onChange={(e) => {
+                const next = parseCommaList(e.target.value).filter(
+                  (s): s is SectionKind =>
+                    (SECTION_KINDS as string[]).includes(s),
+                );
+                update("sectionOrder", next);
+              }}
+            />
+          )}
+        </FormField>
       </div>
 
       <div className="flex justify-end pt-2">
@@ -167,31 +176,6 @@ export function PersonaEditor({
         </Button>
       </div>
     </form>
-  );
-}
-
-function Field({
-  label,
-  htmlFor,
-  children,
-}: {
-  label: string;
-  htmlFor?: string;
-  children: ReactNode | ((id: string) => ReactNode);
-}) {
-  const generatedId = useId();
-  const id = htmlFor ?? generatedId;
-  const content =
-    typeof children === "function"
-      ? children(id)
-      : !htmlFor && isValidElement<{ id?: string }>(children)
-        ? cloneElement(children, { id: children.props.id ?? id })
-        : children;
-  return (
-    <div className="space-y-1.5">
-      <Label htmlFor={id}>{label}</Label>
-      {content}
-    </div>
   );
 }
 

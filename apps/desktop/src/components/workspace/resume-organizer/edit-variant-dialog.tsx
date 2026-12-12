@@ -8,6 +8,7 @@ import {
   DialogTitle,
 } from "@/components/ui/dialog";
 import { Button } from "@/components/ui/button";
+import { FormField } from "@/components/ui/form-field";
 import { Input } from "@/components/ui/input";
 import {
   Select,
@@ -111,94 +112,116 @@ export function EditVariantDialog({
         </DialogHeader>
 
         <div className="space-y-3 pt-1">
-          <div>
-            <span className="block font-medium text-muted-foreground text-xs">
-              Variant Name *
-            </span>
-            <Input
-              value={name}
-              onChange={(e) => setName(e.target.value)}
-              className="mt-1 h-8 text-xs"
-            />
+          <FormField
+            label="Variant Name *"
+            className="gap-1"
+            labelClassName="block font-medium text-muted-foreground text-xs"
+          >
+            {(fieldProps) => (
+              <Input
+                {...fieldProps}
+                value={name}
+                onChange={(e) => setName(e.target.value)}
+                className="h-8 text-xs"
+              />
+            )}
+          </FormField>
+
+          <div className="grid grid-cols-2 gap-3">
+            <FormField
+              label="Target Company"
+              className="gap-1"
+              labelClassName="block font-medium text-muted-foreground text-xs"
+            >
+              {(fieldProps) => (
+                <Input
+                  {...fieldProps}
+                  value={company}
+                  onChange={(e) => setCompany(e.target.value)}
+                  placeholder="e.g. Google"
+                  className="h-8 text-xs"
+                />
+              )}
+            </FormField>
+            <FormField
+              label="Target Role"
+              className="gap-1"
+              labelClassName="block font-medium text-muted-foreground text-xs"
+            >
+              {(fieldProps) => (
+                <Input
+                  {...fieldProps}
+                  value={role}
+                  onChange={(e) => setRole(e.target.value)}
+                  placeholder="e.g. Staff SRE"
+                  className="h-8 text-xs"
+                />
+              )}
+            </FormField>
           </div>
 
           <div className="grid grid-cols-2 gap-3">
-            <div>
-              <span className="block font-medium text-muted-foreground text-xs">
-                Target Company
-              </span>
-              <Input
-                value={company}
-                onChange={(e) => setCompany(e.target.value)}
-                placeholder="e.g. Google"
-                className="mt-1 h-8 text-xs"
-              />
-            </div>
-            <div>
-              <span className="block font-medium text-muted-foreground text-xs">
-                Target Role
-              </span>
-              <Input
-                value={role}
-                onChange={(e) => setRole(e.target.value)}
-                placeholder="e.g. Staff SRE"
-                className="mt-1 h-8 text-xs"
-              />
-            </div>
+            <FormField
+              label="Seniority Level"
+              className="gap-1"
+              labelClassName="block font-medium text-muted-foreground text-xs"
+            >
+              {(fieldProps) => (
+                <Select value={seniority} onValueChange={setSeniority}>
+                  <SelectTrigger {...fieldProps} className="h-8 text-xs">
+                    <SelectValue placeholder="Select seniority" />
+                  </SelectTrigger>
+                  <SelectContent>
+                    <SelectItem value="ic">IC</SelectItem>
+                    <SelectItem value="senior">Senior</SelectItem>
+                    <SelectItem value="lead">Staff / Lead</SelectItem>
+                    <SelectItem value="manager">Manager</SelectItem>
+                    <SelectItem value="director">Director</SelectItem>
+                  </SelectContent>
+                </Select>
+              )}
+            </FormField>
+            <FormField
+              label="Status"
+              className="gap-1"
+              labelClassName="block font-medium text-muted-foreground text-xs"
+            >
+              {(fieldProps) => (
+                <Select value={status} onValueChange={setStatus}>
+                  <SelectTrigger {...fieldProps} className="h-8 text-xs">
+                    <SelectValue placeholder="Select status" />
+                  </SelectTrigger>
+                  <SelectContent>
+                    <SelectItem value="draft">Draft</SelectItem>
+                    <SelectItem value="applied">Applied</SelectItem>
+                    <SelectItem value="interview">Interview</SelectItem>
+                    <SelectItem value="offer">Offer</SelectItem>
+                    <SelectItem value="rejected">Rejected</SelectItem>
+                    <SelectItem value="archived">Archived</SelectItem>
+                  </SelectContent>
+                </Select>
+              )}
+            </FormField>
           </div>
 
-          <div className="grid grid-cols-2 gap-3">
-            <div>
-              <span className="block font-medium text-muted-foreground text-xs">
-                Seniority Level
-              </span>
-              <Select value={seniority} onValueChange={setSeniority}>
-                <SelectTrigger className="mt-1 h-8 text-xs">
-                  <SelectValue placeholder="Select seniority" />
-                </SelectTrigger>
-                <SelectContent>
-                  <SelectItem value="ic">IC</SelectItem>
-                  <SelectItem value="senior">Senior</SelectItem>
-                  <SelectItem value="lead">Staff / Lead</SelectItem>
-                  <SelectItem value="manager">Manager</SelectItem>
-                  <SelectItem value="director">Director</SelectItem>
-                </SelectContent>
-              </Select>
-            </div>
-            <div>
-              <span className="block font-medium text-muted-foreground text-xs">
-                Status
-              </span>
-              <Select value={status} onValueChange={setStatus}>
-                <SelectTrigger className="mt-1 h-8 text-xs">
-                  <SelectValue placeholder="Select status" />
-                </SelectTrigger>
-                <SelectContent>
-                  <SelectItem value="draft">Draft</SelectItem>
-                  <SelectItem value="applied">Applied</SelectItem>
-                  <SelectItem value="interview">Interview</SelectItem>
-                  <SelectItem value="offer">Offer</SelectItem>
-                  <SelectItem value="rejected">Rejected</SelectItem>
-                  <SelectItem value="archived">Archived</SelectItem>
-                </SelectContent>
-              </Select>
-            </div>
-          </div>
-
-          <div>
-            <span className="block font-medium text-muted-foreground text-xs">
-              ATS Match Score (0–100)
-            </span>
-            <Input
-              type="number"
-              min="0"
-              max="100"
-              value={atsScore}
-              onChange={(e) => setAtsScore(e.target.value)}
-              placeholder="e.g. 92"
-              className="mt-1 h-8 text-xs"
-            />
-          </div>
+          <FormField
+            label="ATS Match Score (0–100)"
+            className="gap-1"
+            labelClassName="block font-medium text-muted-foreground text-xs"
+          >
+            {(fieldProps) => (
+              <Input
+                {...fieldProps}
+                type="number"
+                min="0"
+                max="100"
+                value={atsScore}
+                onChange={(e) => setAtsScore(e.target.value)}
+                placeholder="e.g. 92"
+                className="h-8 text-xs"
+              />
+            )}
+          </FormField>
         </div>
 
         <DialogFooter className="gap-2 sm:gap-0">

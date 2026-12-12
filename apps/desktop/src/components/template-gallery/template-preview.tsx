@@ -29,6 +29,7 @@ import {
 } from "@/components/ui/dialog";
 import { Button } from "@/components/ui/button";
 import { Textarea } from "@/components/ui/textarea";
+import { FormField } from "@/components/ui/form-field";
 import { Input } from "@/components/ui/input";
 import { useTemplateStore } from "@/stores/template-store";
 import { useProjectStore } from "@/stores/project-store";
@@ -569,60 +570,60 @@ export function TemplatePreview({
           <div className="flex w-[23rem] shrink-0 flex-col">
             <div className="min-h-0 flex-1 overflow-y-auto">
               <div className="space-y-4 p-5">
-                <div className="space-y-2">
-                  <div>
-                    <span className="flex items-center gap-1.5 font-semibold text-sm">
+                <FormField
+                  label={
+                    <>
                       Project name
                       {nameSuggesting && (
                         <Loader2Icon className="size-3 animate-spin text-muted-foreground" />
                       )}
-                    </span>
-                    <p className="mt-0.5 text-muted-foreground text-xs leading-relaxed">
-                      This becomes the folder name on disk.
-                    </p>
-                  </div>
-                  <Input
-                    ref={projectNameRef}
-                    placeholder="e.g., conference-paper"
-                    value={projectName}
-                    onChange={(e) => {
-                      nameTouchedRef.current = true;
-                      setProjectName(e.target.value);
-                      setProjectNameError("");
-                    }}
-                    onBlur={() =>
-                      setProjectNameError(
-                        getProjectNameError(projectName) ?? "",
-                      )
-                    }
-                    className="text-sm"
-                  />
-                  {projectNameError && (
-                    <p className="text-destructive text-xs">
-                      {projectNameError}
-                    </p>
+                    </>
+                  }
+                  description="This becomes the folder name on disk."
+                  error={projectNameError || undefined}
+                  className="gap-2"
+                  labelClassName="flex items-center gap-1.5 font-semibold text-sm"
+                  errorClassName="text-destructive text-xs"
+                >
+                  {(fieldProps) => (
+                    <Input
+                      {...fieldProps}
+                      ref={projectNameRef}
+                      placeholder="e.g., conference-paper"
+                      value={projectName}
+                      onChange={(e) => {
+                        nameTouchedRef.current = true;
+                        setProjectName(e.target.value);
+                        setProjectNameError("");
+                      }}
+                      onBlur={() =>
+                        setProjectNameError(
+                          getProjectNameError(projectName) ?? "",
+                        )
+                      }
+                      className="text-sm"
+                    />
                   )}
-                </div>
+                </FormField>
                 {/* Purpose — hero element */}
-                <div className="space-y-2">
-                  <div>
-                    <span className="font-semibold text-sm">
-                      What are you writing?
-                    </span>
-                    <p className="mt-0.5 text-muted-foreground text-xs leading-relaxed">
-                      Describe your document and Claude will generate tailored
-                      content.
-                    </p>
-                  </div>
-                  <Textarea
-                    ref={textareaRef}
-                    placeholder="e.g., A research paper on transformer architectures for protein structure prediction, targeting NeurIPS 2025..."
-                    value={purpose}
-                    onChange={(e) => setPurpose(e.target.value)}
-                    rows={3}
-                    className="resize-none text-sm leading-relaxed placeholder:text-muted-foreground"
-                  />
-                </div>
+                <FormField
+                  label="What are you writing?"
+                  description="Describe your document and Claude will generate tailored content."
+                  className="gap-2"
+                  labelClassName="font-semibold text-sm"
+                >
+                  {(fieldProps) => (
+                    <Textarea
+                      {...fieldProps}
+                      ref={textareaRef}
+                      placeholder="e.g., A research paper on transformer architectures for protein structure prediction, targeting NeurIPS 2025..."
+                      value={purpose}
+                      onChange={(e) => setPurpose(e.target.value)}
+                      rows={3}
+                      className="resize-none text-sm leading-relaxed placeholder:text-muted-foreground"
+                    />
+                  )}
+                </FormField>
 
                 {purpose.trim() && canUseAiAssist() && (
                   <WizardSetupChecklist

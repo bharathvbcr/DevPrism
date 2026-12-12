@@ -24,6 +24,7 @@ import {
   type BibEntry,
 } from "@/lib/bibtex";
 import { Button } from "@/components/ui/button";
+import { FormField } from "@/components/ui/form-field";
 import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
 import {
@@ -336,6 +337,7 @@ export function BibliographyPanel() {
       <div className="flex shrink-0 items-center gap-1.5 rounded-md border-sidebar-border border-b px-2 py-1.5 focus-within:ring-1 focus-within:ring-ring">
         <SearchIcon className="size-3.5 shrink-0 text-muted-foreground" />
         <Input
+          aria-label="Search citations"
           value={query}
           onChange={(e) => setQuery(e.target.value)}
           placeholder="Search citations…"
@@ -456,6 +458,7 @@ export function BibliographyPanel() {
             {aiBibAssist && canUseAiAssist() && (
               <div className="flex gap-2 rounded-lg border border-border bg-muted/20 p-2.5">
                 <Input
+                  aria-label="DOI, URL, or citation hint for AI completion"
                   className="h-8 flex-1 bg-background text-xs"
                   placeholder="DOI, URL, or citation hint"
                   value={addAiHint}
@@ -484,92 +487,120 @@ export function BibliographyPanel() {
                 </Button>
               </div>
             )}
-            <div className="grid gap-1.5">
-              <span className="text-muted-foreground text-xs">Bib file</span>
-              <Select
-                value={newEntry.bibFileId || bibFiles[0]?.id}
-                onValueChange={(v) =>
-                  setNewEntry((n) => ({ ...n, bibFileId: v }))
-                }
-              >
-                <SelectTrigger className="h-8 text-xs">
-                  <SelectValue />
-                </SelectTrigger>
-                <SelectContent>
-                  {bibFiles.map((f) => (
-                    <SelectItem key={f.id} value={f.id}>
-                      {f.name}
-                    </SelectItem>
-                  ))}
-                </SelectContent>
-              </Select>
-            </div>
-            <div className="grid grid-cols-2 gap-2">
-              <div className="grid gap-1.5">
-                <span className="text-muted-foreground text-xs">Type</span>
+            <FormField
+              label="Bib file"
+              labelClassName="font-normal text-muted-foreground text-xs"
+            >
+              {(fieldProps) => (
                 <Select
-                  value={newEntry.type}
-                  onValueChange={(v) => setNewEntry((n) => ({ ...n, type: v }))}
+                  value={newEntry.bibFileId || bibFiles[0]?.id}
+                  onValueChange={(v) =>
+                    setNewEntry((n) => ({ ...n, bibFileId: v }))
+                  }
                 >
-                  <SelectTrigger className="h-8 text-xs">
+                  <SelectTrigger {...fieldProps} className="h-8 text-xs">
                     <SelectValue />
                   </SelectTrigger>
                   <SelectContent>
-                    {ENTRY_TYPES.map((t) => (
-                      <SelectItem key={t} value={t}>
-                        {t}
+                    {bibFiles.map((f) => (
+                      <SelectItem key={f.id} value={f.id}>
+                        {f.name}
                       </SelectItem>
                     ))}
                   </SelectContent>
                 </Select>
-              </div>
-              <div className="grid gap-1.5">
-                <span className="text-muted-foreground text-xs">Cite key</span>
-                <Input
-                  className="h-8 font-mono text-xs"
-                  value={newEntry.key}
-                  aria-invalid={!keyValid || keyDup}
-                  onChange={(e) =>
-                    setNewEntry((n) => ({ ...n, key: e.target.value }))
-                  }
-                  placeholder="smith2024"
-                />
-                {!keyValid && (
-                  <span className="text-[10px] text-destructive">
-                    Only letters, digits, _ : - allowed
-                  </span>
+              )}
+            </FormField>
+            <div className="grid grid-cols-2 gap-2">
+              <FormField
+                label="Type"
+                labelClassName="font-normal text-muted-foreground text-xs"
+              >
+                {(fieldProps) => (
+                  <Select
+                    value={newEntry.type}
+                    onValueChange={(v) =>
+                      setNewEntry((n) => ({ ...n, type: v }))
+                    }
+                  >
+                    <SelectTrigger {...fieldProps} className="h-8 text-xs">
+                      <SelectValue />
+                    </SelectTrigger>
+                    <SelectContent>
+                      {ENTRY_TYPES.map((t) => (
+                        <SelectItem key={t} value={t}>
+                          {t}
+                        </SelectItem>
+                      ))}
+                    </SelectContent>
+                  </Select>
                 )}
-                {keyValid && keyDup && (
-                  <span className="text-[10px] text-destructive">
-                    Key already exists in this file
-                  </span>
+              </FormField>
+              <FormField
+                label="Cite key"
+                labelClassName="font-normal text-muted-foreground text-xs"
+                error={
+                  !keyValid
+                    ? "Only letters, digits, _ : - allowed"
+                    : keyDup
+                      ? "Key already exists in this file"
+                      : undefined
+                }
+                errorClassName="text-[10px] text-destructive"
+              >
+                {(fieldProps) => (
+                  <Input
+                    {...fieldProps}
+                    className="h-8 font-mono text-xs"
+                    value={newEntry.key}
+                    aria-invalid={!keyValid || keyDup}
+                    onChange={(e) =>
+                      setNewEntry((n) => ({ ...n, key: e.target.value }))
+                    }
+                    placeholder="smith2024"
+                  />
                 )}
-              </div>
+              </FormField>
             </div>
-            <Input
-              className="h-8 text-xs"
-              placeholder="Title"
-              value={newEntry.title}
-              onChange={(e) =>
-                setNewEntry((n) => ({ ...n, title: e.target.value }))
-              }
-            />
-            <Input
-              className="h-8 text-xs"
-              placeholder="Author"
-              value={newEntry.author}
-              onChange={(e) =>
-                setNewEntry((n) => ({ ...n, author: e.target.value }))
-              }
-            />
-            <Input
-              className="h-8 text-xs"
-              placeholder="Year"
-              value={newEntry.year}
-              onChange={(e) =>
-                setNewEntry((n) => ({ ...n, year: e.target.value }))
-              }
-            />
+            <FormField label="Title" hideLabel>
+              {(fieldProps) => (
+                <Input
+                  {...fieldProps}
+                  className="h-8 text-xs"
+                  placeholder="Title"
+                  value={newEntry.title}
+                  onChange={(e) =>
+                    setNewEntry((n) => ({ ...n, title: e.target.value }))
+                  }
+                />
+              )}
+            </FormField>
+            <FormField label="Author" hideLabel>
+              {(fieldProps) => (
+                <Input
+                  {...fieldProps}
+                  className="h-8 text-xs"
+                  placeholder="Author"
+                  value={newEntry.author}
+                  onChange={(e) =>
+                    setNewEntry((n) => ({ ...n, author: e.target.value }))
+                  }
+                />
+              )}
+            </FormField>
+            <FormField label="Year" hideLabel>
+              {(fieldProps) => (
+                <Input
+                  {...fieldProps}
+                  className="h-8 text-xs"
+                  placeholder="Year"
+                  value={newEntry.year}
+                  onChange={(e) =>
+                    setNewEntry((n) => ({ ...n, year: e.target.value }))
+                  }
+                />
+              )}
+            </FormField>
             <p className="text-[10px] text-muted-foreground">
               Preview:{" "}
               <span className="font-mono">
@@ -615,26 +646,31 @@ export function BibliographyPanel() {
           </DialogHeader>
           <div className="space-y-3">
             {bibFiles.length > 1 && (
-              <Select
-                value={pasteTargetId || bibFiles[0]?.id}
-                onValueChange={setPasteTargetId}
-              >
-                <SelectTrigger className="h-8 text-xs">
-                  <SelectValue placeholder="Target .bib file" />
-                </SelectTrigger>
-                <SelectContent>
-                  {bibFiles.map((f) => (
-                    <SelectItem key={f.id} value={f.id}>
-                      {f.name}
-                    </SelectItem>
-                  ))}
-                </SelectContent>
-              </Select>
+              <FormField label="Target .bib file" hideLabel>
+                {(fieldProps) => (
+                  <Select
+                    value={pasteTargetId || bibFiles[0]?.id}
+                    onValueChange={setPasteTargetId}
+                  >
+                    <SelectTrigger {...fieldProps} className="h-8 text-xs">
+                      <SelectValue placeholder="Target .bib file" />
+                    </SelectTrigger>
+                    <SelectContent>
+                      {bibFiles.map((f) => (
+                        <SelectItem key={f.id} value={f.id}>
+                          {f.name}
+                        </SelectItem>
+                      ))}
+                    </SelectContent>
+                  </Select>
+                )}
+              </FormField>
             )}
             {aiBibAssist && canUseAiAssist() && (
               <div className="flex gap-2 rounded-lg border border-border bg-muted/20 p-2.5">
                 <div className="min-w-0 flex-1">
                   <Input
+                    aria-label="Describe paper, paste title, or enter DOI"
                     className="h-8 bg-background text-xs"
                     placeholder="Describe paper, paste title, or enter DOI..."
                     value={aiCitation}
@@ -663,17 +699,22 @@ export function BibliographyPanel() {
                 </Button>
               </div>
             )}
-            <Textarea
-              className="min-h-[200px] font-mono text-xs"
-              placeholder={
-                "@article{key,\n  title = {…},\n  author = {…},\n  year = {…},\n}"
-              }
-              value={pasteText}
-              onChange={(e) => {
-                setPasteText(e.target.value);
-                if (pasteImportError) setPasteImportError(null);
-              }}
-            />
+            <FormField label="BibTeX entries" hideLabel>
+              {(fieldProps) => (
+                <Textarea
+                  {...fieldProps}
+                  className="min-h-[200px] font-mono text-xs"
+                  placeholder={
+                    "@article{key,\n  title = {…},\n  author = {…},\n  year = {…},\n}"
+                  }
+                  value={pasteText}
+                  onChange={(e) => {
+                    setPasteText(e.target.value);
+                    if (pasteImportError) setPasteImportError(null);
+                  }}
+                />
+              )}
+            </FormField>
             <p className="text-[10px] text-muted-foreground">
               Paste one or more @type{"{key, …}"} entries. Duplicate keys in the
               target file are skipped.
@@ -717,28 +758,34 @@ function EntryEditor({
   return (
     <div className="space-y-2 border-sidebar-border border-t px-2 py-2">
       {EDIT_FIELDS.map((name) => (
-        <div key={name} className="grid gap-0.5">
-          <span className="text-[10px] text-muted-foreground capitalize">
-            {name}
-          </span>
-          {name === "title" || name === "author" ? (
-            <Textarea
-              className="min-h-[52px] text-xs"
-              value={draft[name] ?? ""}
-              onChange={(e) =>
-                setDraft((d) => ({ ...d, [name]: e.target.value }))
-              }
-            />
-          ) : (
-            <Input
-              className="h-7 text-xs"
-              value={draft[name] ?? ""}
-              onChange={(e) =>
-                setDraft((d) => ({ ...d, [name]: e.target.value }))
-              }
-            />
-          )}
-        </div>
+        <FormField
+          key={name}
+          label={name}
+          className="gap-0.5"
+          labelClassName="font-normal text-[10px] text-muted-foreground capitalize"
+        >
+          {(fieldProps) =>
+            name === "title" || name === "author" ? (
+              <Textarea
+                {...fieldProps}
+                className="min-h-[52px] text-xs"
+                value={draft[name] ?? ""}
+                onChange={(e) =>
+                  setDraft((d) => ({ ...d, [name]: e.target.value }))
+                }
+              />
+            ) : (
+              <Input
+                {...fieldProps}
+                className="h-7 text-xs"
+                value={draft[name] ?? ""}
+                onChange={(e) =>
+                  setDraft((d) => ({ ...d, [name]: e.target.value }))
+                }
+              />
+            )
+          }
+        </FormField>
       ))}
       <div className="flex flex-wrap gap-1 pt-1">
         <Button size="sm" className="h-7 text-xs" onClick={() => onSave(draft)}>

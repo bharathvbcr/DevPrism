@@ -26,6 +26,7 @@ import { Button } from "@/components/ui/button";
 import { InlineBanner } from "@/components/ui/inline-banner";
 import { useSetupFlowStore } from "@/stores/setup-flow-store";
 import { Textarea } from "@/components/ui/textarea";
+import { FormField } from "@/components/ui/form-field";
 import { Input } from "@/components/ui/input";
 import { useProjectStore } from "@/stores/project-store";
 import { useDocumentStore } from "@/stores/document-store";
@@ -436,57 +437,59 @@ function ScratchForm({
         <div className="mx-auto w-full max-w-[520px] space-y-4 px-6 py-10">
           <WizardSetupChecklist onOpenSettings={onOpenSettings} />
           {/* Project name */}
-          <div className="space-y-2.5">
-            <div>
-              <span className="flex items-center gap-1.5 font-semibold text-sm">
+          <FormField
+            label={
+              <>
                 Project name
                 {nameSuggesting && (
                   <Loader2Icon className="size-3 animate-spin text-muted-foreground" />
                 )}
-              </span>
-              <p className="mt-0.5 text-muted-foreground text-xs leading-relaxed">
-                This becomes the folder name on disk.
-              </p>
-            </div>
-            <Input
-              ref={projectNameRef}
-              placeholder="e.g., flashvid-paper"
-              value={projectName}
-              onChange={(e) => {
-                nameTouchedRef.current = true;
-                setProjectName(e.target.value);
-                setProjectNameError("");
-              }}
-              onBlur={() =>
-                setProjectNameError(getProjectNameError(projectName) ?? "")
-              }
-              className="rounded-xl border-border/60 bg-card/30 text-sm focus-visible:bg-card/50"
-            />
-            {projectNameError && (
-              <p className="text-destructive text-xs">{projectNameError}</p>
+              </>
+            }
+            description="This becomes the folder name on disk."
+            error={projectNameError || undefined}
+            className="gap-2"
+            labelClassName="flex items-center gap-1.5 font-semibold text-sm"
+            errorClassName="text-destructive text-xs"
+          >
+            {(fieldProps) => (
+              <Input
+                {...fieldProps}
+                ref={projectNameRef}
+                placeholder="e.g., flashvid-paper"
+                value={projectName}
+                onChange={(e) => {
+                  nameTouchedRef.current = true;
+                  setProjectName(e.target.value);
+                  setProjectNameError("");
+                }}
+                onBlur={() =>
+                  setProjectNameError(getProjectNameError(projectName) ?? "")
+                }
+                className="rounded-xl border-border/60 bg-card/30 text-sm focus-visible:bg-card/50"
+              />
             )}
-          </div>
+          </FormField>
 
           {/* Purpose */}
-          <div className="space-y-2.5">
-            <div>
-              <span className="font-semibold text-sm">
-                What are you writing?
-              </span>
-              <p className="mt-0.5 text-muted-foreground text-xs leading-relaxed">
-                Describe your document and Claude will generate tailored
-                content.
-              </p>
-            </div>
-            <Textarea
-              ref={textareaRef}
-              placeholder="e.g., A research paper on transformer architectures for protein structure prediction, targeting NeurIPS 2025..."
-              value={purpose}
-              onChange={(e) => setPurpose(e.target.value)}
-              rows={4}
-              className="resize-none rounded-xl border-border/60 bg-card/30 text-sm leading-relaxed placeholder:text-muted-foreground focus-visible:bg-card/50"
-            />
-          </div>
+          <FormField
+            label="What are you writing?"
+            description="Describe your document and Claude will generate tailored content."
+            className="gap-2"
+            labelClassName="font-semibold text-sm"
+          >
+            {(fieldProps) => (
+              <Textarea
+                {...fieldProps}
+                ref={textareaRef}
+                placeholder="e.g., A research paper on transformer architectures for protein structure prediction, targeting NeurIPS 2025..."
+                value={purpose}
+                onChange={(e) => setPurpose(e.target.value)}
+                rows={4}
+                className="resize-none rounded-xl border-border/60 bg-card/30 text-sm leading-relaxed placeholder:text-muted-foreground focus-visible:bg-card/50"
+              />
+            )}
+          </FormField>
 
           {/* Collapsible sections */}
           <div className="divide-y divide-border/40 overflow-hidden rounded-xl border border-border/60 bg-card/30">

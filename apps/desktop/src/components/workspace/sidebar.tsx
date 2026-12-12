@@ -89,6 +89,7 @@ import {
 } from "@/components/workspace/comments-panel";
 import { useCommentsStore } from "@/stores/comments-store";
 import { Button } from "@/components/ui/button";
+import { FormField } from "@/components/ui/form-field";
 import { InlineBanner } from "@/components/ui/inline-banner";
 import {
   Dialog,
@@ -2035,21 +2036,28 @@ export function Sidebar({
                 </DialogTitle>
               </DialogHeader>
               <div className="space-y-2 py-4">
-                <Input
-                  placeholder="filename.tex"
-                  value={newFileName}
-                  onChange={(e) => {
-                    setNewFileName(e.target.value);
-                    setNameError("");
-                  }}
-                  onKeyDown={(e) => {
-                    if (e.key === "Enter") handleAddFile();
-                  }}
-                  autoFocus
-                />
-                {nameError && (
-                  <p className="text-destructive text-xs">{nameError}</p>
-                )}
+                <FormField
+                  label="File name"
+                  hideLabel
+                  error={nameError || undefined}
+                  errorClassName="text-destructive text-xs"
+                >
+                  {(fieldProps) => (
+                    <Input
+                      {...fieldProps}
+                      placeholder="filename.tex"
+                      value={newFileName}
+                      onChange={(e) => {
+                        setNewFileName(e.target.value);
+                        setNameError("");
+                      }}
+                      onKeyDown={(e) => {
+                        if (e.key === "Enter") handleAddFile();
+                      }}
+                      autoFocus
+                    />
+                  )}
+                </FormField>
               </div>
               <DialogFooter>
                 <Button
@@ -2075,21 +2083,28 @@ export function Sidebar({
                 </DialogTitle>
               </DialogHeader>
               <div className="space-y-2 py-4">
-                <Input
-                  placeholder="folder name"
-                  value={newFolderName}
-                  onChange={(e) => {
-                    setNewFolderName(e.target.value);
-                    setNameError("");
-                  }}
-                  onKeyDown={(e) => {
-                    if (e.key === "Enter") handleCreateFolder();
-                  }}
-                  autoFocus
-                />
-                {nameError && (
-                  <p className="text-destructive text-xs">{nameError}</p>
-                )}
+                <FormField
+                  label="Folder name"
+                  hideLabel
+                  error={nameError || undefined}
+                  errorClassName="text-destructive text-xs"
+                >
+                  {(fieldProps) => (
+                    <Input
+                      {...fieldProps}
+                      placeholder="folder name"
+                      value={newFolderName}
+                      onChange={(e) => {
+                        setNewFolderName(e.target.value);
+                        setNameError("");
+                      }}
+                      onKeyDown={(e) => {
+                        if (e.key === "Enter") handleCreateFolder();
+                      }}
+                      autoFocus
+                    />
+                  )}
+                </FormField>
               </div>
               <DialogFooter>
                 <Button
@@ -2120,22 +2135,27 @@ export function Sidebar({
                 <DialogTitle>Rename Project</DialogTitle>
               </DialogHeader>
               <div className="space-y-2 py-4">
-                <Input
-                  value={projectRenameValue}
-                  onChange={(e) => {
-                    setProjectRenameValue(e.target.value);
-                    setProjectRenameError("");
-                  }}
-                  onKeyDown={(e) => {
-                    if (e.key === "Enter") handleProjectRename();
-                  }}
-                  autoFocus
-                />
-                {projectRenameError && (
-                  <p className="text-destructive text-xs">
-                    {projectRenameError}
-                  </p>
-                )}
+                <FormField
+                  label="Project name"
+                  hideLabel
+                  error={projectRenameError || undefined}
+                  errorClassName="text-destructive text-xs"
+                >
+                  {(fieldProps) => (
+                    <Input
+                      {...fieldProps}
+                      value={projectRenameValue}
+                      onChange={(e) => {
+                        setProjectRenameValue(e.target.value);
+                        setProjectRenameError("");
+                      }}
+                      onKeyDown={(e) => {
+                        if (e.key === "Enter") handleProjectRename();
+                      }}
+                      autoFocus
+                    />
+                  )}
+                </FormField>
               </div>
               <DialogFooter>
                 <Button
@@ -2162,20 +2182,27 @@ export function Sidebar({
                 <DialogTitle>Rename</DialogTitle>
               </DialogHeader>
               <div className="space-y-2 py-4">
-                <Input
-                  value={renameValue}
-                  onChange={(e) => {
-                    setRenameValue(e.target.value);
-                    setNameError("");
-                  }}
-                  onKeyDown={(e) => {
-                    if (e.key === "Enter") handleRename();
-                  }}
-                  autoFocus
-                />
-                {nameError && (
-                  <p className="text-destructive text-xs">{nameError}</p>
-                )}
+                <FormField
+                  label="New name"
+                  hideLabel
+                  error={nameError || undefined}
+                  errorClassName="text-destructive text-xs"
+                >
+                  {(fieldProps) => (
+                    <Input
+                      {...fieldProps}
+                      value={renameValue}
+                      onChange={(e) => {
+                        setRenameValue(e.target.value);
+                        setNameError("");
+                      }}
+                      onKeyDown={(e) => {
+                        if (e.key === "Enter") handleRename();
+                      }}
+                      autoFocus
+                    />
+                  )}
+                </FormField>
               </div>
               <DialogFooter>
                 <Button

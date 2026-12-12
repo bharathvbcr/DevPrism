@@ -506,8 +506,11 @@ mod tests {
         })
         .unwrap();
 
-        // Give the OS watcher a brief moment to settle.
+        // Let the OS watcher settle, then drain any late events for the files
+        // created above (FSEvents can deliver them after start_watching returns,
+        // especially under load) so they cannot leak into the silence check.
         std::thread::sleep(Duration::from_millis(50));
+        while rx.recv_timeout(Duration::from_millis(400)).is_ok() {}
 
         // Write ignored files first — must NOT emit any event.
         std::fs::write(root.join(".git/index"), "git-data").unwrap();

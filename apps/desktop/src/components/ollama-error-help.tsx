@@ -56,7 +56,7 @@ export const OllamaErrorHelp: FC<OllamaErrorHelpProps> = ({
             type="button"
             size="sm"
             variant="ghost"
-            className="size-8 p-0 text-destructive/70 hover:text-destructive"
+            className="size-8 p-0 text-destructive hover:bg-destructive/15"
             aria-label="Dismiss error"
             onClick={() => clearError(activeTabId, null)}
           >

@@ -207,7 +207,7 @@ export function ContextUsageIndicator({
         </div>
       )}
       {compactionWarning && (
-        <span className="truncate text-[9px] text-warning/90">
+        <span className="truncate text-[9px] text-warning">
           {compactionDetail
             ? `Older context compacted (${compactionDetail.used.toLocaleString()} / ${compactionDetail.limit.toLocaleString()} tokens)`
             : "Older context compacted"}
@@ -215,7 +215,7 @@ export function ContextUsageIndicator({
       )}
       {truncation && (
         <span
-          className="truncate text-[9px] text-warning/90"
+          className="truncate text-[9px] text-warning"
           title={truncation.dropped.join(", ")}
         >
           Dropped: {truncation.dropped.join(", ")}

@@ -391,7 +391,7 @@ const SummaryErrorCallout: FC<{ message: string; onDismiss: () => void }> = ({
       <button
         type="button"
         onClick={onDismiss}
-        className="rounded text-destructive/70 hover:text-destructive"
+        className="rounded text-destructive hover:bg-destructive/15"
         aria-label="Dismiss error"
       >
         <XIcon className="size-3.5" />
@@ -713,7 +713,7 @@ const UserMessage: FC<{
             <div className="space-y-1">
               {errors.map((e, i) => (
                 <div key={i} className="flex items-start gap-1.5">
-                  <AlertCircleIcon className="mt-0.5 size-3 shrink-0 text-destructive/80" />
+                  <AlertCircleIcon className="mt-0.5 size-3 shrink-0 text-destructive" />
                   <span className="flex-1 text-foreground/80 text-xs">
                     {e.message}
                   </span>

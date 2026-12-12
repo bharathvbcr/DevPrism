@@ -11,6 +11,9 @@
  *   3. Disallows pairing non-interactive tinted `bg-destructive/<N>` (<= 20%)
  *      with bare `text-destructive` instead of `text-destructive-tint-foreground`
  *      (or `text-destructive-text`).
+ *   4. Disallows opacity modifiers on status foreground text
+ *      (`text-warning/<N>`, `text-success/<N>`, `text-destructive/<N>`), which
+ *      can reduce effective contrast below WCAG AA 4.5:1.
  *
  * Run: bun run contrast:verify     (add --verbose to print scan statistics)
  */
@@ -135,6 +138,22 @@ function checkFile(absPath) {
         );
       }
     }
+
+    // Rule 4: Disallow opacity modifiers on status foreground text
+    // (`text-warning/<N>`, `text-success/<N>`, `text-destructive/<N>`).
+    const statusOpacityMatch = line.match(
+      /(?:^|[\s"'`:])((?:[a-z-]+:)*text-(?:warning|success|destructive)\/\d+)\b/,
+    );
+    if (statusOpacityMatch) {
+      if (location in ALLOWED_EXCEPTIONS) {
+        matchedAllowlistKeys.add(location);
+      } else {
+        fail(
+          location,
+          `disallowed status text opacity modifier \`${statusOpacityMatch[1]}\` — use full-opacity \`text-warning\`, \`text-success\`, or \`text-destructive\` so effective contrast stays >= 4.5:1`,
+        );
+      }
+    }
   }
 }
 
@@ -175,7 +194,7 @@ function main() {
     console.error(`\nContrast contract failed (${errors.length}):`);
     for (const e of errors) console.error(`- ${e}`);
     console.error(
-      "\nUse calibrated semantic tokens (`text-muted-foreground`, `text-warning-tint-foreground`, `text-destructive-tint-foreground`) so both Light and Dark themes pass WCAG 2.2 AA.",
+      "\nUse full-opacity calibrated semantic tokens (`text-muted-foreground`, `text-warning`, `text-success`, `text-destructive`) so both Light and Dark themes pass WCAG 2.2 AA.",
     );
     process.exit(1);
   }

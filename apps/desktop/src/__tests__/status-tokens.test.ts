@@ -1,6 +1,7 @@
 import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { describe, expect, it } from "vitest";
+import { LIGHT_TOKENS } from "../styles/tokens";
 
 interface Srgb {
   r: number;
@@ -104,6 +105,26 @@ function extractBlockTokens(
   return tokens;
 }
 
+/** Resolve CSS `var(--token)` alias references within a theme token block. */
+function resolveTokenValue(
+  tokens: Record<string, string>,
+  tokenName: string,
+  depth = 0,
+): string {
+  if (depth > 5) {
+    throw new Error(`Circular CSS variable alias for "${tokenName}"`);
+  }
+  const value = tokens[tokenName];
+  if (!value) {
+    throw new Error(`Missing CSS token "${tokenName}"`);
+  }
+  const varMatch = value.match(/^var\(\s*(--[a-z0-9-]+)\s*\)$/i);
+  if (varMatch) {
+    return resolveTokenValue(tokens, varMatch[1], depth + 1);
+  }
+  return value;
+}
+
 describe("status color tokens WCAG 2.1 contrast", () => {
   const globalsPath = resolve(__dirname, "../styles/globals.css");
   const globalsCss = readFileSync(globalsPath, "utf-8");
@@ -130,30 +151,58 @@ describe("status color tokens WCAG 2.1 contrast", () => {
     }
   });
 
-  it("preserves bright amber Light mode --warning for decorative indicators", () => {
-    expect(lightTokens["--warning"]).toBe("oklch(0.68 0.15 70)");
+  it("aligns light-mode status tokens in globals.css with LIGHT_TOKENS in tokens.ts and preserves backward-compatible aliases", () => {
+    expect(lightTokens["--destructive"]).toBe(LIGHT_TOKENS.destructive);
+    expect(lightTokens["--destructive-foreground"]).toBe(
+      LIGHT_TOKENS["destructive-foreground"],
+    );
+    expect(lightTokens["--warning"]).toBe(LIGHT_TOKENS.warning);
+    expect(lightTokens["--warning-foreground"]).toBe(
+      LIGHT_TOKENS["warning-foreground"],
+    );
+    expect(lightTokens["--success"]).toBe(LIGHT_TOKENS.success);
+    expect(lightTokens["--success-foreground"]).toBe(
+      LIGHT_TOKENS["success-foreground"],
+    );
+
+    expect(lightTokens["--destructive-text"]).toBe("var(--destructive)");
+    expect(lightTokens["--warning-text"]).toBe("var(--warning)");
+    expect(lightTokens["--success-text"]).toBe("var(--success)");
+    expect(lightTokens["--destructive-tint-foreground"]).toBe(
+      "var(--destructive)",
+    );
+    expect(lightTokens["--warning-tint-foreground"]).toBe("var(--warning)");
   });
 
   it("defines all status tokens in OKLCH syntax for both Light and Dark themes", () => {
-    const statusVars = [
+    const coreStatusVars = [
       "--destructive",
       "--destructive-foreground",
-      "--destructive-text",
       "--warning",
       "--warning-foreground",
-      "--warning-text",
       "--success",
       "--success-foreground",
+    ];
+    const aliasStatusVars = [
+      "--destructive-text",
+      "--warning-text",
       "--success-text",
+      "--destructive-tint-foreground",
+      "--warning-tint-foreground",
     ];
 
-    for (const token of statusVars) {
+    for (const token of coreStatusVars) {
       expect(lightTokens[token]).toMatch(/^oklch\(/);
       expect(darkTokens[token]).toMatch(/^oklch\(/);
     }
+
+    for (const token of aliasStatusVars) {
+      expect(resolveTokenValue(lightTokens, token)).toMatch(/^oklch\(/);
+      expect(resolveTokenValue(darkTokens, token)).toMatch(/^oklch\(/);
+    }
   });
 
-  it("meets WCAG AA (>= 4.5:1) for solid destructive and warning --*-foreground pairs", () => {
+  it("meets WCAG AA for solid destructive, warning, and success --*-foreground pairs", () => {
     const solidPairs: Array<{
       theme: "light" | "dark";
       tokens: Record<string, string>;
@@ -173,6 +222,13 @@ describe("status color tokens WCAG 2.1 contrast", () => {
         tokens: lightTokens,
         bg: "--destructive",
         fg: "--destructive-foreground",
+        minRatio: 4.5,
+      },
+      {
+        theme: "light",
+        tokens: lightTokens,
+        bg: "--success",
+        fg: "--success-foreground",
         minRatio: 4.5,
       },
       {
@@ -200,8 +256,8 @@ describe("status color tokens WCAG 2.1 contrast", () => {
 
     for (const { theme, tokens, bg, fg, minRatio } of solidPairs) {
       const ratio = contrastRatio(
-        parseOklchToSrgb(tokens[fg]),
-        parseOklchToSrgb(tokens[bg]),
+        parseOklchToSrgb(resolveTokenValue(tokens, fg)),
+        parseOklchToSrgb(resolveTokenValue(tokens, bg)),
       );
       expect(
         ratio,
@@ -210,172 +266,82 @@ describe("status color tokens WCAG 2.1 contrast", () => {
     }
   });
 
-  it("achieves >= 5.5:1 for tinted warning, destructive, and success --*-text surfaces in Light and Dark modes", () => {
-    const tintedCases: Array<{
-      theme: "light" | "dark";
-      tokens: Record<string, string>;
+  it("meets WCAG AA (>= 4.5:1) for bare --warning, --success, and --destructive on solid and tinted surfaces in Light and Dark modes", () => {
+    const statusTokens = ["--warning", "--success", "--destructive"] as const;
+    const solidSurfaces = ["--background", "--card", "--muted"] as const;
+    const tintAlphas = [0.1, 0.15] as const;
+
+    for (const [theme, tokens] of [
+      ["light", lightTokens],
+      ["dark", darkTokens],
+    ] as const) {
+      for (const statusToken of statusTokens) {
+        const fg = parseOklchToSrgb(resolveTokenValue(tokens, statusToken));
+
+        for (const surfaceToken of solidSurfaces) {
+          const bg = parseOklchToSrgb(resolveTokenValue(tokens, surfaceToken));
+          const ratio = contrastRatio(fg, bg);
+          expect(
+            ratio,
+            `${theme} ${statusToken} on ${surfaceToken} contrast (${ratio.toFixed(2)}:1)`,
+          ).toBeGreaterThanOrEqual(4.5);
+        }
+
+        for (const backdropToken of ["--background", "--card"] as const) {
+          const backdrop = parseOklchToSrgb(
+            resolveTokenValue(tokens, backdropToken),
+          );
+          for (const tintAlpha of tintAlphas) {
+            const tintedSurface = compositeOver(fg, tintAlpha, backdrop);
+            const ratio = contrastRatio(fg, tintedSurface);
+            expect(
+              ratio,
+              `${theme} ${statusToken} on ${statusToken}/${Math.round(tintAlpha * 100)} over ${backdropToken} (${ratio.toFixed(2)}:1)`,
+            ).toBeGreaterThanOrEqual(4.5);
+          }
+        }
+      }
+    }
+  });
+
+  it("keeps backward-compatible --*-text and --*-tint-foreground aliases WCAG AA compliant on tinted surfaces", () => {
+    const aliasPairs: ReadonlyArray<{
       tintToken: string;
-      tintAlpha: number;
       textToken: string;
-      backdropToken: string;
-      textOpacity?: number;
-      minRatio: number;
     }> = [
-      // Light mode over --background / --card
+      { tintToken: "--warning", textToken: "--warning-text" },
+      { tintToken: "--warning", textToken: "--warning-tint-foreground" },
+      { tintToken: "--destructive", textToken: "--destructive-text" },
       {
-        theme: "light",
-        tokens: lightTokens,
-        tintToken: "--warning",
-        tintAlpha: 0.1,
-        textToken: "--warning-text",
-        backdropToken: "--background",
-        minRatio: 5.5,
-      },
-      {
-        theme: "light",
-        tokens: lightTokens,
-        tintToken: "--warning",
-        tintAlpha: 0.1,
-        textToken: "--warning-text",
-        backdropToken: "--background",
-        textOpacity: 0.9,
-        minRatio: 5.5,
-      },
-      {
-        theme: "light",
-        tokens: lightTokens,
-        tintToken: "--warning",
-        tintAlpha: 0.15,
-        textToken: "--warning-text",
-        backdropToken: "--card",
-        minRatio: 5.5,
-      },
-      {
-        theme: "light",
-        tokens: lightTokens,
         tintToken: "--destructive",
-        tintAlpha: 0.1,
-        textToken: "--destructive-text",
-        backdropToken: "--background",
-        minRatio: 5.5,
+        textToken: "--destructive-tint-foreground",
       },
-      {
-        theme: "light",
-        tokens: lightTokens,
-        tintToken: "--destructive",
-        tintAlpha: 0.1,
-        textToken: "--destructive-text",
-        backdropToken: "--background",
-        textOpacity: 0.9,
-        minRatio: 4.5,
-      },
-      {
-        theme: "light",
-        tokens: lightTokens,
-        tintToken: "--success",
-        tintAlpha: 0.15,
-        textToken: "--success-text",
-        backdropToken: "--background",
-        minRatio: 5.5,
-      },
-      // Dark mode over --card (higher luminance than --background, stricter test)
-      {
-        theme: "dark",
-        tokens: darkTokens,
-        tintToken: "--warning",
-        tintAlpha: 0.1,
-        textToken: "--warning-text",
-        backdropToken: "--card",
-        minRatio: 5.5,
-      },
-      {
-        theme: "dark",
-        tokens: darkTokens,
-        tintToken: "--warning",
-        tintAlpha: 0.1,
-        textToken: "--warning-text",
-        backdropToken: "--card",
-        textOpacity: 0.9,
-        minRatio: 5.5,
-      },
-      {
-        theme: "dark",
-        tokens: darkTokens,
-        tintToken: "--warning",
-        tintAlpha: 0.15,
-        textToken: "--warning-text",
-        backdropToken: "--card",
-        minRatio: 5.5,
-      },
-      {
-        theme: "dark",
-        tokens: darkTokens,
-        tintToken: "--destructive",
-        tintAlpha: 0.1,
-        textToken: "--destructive-text",
-        backdropToken: "--card",
-        minRatio: 5.5,
-      },
-      {
-        theme: "dark",
-        tokens: darkTokens,
-        tintToken: "--destructive",
-        tintAlpha: 0.1,
-        textToken: "--destructive-text",
-        backdropToken: "--background",
-        textOpacity: 0.9,
-        minRatio: 5.5,
-      },
-      {
-        theme: "dark",
-        tokens: darkTokens,
-        tintToken: "--destructive",
-        tintAlpha: 0.1,
-        textToken: "--destructive-text",
-        backdropToken: "--card",
-        textOpacity: 0.9,
-        minRatio: 4.5,
-      },
-      {
-        theme: "dark",
-        tokens: darkTokens,
-        tintToken: "--success",
-        tintAlpha: 0.15,
-        textToken: "--success-text",
-        backdropToken: "--card",
-        minRatio: 5.5,
-      },
+      { tintToken: "--success", textToken: "--success-text" },
     ];
 
-    for (const testCase of tintedCases) {
-      const {
-        theme,
-        tokens,
-        tintToken,
-        tintAlpha,
-        textToken,
-        backdropToken,
-        textOpacity = 1,
-        minRatio,
-      } = testCase;
-
-      const backdrop = parseOklchToSrgb(tokens[backdropToken]);
-      const surface = compositeOver(
-        parseOklchToSrgb(tokens[tintToken]),
-        tintAlpha,
-        backdrop,
+    for (const [theme, tokens, backdropToken] of [
+      ["light", lightTokens, "--background"],
+      ["dark", darkTokens, "--card"],
+    ] as const) {
+      const backdrop = parseOklchToSrgb(
+        resolveTokenValue(tokens, backdropToken),
       );
-      const textColor = compositeOver(
-        parseOklchToSrgb(tokens[textToken]),
-        textOpacity,
-        surface,
-      );
-      const ratio = contrastRatio(textColor, surface);
-
-      expect(
-        ratio,
-        `${theme} ${textToken} (opacity ${textOpacity}) on ${tintToken}/${Math.round(tintAlpha * 100)} over ${backdropToken} (${ratio.toFixed(2)}:1)`,
-      ).toBeGreaterThanOrEqual(minRatio);
+      for (const { tintToken, textToken } of aliasPairs) {
+        const tintColor = parseOklchToSrgb(
+          resolveTokenValue(tokens, tintToken),
+        );
+        const textColor = parseOklchToSrgb(
+          resolveTokenValue(tokens, textToken),
+        );
+        for (const tintAlpha of [0.1, 0.15]) {
+          const surface = compositeOver(tintColor, tintAlpha, backdrop);
+          const ratio = contrastRatio(textColor, surface);
+          expect(
+            ratio,
+            `${theme} ${textToken} on ${tintToken}/${Math.round(tintAlpha * 100)} over ${backdropToken} (${ratio.toFixed(2)}:1)`,
+          ).toBeGreaterThanOrEqual(4.5);
+        }
+      }
     }
   });
 

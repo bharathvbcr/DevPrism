@@ -86,22 +86,23 @@
   --muted-foreground: oklch(0.50 0 0);
   --accent: oklch(0.97 0 0);
   --accent-foreground: oklch(0.205 0 0);
-  /* Semantic status tokens.
-     Contract (extends shadcn/ui naming with custom --*-text tokens):
-     - --<status>: solid accent fill (badges, pills, decorative dots)
-     - --<status>-foreground: text/icons placed on a solid --<status> fill
-     - --<status>-text: text/icons placed on translucent tinted surfaces
-       (e.g. bg-<status>/10 or bg-<status>/15) so bright accents and AA+
-       tinted banners coexist in both Light and Dark themes. */
-  --destructive: oklch(0.577 0.245 27.325);
-  --destructive-foreground: oklch(0.985 0 0);
-  --destructive-text: oklch(0.48 0.21 27);
-  --warning: oklch(0.68 0.15 70);
-  --warning-foreground: oklch(0.20 0.04 70);
-  --warning-text: oklch(0.44 0.13 68);
-  --success: oklch(0.6 0.14 160);
-  --success-foreground: oklch(0.98 0.02 160);
-  --success-text: oklch(0.44 0.12 160);
+  /* Semantic status tokens (unified single-tier contract, aligned with LIGHT_TOKENS
+     in apps/desktop/src/styles/tokens.ts):
+     - --<status>: AA-calibrated for both solid accent fills and direct text/icons
+       on white, muted, and 10%/15% tinted light surfaces (>= 4.66:1).
+     - --<status>-foreground: light text/icons placed on a solid --<status> fill
+       (>= 5.92:1 in light mode).
+     - --<status>-text / --<status>-tint-foreground: backward-compatible aliases
+       to --<status> so existing component classes remain valid. */
+  --destructive: oklch(0.52 0.21 25);
+  --destructive-foreground: oklch(0.99 0.01 25);
+  --destructive-text: var(--destructive);
+  --warning: oklch(0.5 0.14 68);
+  --warning-foreground: oklch(0.99 0.01 80);
+  --warning-text: var(--warning);
+  --success: oklch(0.47 0.14 155);
+  --success-foreground: oklch(0.99 0.01 155);
+  --success-text: var(--success);
   --border: oklch(0.922 0 0);
   --input: oklch(0.922 0 0);
   --ring: oklch(0.708 0 0);
@@ -132,8 +133,8 @@
   --diff-add-text: oklch(0.39 0.12 155);
   --diff-del-bg: oklch(0.6 0.2 25 / 14%);
   --diff-del-text: oklch(0.44 0.18 25);
-  --destructive-tint-foreground: oklch(0.48 0.21 27);
-  --warning-tint-foreground: oklch(0.44 0.13 68);
+  --destructive-tint-foreground: var(--destructive);
+  --warning-tint-foreground: var(--warning);
 }
 
 .dark {

@@ -21,6 +21,12 @@ import {
 } from "@/lib/resume-templates";
 import { compileResumeDocument } from "./compile-verify";
 import {
+  isAbortError,
+  mapWithConcurrency,
+  SYNTHESIS_MAX_CONCURRENCY,
+  throwIfAborted,
+} from "./concurrency";
+import {
   analyzeJdMetadata,
   detectAtsSystems,
   generateKeywordHeatmap,
@@ -172,17 +178,7 @@ export function summarizeRewriteHonesty(drafts: RewrittenBlockDraft[]): {
   };
 }
 
-/** Throws a DOMException named AbortError when the signal is aborted. */
-export function throwIfAborted(signal?: AbortSignal) {
-  if (!signal?.aborted) return;
-  const err = new DOMException("Synthesis cancelled", "AbortError");
-  throw err;
-}
-
-export function isAbortError(err: unknown): boolean {
-  if (!err || typeof err !== "object") return false;
-  return (err as { name?: string }).name === "AbortError";
-}
+export { isAbortError, throwIfAborted };
 
 function hashJd(text: string): string {
   // Simple FNV-1a 32-bit for run identity (not cryptographic).
@@ -238,23 +234,21 @@ function recordTiming(
   timings[id] = prev + (Date.now() - startedAt);
 }
 
-async function embedFacets(
+export async function embedFacets(
   jdText: string,
   profile: import("./types").JDProfile,
   embed: (texts: string[]) => Promise<number[][]>,
   onFacetProgress?: (detail: string, index: number, total: number) => void,
+  signal?: AbortSignal,
 ): Promise<JdFacets> {
+  throwIfAborted(signal);
   const facets = facetsOf(jdText, profile);
   const texts = [facets.full, facets.responsibilities, facets.qualifications];
   const total = texts.length;
   try {
-    const vectors: number[][] = [];
-    for (let i = 0; i < texts.length; i++) {
-      const [vec] = await embed([texts[i]!]);
-      vectors.push(vec ?? []);
-      onFacetProgress?.(`embedded facet ${i + 1}/${total}`, i + 1, total);
-    }
-    if (vectors.length < 3 || !vectors[0]?.length) {
+    const vectors = await embed(texts);
+    throwIfAborted(signal);
+    if (!Array.isArray(vectors) || vectors.length < 3 || !vectors[0]?.length) {
       return {
         full: null,
         responsibilities: null,
@@ -264,10 +258,11 @@ async function embedFacets(
           "Semantic matching disabled — embedding provider returned empty vectors. Using tag-only scoring.",
       };
     }
+    onFacetProgress?.(`embedded facet ${total}/${total}`, total, total);
     return {
       full: vectors[0]!,
-      responsibilities: vectors[1]!,
-      qualifications: vectors[2]!,
+      responsibilities: vectors[1] ?? [],
+      qualifications: vectors[2] ?? [],
       semanticMatchingDisabled: false,
     };
   } catch (err) {
@@ -283,11 +278,13 @@ async function embedFacets(
   }
 }
 
-async function embeddingScoresByBlock(
+export async function embeddingScoresByBlock(
   facets: JdFacets,
   blockIds: string[],
   vectorSearch: SynthesisDeps["vectorSearch"],
+  signal?: AbortSignal,
 ): Promise<{ map: Map<string, number>; allSearchesFailed: boolean }> {
+  throwIfAborted(signal);
   const map = new Map<string, number>();
   for (const id of blockIds) map.set(id, 0);
   if (facets.semanticMatchingDisabled) {
@@ -300,22 +297,37 @@ async function embeddingScoresByBlock(
     facets.qualifications,
   ].filter((v): v is number[] => Array.isArray(v) && v.length > 0);
 
-  let attempts = 0;
-  let failures = 0;
-  for (const q of queries) {
-    attempts += 1;
-    try {
-      const hits = await vectorSearch(q, Math.max(blockIds.length, 32), {
+  const limit = Math.max(blockIds.length, 32);
+  const settled = await Promise.allSettled(
+    queries.map(async (q) => {
+      throwIfAborted(signal);
+      const hits = await vectorSearch(q, limit, {
         ownerKind: "block",
       });
-      for (const hit of hits) {
-        const prev = map.get(hit.ownerId) ?? 0;
-        // Cosine may be negative; clamp contribution to [0,1]
-        const s = Math.min(1, Math.max(0, hit.score));
-        if (s > prev) map.set(hit.ownerId, s);
-      }
-    } catch {
+      throwIfAborted(signal);
+      return hits;
+    }),
+  );
+
+  for (const r of settled) {
+    if (r.status === "rejected" && isAbortError(r.reason)) {
+      throw r.reason;
+    }
+  }
+  throwIfAborted(signal);
+
+  const attempts = queries.length;
+  let failures = 0;
+  for (const r of settled) {
+    if (r.status === "rejected") {
       failures += 1;
+      continue;
+    }
+    for (const hit of r.value) {
+      const prev = map.get(hit.ownerId) ?? 0;
+      // Cosine may be negative; clamp contribution to [0,1]
+      const s = Math.min(1, Math.max(0, hit.score));
+      if (s > prev) map.set(hit.ownerId, s);
     }
   }
   return {
@@ -328,11 +340,13 @@ async function embeddingScoresByBlock(
  * Rank bullets against JD facets via `ownerKind: "bullet"` vector search.
  * Returns bulletId → max facet cosine in [0,1].
  */
-async function embeddingScoresByBullet(
+export async function embeddingScoresByBullet(
   facets: JdFacets,
   bulletIds: string[],
   vectorSearch: SynthesisDeps["vectorSearch"],
+  signal?: AbortSignal,
 ): Promise<Map<string, number>> {
+  throwIfAborted(signal);
   const map = new Map<string, number>();
   for (const id of bulletIds) map.set(id, 0);
   if (facets.semanticMatchingDisabled || bulletIds.length === 0) return map;
@@ -344,19 +358,35 @@ async function embeddingScoresByBullet(
     facets.qualifications,
   ].filter((v): v is number[] => Array.isArray(v) && v.length > 0);
 
-  for (const q of queries) {
-    try {
-      const hits = await vectorSearch(q, Math.max(bulletIds.length, 64), {
+  const limit = Math.max(bulletIds.length, 64);
+  const settled = await Promise.allSettled(
+    queries.map(async (q) => {
+      throwIfAborted(signal);
+      const hits = await vectorSearch(q, limit, {
         ownerKind: "bullet",
       });
-      for (const hit of hits) {
-        if (!idSet.has(hit.ownerId)) continue;
-        const prev = map.get(hit.ownerId) ?? 0;
-        const s = Math.min(1, Math.max(0, hit.score));
-        if (s > prev) map.set(hit.ownerId, s);
-      }
-    } catch {
+      throwIfAborted(signal);
+      return hits;
+    }),
+  );
+
+  for (const r of settled) {
+    if (r.status === "rejected" && isAbortError(r.reason)) {
+      throw r.reason;
+    }
+  }
+  throwIfAborted(signal);
+
+  for (const r of settled) {
+    if (r.status === "rejected") {
       // ignore per-facet search failures
+      continue;
+    }
+    for (const hit of r.value) {
+      if (!idSet.has(hit.ownerId)) continue;
+      const prev = map.get(hit.ownerId) ?? 0;
+      const s = Math.min(1, Math.max(0, hit.score));
+      if (s > prev) map.set(hit.ownerId, s);
     }
   }
   return map;
@@ -410,22 +440,36 @@ export async function retrieveBlockFacts(
     ].filter((v): v is number[] => Array.isArray(v) && v.length > 0);
 
     const factIds = new Set(facts.map((f) => f.id));
-    for (const q of queries) {
-      try {
+    const limit = Math.max(facts.length, 24);
+    const settled = await Promise.allSettled(
+      queries.map(async (q) => {
         throwIfAborted(signal);
-        const hits = await vectorSearch(q, Math.max(facts.length, 24), {
+        const hits = await vectorSearch(q, limit, {
           ownerKind: "fact",
         });
-        for (const hit of hits) {
-          if (!factIds.has(hit.ownerId)) continue;
-          const metaBlock = factMetaBlockId(hit.meta);
-          if (metaBlock && metaBlock !== block.id) continue;
-          const s = Math.min(1, Math.max(0, hit.score));
-          scores.set(hit.ownerId, (scores.get(hit.ownerId) ?? 0) + s);
-        }
-      } catch (err) {
-        if (isAbortError(err)) throw err;
+        throwIfAborted(signal);
+        return hits;
+      }),
+    );
+
+    for (const r of settled) {
+      if (r.status === "rejected" && isAbortError(r.reason)) {
+        throw r.reason;
+      }
+    }
+    throwIfAborted(signal);
+
+    for (const r of settled) {
+      if (r.status === "rejected") {
         // ignore per-facet search failures
+        continue;
+      }
+      for (const hit of r.value) {
+        if (!factIds.has(hit.ownerId)) continue;
+        const metaBlock = factMetaBlockId(hit.meta);
+        if (metaBlock && metaBlock !== block.id) continue;
+        const s = Math.min(1, Math.max(0, hit.score));
+        scores.set(hit.ownerId, (scores.get(hit.ownerId) ?? 0) + s);
       }
     }
   }
@@ -1048,6 +1092,7 @@ export async function synthesizeResume(
         progress: 0.2 + 0.05 * (index / Math.max(1, total)),
       });
     },
+    signal,
   );
   if (facets.semanticMatchingDisabled) {
     pushEvent({
@@ -1077,6 +1122,7 @@ export async function synthesizeResume(
       facets,
       blocks.map((b) => b.id),
       deps.vectorSearch,
+      signal,
     );
   if (allSearchesFailed && !facets.semanticMatchingDisabled) {
     facets.semanticMatchingDisabled = true;
@@ -1132,6 +1178,7 @@ export async function synthesizeResume(
     facets,
     bulletIds,
     deps.vectorSearch,
+    signal,
   );
   throwIfAborted(signal);
   const selected = trimSelectedBullets(knapsackSelected, {
@@ -1324,180 +1371,213 @@ export async function synthesizeResume(
   });
 
   const tRewrite = startTimer();
-  const rewritten: RewrittenBlockDraft[] = [];
   const rewriteStart = 0.55;
   const rewriteEnd = 0.82;
   const rewriteSpan = rewriteEnd - rewriteStart;
-  for (let i = 0; i < selected.length; i++) {
-    throwIfAborted(signal);
-    const s = selected[i]!;
-    const label = blockRewriteLabel(s.block.org, s.block.title);
-    const detail = formatRewriteBlockDetail(label, i + 1, selected.length);
-    const blockStartedAt = Date.now();
-    blockProgress[i] = {
-      ...blockProgress[i]!,
-      status: "active",
-      streamPreview: undefined,
-    };
-    pushEvent({
-      type: "block-rewrite-start",
-      blockId: s.block.id,
-      label,
-      index: i + 1,
-      total: selected.length,
-      at: Date.now(),
-    });
-    emit(onProgress, {
-      id: "rewriting",
-      label: "Rewriting selected blocks",
-      detail,
-      progress: rewriteStart + rewriteSpan * (i / Math.max(1, selected.length)),
-      blockProgress: blockProgress.map((b) => ({ ...b })),
-      partialReport: withTimings(partialReport),
-      llmCall: {
-        label: `Rewrite · ${label}`,
-        startedAt: blockStartedAt,
-        charsReceived: 0,
-      },
-    });
-    try {
-      const rankedFacts = factsByBlock.get(s.block.id) ?? s.block.facts ?? [];
-      const draft = await rewriteBlock(
-        s,
-        profile,
-        persona,
-        evidenceByBlock.get(s.block.id) ?? [],
-        template.budget.perBullet,
-        {
-          rankedFacts,
-          maxBullets: DEFAULT_MAX_BULLETS_PER_BLOCK,
-          llmJson: (opts) => llm({ ...opts, signal }),
-          streamComplete: deps.streamComplete
-            ? (opts, onChunk) =>
-                deps.streamComplete!({ ...opts, signal }, (fragment) => {
-                  throwIfAborted(signal);
-                  onChunk(fragment);
-                })
-            : undefined,
-          onStreamPreview: (preview, raw) => {
-            throwIfAborted(signal);
-            blockProgress[i] = {
-              ...blockProgress[i]!,
-              status: "active",
-              streamPreview: preview,
-            };
-            // Live preview only — do not push per-token events into the log.
-            const charFrac = Math.min(1, raw.length / 900);
-            emit(onProgress, {
-              id: "rewriting",
-              label: "Rewriting selected blocks",
-              detail,
-              progress:
-                rewriteStart +
-                rewriteSpan *
-                  ((i + 0.15 + 0.7 * charFrac) / Math.max(1, selected.length)),
-              blockProgress: blockProgress.map((b) => ({ ...b })),
-              partialReport: withTimings({
-                ...partialReport,
-                gapAnalysis,
-              }),
-              llmCall: {
-                label: `Rewrite · ${label}`,
-                startedAt: blockStartedAt,
-                charsReceived: raw.length,
-              },
-            });
-          },
-        },
-      );
-      rewritten.push(draft);
-      for (const b of draft.bullets) {
-        if (b.usedCanonical && b.fallbackReason) {
-          pushEvent({
-            type: "bullet-fallback",
-            blockId: s.block.id,
-            bulletId: b.id,
-            reason: b.fallbackReason,
-            at: Date.now(),
-          });
-        }
+  let completedBlocks = 0;
+  let maxRewriteProgress = rewriteStart;
+  const blockStreamFrac = new Array<number>(selected.length).fill(0);
+  const computeRewriteProgress = () => {
+    const total = Math.max(1, selected.length);
+    let units = completedBlocks;
+    for (let j = 0; j < selected.length; j++) {
+      if (blockProgress[j]?.status === "active") {
+        units += blockStreamFrac[j] ?? 0;
       }
-      const fallbackCount = draft.bullets.filter((b) => b.usedCanonical).length;
-      pushEvent({
-        type: "block-rewrite-done",
-        blockId: s.block.id,
-        at: Date.now(),
-        fallbackCount,
-        bulletCount: draft.bullets.length,
-      });
+    }
+    const raw = rewriteStart + rewriteSpan * Math.min(1, units / total);
+    maxRewriteProgress = Math.max(maxRewriteProgress, raw);
+    return maxRewriteProgress;
+  };
+
+  const rewritten = await mapWithConcurrency(
+    selected,
+    async (s, i): Promise<RewrittenBlockDraft> => {
+      throwIfAborted(signal);
+      const label = blockRewriteLabel(s.block.org, s.block.title);
+      const startDetail = formatRewriteBlockDetail(
+        label,
+        Math.min(selected.length, completedBlocks + 1),
+        selected.length,
+      );
+      const blockStartedAt = Date.now();
       blockProgress[i] = {
         ...blockProgress[i]!,
-        status: "done",
+        status: "active",
         streamPreview: undefined,
       };
-    } catch (err) {
-      if (isAbortError(err)) throw err;
-      // Defensive: rewriteBlock normally falls back to canonical; mark error if it throws.
-      blockProgress[i] = {
-        ...blockProgress[i]!,
-        status: "error",
-      };
-      const fallbackDraft: RewrittenBlockDraft = {
-        block: s.block,
-        bullets: s.block.bullets.map((b) => ({
-          id: b.id,
-          text: b.canonical,
-          usedCanonical: true,
-          fallbackReason: b.locked
-            ? ("locked" as const)
-            : ("llm-failed" as const),
-          sourceFactIds: [],
-          sourceBulletId: b.id,
-        })),
-        evidence: evidenceByBlock.get(s.block.id) ?? [],
-        rankedFacts: (factsByBlock.get(s.block.id) ?? []).map((f) => ({
-          id: f.id,
-          text: f.text,
-        })),
-        score: s.score,
-        components: s.components,
-      };
-      rewritten.push(fallbackDraft);
-      for (const b of fallbackDraft.bullets) {
-        if (b.fallbackReason) {
-          pushEvent({
-            type: "bullet-fallback",
-            blockId: s.block.id,
-            bulletId: b.id,
-            reason: b.fallbackReason,
-            at: Date.now(),
-          });
-        }
-      }
+      blockStreamFrac[i] = 0;
       pushEvent({
-        type: "block-rewrite-done",
+        type: "block-rewrite-start",
         blockId: s.block.id,
+        label,
+        index: i + 1,
+        total: selected.length,
         at: Date.now(),
-        fallbackCount: fallbackDraft.bullets.length,
-        bulletCount: fallbackDraft.bullets.length,
       });
-      pushEvent({
-        type: "error",
-        message: err instanceof Error ? err.message : String(err),
-        at: Date.now(),
-        stage: "rewriting",
+      emit(onProgress, {
+        id: "rewriting",
+        label: "Rewriting selected blocks",
+        detail: startDetail,
+        progress: computeRewriteProgress(),
+        blockProgress: blockProgress.map((b) => ({ ...b })),
+        partialReport: withTimings(partialReport),
+        llmCall: {
+          label: `Rewrite · ${label}`,
+          startedAt: blockStartedAt,
+          charsReceived: 0,
+        },
       });
-    }
-    emit(onProgress, {
-      id: "rewriting",
-      label: "Rewriting selected blocks",
-      detail,
-      progress:
-        rewriteStart + rewriteSpan * ((i + 1) / Math.max(1, selected.length)),
-      blockProgress: blockProgress.map((b) => ({ ...b })),
-      partialReport: withTimings(partialReport),
-    });
-  }
+      let draft: RewrittenBlockDraft;
+      try {
+        const rankedFacts = factsByBlock.get(s.block.id) ?? s.block.facts ?? [];
+        draft = await rewriteBlock(
+          s,
+          profile,
+          persona,
+          evidenceByBlock.get(s.block.id) ?? [],
+          template.budget.perBullet,
+          {
+            rankedFacts,
+            maxBullets: DEFAULT_MAX_BULLETS_PER_BLOCK,
+            llmJson: (opts) => llm({ ...opts, signal }),
+            streamComplete: deps.streamComplete
+              ? (opts, onChunk) =>
+                  deps.streamComplete!({ ...opts, signal }, (fragment) => {
+                    throwIfAborted(signal);
+                    onChunk(fragment);
+                  })
+              : undefined,
+            onStreamPreview: (preview, raw) => {
+              throwIfAborted(signal);
+              blockProgress[i] = {
+                ...blockProgress[i]!,
+                status: "active",
+                streamPreview: preview,
+              };
+              // Live preview only — do not push per-token events into the log.
+              const charFrac = Math.min(1, raw.length / 900);
+              blockStreamFrac[i] = Math.min(0.85, 0.15 + 0.7 * charFrac);
+              emit(onProgress, {
+                id: "rewriting",
+                label: "Rewriting selected blocks",
+                detail: formatRewriteBlockDetail(
+                  label,
+                  Math.min(selected.length, completedBlocks + 1),
+                  selected.length,
+                ),
+                progress: computeRewriteProgress(),
+                blockProgress: blockProgress.map((b) => ({ ...b })),
+                partialReport: withTimings({
+                  ...partialReport,
+                  gapAnalysis,
+                }),
+                llmCall: {
+                  label: `Rewrite · ${label}`,
+                  startedAt: blockStartedAt,
+                  charsReceived: raw.length,
+                },
+              });
+            },
+          },
+        );
+        throwIfAborted(signal);
+        for (const b of draft.bullets) {
+          if (b.usedCanonical && b.fallbackReason) {
+            pushEvent({
+              type: "bullet-fallback",
+              blockId: s.block.id,
+              bulletId: b.id,
+              reason: b.fallbackReason,
+              at: Date.now(),
+            });
+          }
+        }
+        const fallbackCount = draft.bullets.filter(
+          (b) => b.usedCanonical,
+        ).length;
+        pushEvent({
+          type: "block-rewrite-done",
+          blockId: s.block.id,
+          at: Date.now(),
+          fallbackCount,
+          bulletCount: draft.bullets.length,
+        });
+        blockProgress[i] = {
+          ...blockProgress[i]!,
+          status: "done",
+          streamPreview: undefined,
+        };
+      } catch (err) {
+        if (isAbortError(err)) throw err;
+        // Defensive: rewriteBlock normally falls back to canonical; mark error if it throws.
+        blockProgress[i] = {
+          ...blockProgress[i]!,
+          status: "error",
+        };
+        draft = {
+          block: s.block,
+          bullets: s.block.bullets.map((b) => ({
+            id: b.id,
+            text: b.canonical,
+            usedCanonical: true,
+            fallbackReason: b.locked
+              ? ("locked" as const)
+              : ("llm-failed" as const),
+            sourceFactIds: [],
+            sourceBulletId: b.id,
+          })),
+          evidence: evidenceByBlock.get(s.block.id) ?? [],
+          rankedFacts: (factsByBlock.get(s.block.id) ?? []).map((f) => ({
+            id: f.id,
+            text: f.text,
+          })),
+          score: s.score,
+          components: s.components,
+        };
+        for (const b of draft.bullets) {
+          if (b.fallbackReason) {
+            pushEvent({
+              type: "bullet-fallback",
+              blockId: s.block.id,
+              bulletId: b.id,
+              reason: b.fallbackReason,
+              at: Date.now(),
+            });
+          }
+        }
+        pushEvent({
+          type: "block-rewrite-done",
+          blockId: s.block.id,
+          at: Date.now(),
+          fallbackCount: draft.bullets.length,
+          bulletCount: draft.bullets.length,
+        });
+        pushEvent({
+          type: "error",
+          message: err instanceof Error ? err.message : String(err),
+          at: Date.now(),
+          stage: "rewriting",
+        });
+      }
+      blockStreamFrac[i] = 0;
+      completedBlocks += 1;
+      emit(onProgress, {
+        id: "rewriting",
+        label: "Rewriting selected blocks",
+        detail: formatRewriteBlockDetail(
+          label,
+          completedBlocks,
+          selected.length,
+        ),
+        progress: computeRewriteProgress(),
+        blockProgress: blockProgress.map((b) => ({ ...b })),
+        partialReport: withTimings(partialReport),
+      });
+      return draft;
+    },
+    { concurrency: SYNTHESIS_MAX_CONCURRENCY, signal },
+  );
   recordTiming(stageTimingsMs, "rewriting", tRewrite);
   pushEvent({
     type: "stage-finish",
@@ -1575,6 +1655,7 @@ export async function synthesizeResume(
     {
       llmJson: (opts) => llm({ ...opts, signal }),
       maxRetries: 2,
+      signal,
       onProgress: (detail, attempt) => {
         throwIfAborted(signal);
         emit(onProgress, {

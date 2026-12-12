@@ -187,7 +187,16 @@ export {
 } from "./critic";
 
 export {
+  mapWithConcurrency,
+  SYNTHESIS_MAX_CONCURRENCY,
+  type MapWithConcurrencyOptions,
+} from "./concurrency";
+
+export {
   buildMustHaveCoverage,
+  embedFacets,
+  embeddingScoresByBlock,
+  embeddingScoresByBullet,
   isAbortError,
   retrieveBlockFacts,
   summarizeRewriteHonesty,

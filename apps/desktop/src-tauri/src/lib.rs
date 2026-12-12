@@ -28,6 +28,7 @@ pub mod plugins;
 mod proc;
 mod project_context;
 mod project_import;
+pub mod project_watcher;
 mod retry;
 mod semantic_layer;
 mod skills;
@@ -443,12 +444,12 @@ mod project_scan {
         ".sty", ".cls", ".bst", ".def", ".cfg", ".fd", ".dtx", ".ins",
     ];
 
-    fn skip_directory(name: &str) -> bool {
+    pub(crate) fn skip_directory(name: &str) -> bool {
         name.starts_with('.')
             || IGNORED_DIRECTORY_NAMES.contains(&name.to_ascii_lowercase().as_str())
     }
 
-    fn classify(name: &str) -> Option<&'static str> {
+    pub(crate) fn classify(name: &str) -> Option<&'static str> {
         let lower = name.to_ascii_lowercase();
         for ext in ignored_extensions() {
             if lower.ends_with(ext) {
@@ -869,6 +870,8 @@ pub fn command_handler() -> impl Fn(tauri::ipc::Invoke<tauri::Wry>) -> bool + Se
         allow_project_directory,
         list_default_projects,
         scan_project_folder,
+        project_watcher::start_project_watcher,
+        project_watcher::stop_project_watcher,
         latex::check_tectonic_bundle,
         project_import::import_zip_project,
         project_import::import_loose_files,
@@ -1056,6 +1059,7 @@ pub fn run() {
         .manage(history::HistoryState::default())
         .manage(zotero::ZoteroOAuthState::default())
         .manage(comments::CommentsWatcherState::default())
+        .manage(project_watcher::ProjectWatcherState::default())
         .manage(career_db::CareerDbState::default())
         .manage(mcp::McpServerState::new(career_db::CareerDbState::default()))
         .setup(|app| {
@@ -1162,6 +1166,10 @@ pub fn run() {
                 }
             }
             tauri::RunEvent::ExitRequested { .. } => {
+                // Stop active project filesystem watcher
+                let watcher_state = app_handle.state::<project_watcher::ProjectWatcherState>();
+                watcher_state.stop();
+
                 // Clean up LaTeX build temp directories
                 let latex_state = app_handle.state::<latex::LatexCompilerState>();
                 let state_clone = latex_state.inner().clone();

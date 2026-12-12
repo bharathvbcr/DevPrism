@@ -595,6 +595,7 @@ export function Sidebar({
   const closeProject = useDocumentStore((s) => s.closeProject);
   const openCareer = useCareerStore((s) => s.openCareer);
   const refreshFiles = useDocumentStore((s) => s.refreshFiles);
+  const isWatcherActive = useDocumentStore((s) => s.isWatcherActive);
   const projectRoot = useDocumentStore((s) => s.projectRoot);
   const folders = useDocumentStore((s) => s.folders);
 
@@ -803,19 +804,23 @@ export function Sidebar({
       }
     };
 
-    const intervalId = window.setInterval(
-      refreshIfVisible,
-      FILES_AUTO_REFRESH_INTERVAL_MS,
-    );
+    // Native desktop projects use the Rust filesystem watcher instead of
+    // periodic directory polling. Keep diff-gated interval polling only when
+    // watching is unavailable (browser-backed projects or OS watch limit fallback).
+    const intervalId = isWatcherActive
+      ? null
+      : window.setInterval(refreshIfVisible, FILES_AUTO_REFRESH_INTERVAL_MS);
     window.addEventListener("focus", refreshIfVisible);
     document.addEventListener("visibilitychange", refreshIfVisible);
 
     return () => {
-      window.clearInterval(intervalId);
+      if (intervalId !== null) {
+        window.clearInterval(intervalId);
+      }
       window.removeEventListener("focus", refreshIfVisible);
       document.removeEventListener("visibilitychange", refreshIfVisible);
     };
-  }, [projectRoot, runRefreshFiles]);
+  }, [projectRoot, isWatcherActive, runRefreshFiles]);
 
   // ─── Native OS file drop (Tauri onDragDropEvent) ───
   const sidebarFilesRef = useRef<HTMLDivElement>(null);

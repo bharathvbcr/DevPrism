@@ -12,7 +12,7 @@ on:
       - "v*"
 
 permissions:
-  contents: write
+  contents: read
 
 concurrency:
   group: build-desktop-${{ github.ref }}
@@ -117,7 +117,7 @@ jobs:
             apps/desktop/src-tauri/target/x86_64-pc-windows-msvc/release/bundle/**/*.exe
             apps/desktop/src-tauri/target/x86_64-pc-windows-msvc/release/bundle/**/*.msi
             apps/desktop/src-tauri/target/x86_64-pc-windows-msvc/release/bundle/**/*.sig
-          if-no-files-found: warn
+          if-no-files-found: error
 
     outputs:
       sig: ${{ steps.collect.outputs.sig }}
@@ -306,7 +306,7 @@ jobs:
             apps/desktop/src-tauri/target/aarch64-apple-darwin/release/bundle/**/*.dmg
             apps/desktop/src-tauri/target/aarch64-apple-darwin/release/bundle/**/*.app.tar.gz
             apps/desktop/src-tauri/target/aarch64-apple-darwin/release/bundle/**/*.sig
-          if-no-files-found: warn
+          if-no-files-found: error
 
     outputs:
       sig: ${{ steps.collect.outputs.sig }}
@@ -497,7 +497,7 @@ jobs:
             apps/desktop/src-tauri/target/x86_64-apple-darwin/release/bundle/**/*.dmg
             apps/desktop/src-tauri/target/x86_64-apple-darwin/release/bundle/**/*.app.tar.gz
             apps/desktop/src-tauri/target/x86_64-apple-darwin/release/bundle/**/*.sig
-          if-no-files-found: warn
+          if-no-files-found: error
 
     outputs:
       sig: ${{ steps.collect.outputs.sig }}
@@ -581,7 +581,7 @@ jobs:
             apps/desktop/src-tauri/target/x86_64-unknown-linux-gnu/release/bundle/**/*.rpm
             apps/desktop/src-tauri/target/x86_64-unknown-linux-gnu/release/bundle/**/*.AppImage
             apps/desktop/src-tauri/target/x86_64-unknown-linux-gnu/release/bundle/**/*.sig
-          if-no-files-found: warn
+          if-no-files-found: error
 
     outputs:
       sig: ${{ steps.collect.outputs.sig }}
@@ -594,6 +594,10 @@ jobs:
     needs: [build-windows, build-macos, build-macos-intel, build-linux]
     runs-on: ubuntu-latest
     if: startsWith(github.ref, 'refs/tags/v') || inputs.release_tag != ''
+    permissions:
+      contents: write
+      id-token: write
+      attestations: write
 
     steps:
       - uses: actions/checkout@v4
@@ -686,6 +690,100 @@ jobs:
           "
         shell: bash
 
+      - name: Collect and verify release assets
+        shell: bash
+        run: |
+          set -euo pipefail
+          rm -rf upload
+          mkdir -p upload
+
+          EXPECTED_ASSETS=(
+            "DevPrism-macOS.dmg"
+            "DevPrism-macOS.app.tar.gz"
+            "DevPrism-macOS-Intel.dmg"
+            "DevPrism-macOS-Intel.app.tar.gz"
+            "DevPrism-Windows-setup.exe"
+            "DevPrism-Windows.msi"
+            "DevPrism-Linux.deb"
+            "DevPrism-Linux.rpm"
+            "DevPrism-Linux.AppImage"
+          )
+
+          collect_required() {
+            local dir="$1" pattern="$2" filename="$3"
+            local dest="upload/$filename"
+            local match=""
+
+            if [ -d "$dir" ]; then
+              match=$(find "$dir" -type f -name "$pattern" ! -name '*.sig' 2>/dev/null | LC_ALL=C sort | head -1 || true)
+            fi
+
+            if [ -z "$match" ]; then
+              echo "  MISSING: $filename (no match for '$pattern' in '$dir')" >&2
+              return 0
+            fi
+
+            if [ ! -s "$match" ]; then
+              echo "  EMPTY: $filename (matched '$match' is 0 bytes)" >&2
+              return 0
+            fi
+
+            cp "$match" "$dest"
+            echo "  collected: $filename (from $match)"
+          }
+
+          # Rename platform artifacts to version-free names
+          collect_required artifacts/desktop-macos "*.dmg" "DevPrism-macOS.dmg"
+          collect_required artifacts/desktop-macos "*.app.tar.gz" "DevPrism-macOS.app.tar.gz"
+          collect_required artifacts/desktop-macos-intel "*.dmg" "DevPrism-macOS-Intel.dmg"
+          collect_required artifacts/desktop-macos-intel "*.app.tar.gz" "DevPrism-macOS-Intel.app.tar.gz"
+          collect_required artifacts/desktop-windows "*-setup.exe" "DevPrism-Windows-setup.exe"
+          collect_required artifacts/desktop-windows "*.msi" "DevPrism-Windows.msi"
+          collect_required artifacts/desktop-linux "*.deb" "DevPrism-Linux.deb"
+          collect_required artifacts/desktop-linux "*.rpm" "DevPrism-Linux.rpm"
+          collect_required artifacts/desktop-linux "*.AppImage" "DevPrism-Linux.AppImage"
+
+          # Verify all nine expected renamed installers exist and are non-empty
+          MISSING=()
+          for asset in "${EXPECTED_ASSETS[@]}"; do
+            if [ ! -f "upload/$asset" ] || [ ! -s "upload/$asset" ]; then
+              MISSING+=("$asset")
+            fi
+          done
+
+          if [ "${#MISSING[@]}" -gt 0 ]; then
+            echo "ERROR: Missing or empty required release installer(s):" >&2
+            printf '  - %s\n' "${MISSING[@]}" >&2
+            echo "Refusing to create draft release or upload incomplete assets." >&2
+            exit 1
+          fi
+
+          # Generate deterministic SHA256SUMS.txt with relative filenames (no upload/ prefix)
+          (
+            cd upload
+            mapfile -t SORTED_ASSETS < <(printf '%s\n' "${EXPECTED_ASSETS[@]}" | LC_ALL=C sort)
+            sha256sum "${SORTED_ASSETS[@]}" > SHA256SUMS.txt
+            sha256sum -c SHA256SUMS.txt
+          )
+
+          cp latest.json upload/latest.json
+          echo "==> Prepared release assets:"
+          ls -la upload/
+
+      - name: Attest build provenance
+        uses: actions/attest-build-provenance@v2
+        with:
+          subject-path: |
+            upload/DevPrism-macOS.dmg
+            upload/DevPrism-macOS.app.tar.gz
+            upload/DevPrism-macOS-Intel.dmg
+            upload/DevPrism-macOS-Intel.app.tar.gz
+            upload/DevPrism-Windows-setup.exe
+            upload/DevPrism-Windows.msi
+            upload/DevPrism-Linux.deb
+            upload/DevPrism-Linux.rpm
+            upload/DevPrism-Linux.AppImage
+
       - name: Create draft release
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
@@ -694,35 +792,12 @@ jobs:
           gh release view "$TAG" > /dev/null 2>&1 || \
             gh release create "$TAG" --title "DevPrism $TAG" --generate-notes --draft
 
-      - name: Rename and upload assets
+      - name: Upload release assets
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
+          set -euo pipefail
           TAG="${{ steps.tag.outputs.tag }}"
-          mkdir -p upload
-
-          copy_first() {
-            local dir="$1" name="$2" dest="$3"
-            local match
-            match=$(find "$dir" -name "$name" 2>/dev/null | head -1 || true)
-            if [ -n "$match" ]; then
-              cp "$match" "$dest"
-              echo "  $dest"
-            fi
-          }
-
-          # Rename platform artifacts to version-free names
-          copy_first artifacts/desktop-macos "*.dmg" upload/DevPrism-macOS.dmg
-          copy_first artifacts/desktop-macos "*.app.tar.gz" upload/DevPrism-macOS.app.tar.gz
-          copy_first artifacts/desktop-macos-intel "*.dmg" upload/DevPrism-macOS-Intel.dmg
-          copy_first artifacts/desktop-macos-intel "*.app.tar.gz" upload/DevPrism-macOS-Intel.app.tar.gz
-          copy_first artifacts/desktop-windows "*-setup.exe" upload/DevPrism-Windows-setup.exe
-          copy_first artifacts/desktop-windows "*.msi" upload/DevPrism-Windows.msi
-          copy_first artifacts/desktop-linux "*.deb" upload/DevPrism-Linux.deb
-          copy_first artifacts/desktop-linux "*.rpm" upload/DevPrism-Linux.rpm
-          copy_first artifacts/desktop-linux "*.AppImage" upload/DevPrism-Linux.AppImage
-
-          cp latest.json upload/
 
           echo "==> Uploading:"
           ls -la upload/

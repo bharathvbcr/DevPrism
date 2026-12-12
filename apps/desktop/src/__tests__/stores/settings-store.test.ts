@@ -1,5 +1,8 @@
 import { describe, it, expect, beforeEach } from "vitest";
-import { useSettingsStore } from "@/stores/settings-store";
+import {
+  selectIsNativeBackend,
+  useSettingsStore,
+} from "@/stores/settings-store";
 
 describe("useSettingsStore", () => {
   beforeEach(() => {
@@ -95,6 +98,24 @@ describe("useSettingsStore", () => {
       expect(
         useSettingsStore.getState().compileRootByProject["/proj"],
       ).toBeUndefined();
+    });
+  });
+
+  describe("selectIsNativeBackend", () => {
+    it("returns true for native backends and false for CLI backends", () => {
+      for (const backend of [
+        "native-ollama",
+        "native-api",
+        "native-groq",
+      ] as const) {
+        useSettingsStore.getState().setAgentBackend(backend);
+        expect(selectIsNativeBackend(useSettingsStore.getState())).toBe(true);
+      }
+
+      for (const backend of ["claude-code", "cursor-cli"] as const) {
+        useSettingsStore.getState().setAgentBackend(backend);
+        expect(selectIsNativeBackend(useSettingsStore.getState())).toBe(false);
+      }
     });
   });
 });

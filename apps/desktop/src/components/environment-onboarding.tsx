@@ -12,16 +12,15 @@ import { open as shellOpen } from "@tauri-apps/plugin-shell";
 import {
   AlertCircleIcon,
   CheckCircle2Icon,
-  CircleIcon,
   DownloadIcon,
   FileTextIcon,
   FlaskConicalIcon,
+  FolderPlusIcon,
   GitBranchIcon,
   KeyRoundIcon,
   Loader2Icon,
   RefreshCwIcon,
   TerminalIcon,
-  FolderPlusIcon,
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { DevPrismLogo } from "@/components/devprism-logo";
@@ -48,12 +47,15 @@ import {
   isOnboardingRepromptDue,
   useSetupFlowStore,
 } from "@/stores/setup-flow-store";
+import { createLogger } from "@/lib/debug/logger";
 import { dispatchOpenProjectWizard } from "@/lib/home-flow-events";
 import { isTauri } from "@/lib/runtime/is-tauri";
 import type { TectonicBundleStatus } from "@/lib/tectonic-bundle";
 import { cn } from "@/lib/utils";
 
-type SetupItemState = "ready" | "loading" | "blocked" | "error";
+const log = createLogger("environment-onboarding");
+
+type SetupItemState = "ready" | "loading" | "blocked" | "optional" | "error";
 
 function optionalAgentDetail(backend: AgentBackend): string {
   if (isNativeOllamaBackend(backend)) {
@@ -127,7 +129,11 @@ export function EnvironmentOnboarding() {
   const [bundleChecking, setBundleChecking] = useState(true);
 
   const checkBundle = useCallback(async () => {
-    if (!isTauri()) return;
+    if (!isTauri()) {
+      setBundleStatus(null);
+      setBundleChecking(false);
+      return;
+    }
     setBundleChecking(true);
     try {
       const status = await invoke<TectonicBundleStatus>(
@@ -142,6 +148,12 @@ export function EnvironmentOnboarding() {
   }, []);
 
   const checkSkillsStatus = useCallback(async () => {
+    if (!isTauri()) {
+      setSkillsStatus(null);
+      setSkillsError(null);
+      setSkillsChecking(false);
+      return;
+    }
     setSkillsChecking(true);
     setSkillsError(null);
     try {
@@ -150,8 +162,11 @@ export function EnvironmentOnboarding() {
       });
       setSkillsStatus(status);
     } catch (err) {
+      log.error("Failed to check skills status", {
+        error: err instanceof Error ? err.message : String(err),
+      });
       setSkillsStatus(null);
-      setSkillsError(String(err));
+      setSkillsError("Couldn't check skills — click Check to retry");
     } finally {
       setSkillsChecking(false);
     }
@@ -184,6 +199,7 @@ export function EnvironmentOnboarding() {
   }, [checkClaudeStatus, checkSkillsStatus, checkUvStatus]);
 
   useEffect(() => {
+    if (!isTauri()) return;
     const unlisten = listen<boolean>("uv-install-complete", (event) => {
       finishUvInstall(event.payload);
     });
@@ -218,35 +234,31 @@ export function EnvironmentOnboarding() {
     skillsChecking ||
     bundleChecking;
 
+  const desktopRuntime = isTauri();
   const setupSteps = [
     {
       id: "claude",
       ready: isClaudeReady || claudeOptional,
       optional: claudeOptional,
-      label: claudeOptional ? "Claude Code (optional)" : "Claude Code",
     },
-    { id: "uv", ready: isUvReady, optional: false, label: "Python (uv)" },
+    { id: "uv", ready: isUvReady, optional: false },
     {
       id: "provider",
       ready: isClaudeReady || claudeOptional,
       optional: claudeOptional,
-      label: claudeOptional ? "Cloud provider (optional)" : "AI Provider",
     },
     {
       id: "latex",
       ready: isBundleReady,
       // Editing never blocks on the bundle; only the first compile needs it.
       optional: true,
-      label: "LaTeX engine",
     },
     {
       id: "skills",
       ready: isSkillsReady,
       optional: true,
-      label: "Scientific Skills (optional)",
     },
   ];
-  const _readyStepCount = setupSteps.filter((s) => s.ready).length;
   const requiredStepCount = setupSteps.filter((s) => !s.optional).length;
   const readyRequiredCount = setupSteps.filter(
     (s) => !s.optional && s.ready,
@@ -322,7 +334,7 @@ export function EnvironmentOnboarding() {
 
   const providerDetail = useMemo(() => {
     if (!isClaudeInstalled) {
-      return "Install Claude Code before adding a provider";
+      return "Install Claude Code before adding a cloud provider";
     }
     if (!isClaudeReady) {
       return "Add an API key or sign in";
@@ -343,6 +355,195 @@ export function EnvironmentOnboarding() {
     providerKind,
   ]);
 
+  const setupItems: Array<SetupItemProps & { id: string; optional: boolean }> =
+    [
+      {
+        id: "claude",
+        optional: claudeOptional,
+        state:
+          isClaudeInstalling || claudeStatus === "checking"
+            ? "loading"
+            : isClaudeInstalled
+              ? "ready"
+              : claudeOptional
+                ? "optional"
+                : claudeStatus === "error"
+                  ? "error"
+                  : "blocked",
+        icon: TerminalIcon,
+        title: "Claude Code",
+        detail: isClaudeInstalling
+          ? "Installing..."
+          : claudeStatus === "checking"
+            ? "Checking..."
+            : isClaudeInstalled
+              ? claudeVersion
+                ? `Installed ${claudeVersion}`
+                : "Installed"
+              : claudeOptional
+                ? optionalAgentDetail(agentBackend)
+                : claudeStatus === "missing-git"
+                  ? "Git for Windows is required first"
+                  : claudeStatus === "not-installed"
+                    ? "Required for cloud AI writing"
+                    : claudeStatus === "error"
+                      ? claudeError || "Installation needs attention"
+                      : "Installed",
+        action:
+          claudeStatus === "missing-git"
+            ? {
+                label: "Git",
+                icon: GitBranchIcon,
+                onClick: () => {
+                  shellOpen("https://git-scm.com/downloads/win");
+                },
+              }
+            : claudeStatus === "not-installed" || claudeStatus === "error"
+              ? {
+                  label: isClaudeInstalling ? "Installing" : "Install",
+                  icon: isClaudeInstalling ? Loader2Icon : DownloadIcon,
+                  loading: isClaudeInstalling,
+                  onClick: installClaude,
+                }
+              : {
+                  label: "Check",
+                  icon: RefreshCwIcon,
+                  onClick: checkClaudeStatus,
+                },
+      },
+      {
+        id: "uv",
+        optional: false,
+        state:
+          isUvInstalling || uvStatus === "checking"
+            ? "loading"
+            : isUvReady
+              ? "ready"
+              : uvStatus === "error"
+                ? desktopRuntime
+                  ? "error"
+                  : "blocked"
+                : "blocked",
+        icon: TerminalIcon,
+        title: "Python (uv)",
+        detail: isUvInstalling
+          ? "Installing..."
+          : uvStatus === "checking"
+            ? "Checking..."
+            : uvStatus === "not-installed"
+              ? "Required for Python workflows"
+              : uvStatus === "error"
+                ? uvError || "Installation needs attention"
+                : uvVersion || "Installed",
+        action:
+          uvStatus === "not-installed" || uvStatus === "error"
+            ? {
+                label: isUvInstalling ? "Installing" : "Install",
+                icon: isUvInstalling ? Loader2Icon : DownloadIcon,
+                loading: isUvInstalling,
+                onClick: installUv,
+              }
+            : {
+                label: "Check",
+                icon: RefreshCwIcon,
+                onClick: checkUvStatus,
+              },
+      },
+      {
+        id: "provider",
+        optional: claudeOptional,
+        state:
+          claudeStatus === "checking"
+            ? "loading"
+            : isClaudeReady
+              ? "ready"
+              : claudeOptional
+                ? "optional"
+                : claudeStatus === "error"
+                  ? "error"
+                  : "blocked",
+        icon: KeyRoundIcon,
+        title: "AI Provider",
+        detail: providerDetail,
+        action: isClaudeInstalled
+          ? {
+              label: isClaudeReady ? "Manage" : "Configure",
+              icon: KeyRoundIcon,
+              onClick: () => setProviderDialogOpen(true),
+            }
+          : {
+              label: "Requires Claude",
+              icon: KeyRoundIcon,
+              disabled: true,
+            },
+      },
+      {
+        id: "latex",
+        optional: true,
+        state: bundleChecking
+          ? "loading"
+          : isBundleReady
+            ? "ready"
+            : "optional",
+        icon: FileTextIcon,
+        title: "LaTeX engine",
+        detail: bundleChecking
+          ? "Checking..."
+          : isBundleReady
+            ? bundleStatus?.cached
+              ? "Ready (works offline)"
+              : "Ready — one-time download complete"
+            : !desktopRuntime
+              ? "Not checked in browser preview — check in the desktop app"
+              : (bundleStatus?.message ??
+                "Couldn't check the TeX bundle — click Check to retry"),
+        action: isBundleReady
+          ? undefined
+          : {
+              label: "Check",
+              icon: RefreshCwIcon,
+              onClick: checkBundle,
+            },
+      },
+      {
+        id: "skills",
+        optional: true,
+        state: skillsChecking
+          ? "loading"
+          : isSkillsReady
+            ? "ready"
+            : "optional",
+        icon: FlaskConicalIcon,
+        title: "Scientific Skills",
+        detail: skillsChecking
+          ? "Checking..."
+          : skillsError
+            ? skillsError
+            : isSkillsReady
+              ? `${skillsStatus?.skill_count ?? 0} skills installed`
+              : "Optional — enhances scientific workflows",
+        action: skillsError
+          ? {
+              label: "Check",
+              icon: RefreshCwIcon,
+              onClick: checkSkillsStatus,
+            }
+          : {
+              label: isSkillsReady ? "Manage" : "Install",
+              icon: isSkillsReady ? FlaskConicalIcon : DownloadIcon,
+              onClick: openSkillsDialog,
+              disabled: skillsChecking,
+            },
+      },
+    ];
+
+  const requiredItems = setupItems.filter((item) => !item.optional);
+  const optionalItems = setupItems.filter((item) => item.optional);
+  const progressPercent =
+    requiredStepCount > 0
+      ? Math.round((readyRequiredCount / requiredStepCount) * 100)
+      : 100;
+
   return (
     <>
       <Dialog
@@ -354,7 +555,7 @@ export function EnvironmentOnboarding() {
         }}
       >
         <DialogContent
-          className="w-[min(29rem,calc(100vw-2rem))] gap-0 overflow-hidden rounded-2xl border-border/70 p-0 shadow-xl sm:max-w-none"
+          className="flex max-h-[85vh] w-[min(34rem,calc(100vw-2rem))] flex-col gap-0 overflow-hidden rounded-2xl border-border/70 p-0 shadow-xl sm:max-w-none"
           onCloseAutoFocus={(e) => {
             e.preventDefault();
             const el = focusReturnRef.current;
@@ -362,37 +563,34 @@ export function EnvironmentOnboarding() {
             if (el?.isConnected) el.focus({ preventScroll: true });
           }}
         >
-          <div className="flex flex-col items-center px-6 pt-6 pb-4 text-center">
+          <div className="flex shrink-0 flex-col items-center px-6 pt-4 pb-2.5 text-center">
             <DevPrismLogo
               withWordmark
-              className="flex-col gap-3"
-              imageClassName="size-14 object-contain"
-              wordmarkClassName="font-semibold text-xl"
+              className="flex-col gap-1.5"
+              imageClassName="size-9 object-contain"
+              wordmarkClassName="font-semibold text-base"
             />
-            <DialogHeader className="mt-3 items-center gap-1.5 text-center">
+            <DialogHeader className="mt-1 items-center gap-0.5 text-center sm:text-center">
               <DialogTitle className="sr-only">DevPrism</DialogTitle>
-              <DialogDescription className="max-w-sm text-sm leading-relaxed">
+              <DialogDescription className="max-w-md text-center text-xs leading-snug">
                 {claudeOptional
                   ? "Configure Python and optional cloud tools — or create a project to start writing right away."
                   : "Set up local tools and your model provider — or create a project and finish setup later from Settings."}
               </DialogDescription>
             </DialogHeader>
             {!setupComplete && (
-              <div className="mt-4 w-full max-w-xs space-y-1.5 text-left">
+              <div className="mt-2.5 w-full space-y-1 text-left">
                 <div className="flex items-center justify-between text-muted-foreground text-xs">
                   <span>
-                    {readyRequiredCount}/{requiredStepCount} ready
+                    {readyRequiredCount} of {requiredStepCount} required ready
                   </span>
-                  <span>
-                    {Math.round((readyRequiredCount / requiredStepCount) * 100)}
-                    %
-                  </span>
+                  <span>{progressPercent}%</span>
                 </div>
                 <div className="h-1.5 overflow-hidden rounded-full bg-muted">
                   <div
                     className="h-full rounded-full bg-primary transition-[width] duration-500"
                     style={{
-                      width: `${(readyRequiredCount / requiredStepCount) * 100}%`,
+                      width: `${progressPercent}%`,
                     }}
                   />
                 </div>
@@ -400,207 +598,42 @@ export function EnvironmentOnboarding() {
             )}
           </div>
 
-          <div className="px-4.5 pb-3">
-            <div className="space-y-1.5">
-              <SetupItem
-                state={
-                  isClaudeInstalling || claudeStatus === "checking"
-                    ? "loading"
-                    : claudeStatus === "error"
-                      ? "error"
-                      : isClaudeInstalled
-                        ? "ready"
-                        : "blocked"
-                }
-                icon={TerminalIcon}
-                title="Claude Code"
-                detail={
-                  claudeOptional
-                    ? optionalAgentDetail(agentBackend)
-                    : isClaudeInstalling
-                      ? "Installing..."
-                      : claudeStatus === "checking"
-                        ? "Checking..."
-                        : claudeStatus === "missing-git"
-                          ? "Git for Windows is required first"
-                          : claudeStatus === "not-installed"
-                            ? "Required for cloud AI writing"
-                            : claudeStatus === "error"
-                              ? claudeError || "Installation needs attention"
-                              : claudeVersion
-                                ? `Installed ${claudeVersion}`
-                                : "Installed"
-                }
-                action={
-                  claudeStatus === "missing-git"
-                    ? {
-                        label: "Git",
-                        icon: GitBranchIcon,
-                        onClick: () => {
-                          shellOpen("https://git-scm.com/downloads/win");
-                        },
-                      }
-                    : claudeStatus === "not-installed" ||
-                        claudeStatus === "error"
-                      ? {
-                          label: isClaudeInstalling ? "Installing" : "Install",
-                          icon: isClaudeInstalling ? Loader2Icon : DownloadIcon,
-                          loading: isClaudeInstalling,
-                          onClick: installClaude,
-                        }
-                      : {
-                          label: "Check",
-                          icon: RefreshCwIcon,
-                          onClick: checkClaudeStatus,
-                        }
-                }
-              />
+          <div className="min-h-0 flex-1 space-y-2.5 overflow-y-auto px-6 pb-2.5">
+            <section aria-label="Required" className="space-y-1">
+              <h3 className="px-0.5 font-semibold text-[11px] text-muted-foreground uppercase tracking-wider">
+                Required
+              </h3>
+              <div className="space-y-1.5">
+                {requiredItems.map(({ id, optional: _optional, ...item }) => (
+                  <SetupItem key={id} {...item} />
+                ))}
+              </div>
+            </section>
 
-              <SetupItem
-                state={
-                  isUvInstalling || uvStatus === "checking"
-                    ? "loading"
-                    : uvStatus === "error"
-                      ? "error"
-                      : isUvReady
-                        ? "ready"
-                        : "blocked"
-                }
-                icon={TerminalIcon}
-                title="Python (uv)"
-                detail={
-                  isUvInstalling
-                    ? "Installing..."
-                    : uvStatus === "checking"
-                      ? "Checking..."
-                      : uvStatus === "not-installed"
-                        ? "Required for Python workflows"
-                        : uvStatus === "error"
-                          ? uvError || "Installation needs attention"
-                          : uvVersion || "Installed"
-                }
-                action={
-                  uvStatus === "not-installed" || uvStatus === "error"
-                    ? {
-                        label: isUvInstalling ? "Installing" : "Install",
-                        icon: isUvInstalling ? Loader2Icon : DownloadIcon,
-                        loading: isUvInstalling,
-                        onClick: installUv,
-                      }
-                    : {
-                        label: "Check",
-                        icon: RefreshCwIcon,
-                        onClick: checkUvStatus,
-                      }
-                }
-              />
-
-              <SetupItem
-                state={
-                  claudeStatus === "checking"
-                    ? "loading"
-                    : claudeStatus === "error"
-                      ? "error"
-                      : isClaudeReady
-                        ? "ready"
-                        : "blocked"
-                }
-                icon={KeyRoundIcon}
-                title="AI Provider"
-                detail={providerDetail}
-                action={
-                  isClaudeInstalled
-                    ? {
-                        label: isClaudeReady ? "Manage" : "Configure",
-                        icon: KeyRoundIcon,
-                        onClick: () => setProviderDialogOpen(true),
-                      }
-                    : {
-                        label: "Requires Claude",
-                        icon: KeyRoundIcon,
-                        disabled: true,
-                      }
-                }
-              />
-
-              <SetupItem
-                state={
-                  bundleChecking ? "loading" : isBundleReady ? "ready" : "error"
-                }
-                icon={FileTextIcon}
-                title="LaTeX engine"
-                detail={
-                  bundleChecking
-                    ? "Checking..."
-                    : isBundleReady
-                      ? bundleStatus?.cached
-                        ? "Ready (works offline)"
-                        : "Ready — one-time download complete"
-                      : (bundleStatus?.message ??
-                        "Couldn't check the TeX bundle — click Check to retry")
-                }
-                action={
-                  isBundleReady
-                    ? undefined
-                    : {
-                        label: "Check",
-                        icon: RefreshCwIcon,
-                        onClick: checkBundle,
-                      }
-                }
-              />
-
-              <SetupItem
-                state={
-                  skillsChecking
-                    ? "loading"
-                    : skillsError
-                      ? "error"
-                      : isSkillsReady
-                        ? "ready"
-                        : "blocked"
-                }
-                icon={FlaskConicalIcon}
-                title="Scientific Skills"
-                detail={
-                  skillsChecking
-                    ? "Checking..."
-                    : skillsError
-                      ? "Couldn't check skills — click Check to retry"
-                      : isSkillsReady
-                        ? `${skillsStatus?.skill_count ?? 0} skills installed`
-                        : "Optional — enhances scientific workflows"
-                }
-                action={
-                  skillsError
-                    ? {
-                        label: "Check",
-                        icon: RefreshCwIcon,
-                        onClick: checkSkillsStatus,
-                      }
-                    : {
-                        label: isSkillsReady ? "Manage" : "Install",
-                        icon: isSkillsReady ? FlaskConicalIcon : DownloadIcon,
-                        onClick: openSkillsDialog,
-                        disabled: skillsChecking,
-                      }
-                }
-              />
-            </div>
+            <section aria-label="Optional tools" className="space-y-1">
+              <h3 className="px-0.5 font-semibold text-[11px] text-muted-foreground uppercase tracking-wider">
+                Optional tools
+              </h3>
+              <div className="space-y-1.5">
+                {optionalItems.map(({ id, optional: _optional, ...item }) => (
+                  <SetupItem key={id} {...item} />
+                ))}
+              </div>
+            </section>
           </div>
 
-          <div className="flex flex-col items-center gap-2 px-6 pt-1 pb-4">
+          <div className="flex shrink-0 flex-col items-center gap-1.5 border-border/50 border-t px-6 pt-2.5 pb-3.5">
             {setupComplete ? (
               <>
                 <Button
-                  className="h-10 min-w-28 justify-center rounded-full px-7"
+                  className="h-9 min-w-28 justify-center rounded-full px-6"
                   onClick={handleDone}
                 >
                   Done
                 </Button>
                 <Button
                   variant="outline"
-                  className="h-10 min-w-28 justify-center gap-2 rounded-full px-7"
+                  className="h-9 min-w-28 justify-center gap-2 rounded-full px-6"
                   onClick={handleCreateProject}
                 >
                   <FolderPlusIcon className="size-4" />
@@ -611,7 +644,7 @@ export function EnvironmentOnboarding() {
               <>
                 <Button
                   variant="default"
-                  className="h-10 min-w-28 justify-center gap-2 rounded-full px-7"
+                  className="h-9 min-w-28 justify-center gap-2 rounded-full px-6"
                   onClick={handleCreateProject}
                 >
                   <FolderPlusIcon className="size-4" />
@@ -619,7 +652,7 @@ export function EnvironmentOnboarding() {
                 </Button>
                 <Button
                   variant="outline"
-                  className="h-10 min-w-28 justify-center rounded-full px-7"
+                  className="h-9 min-w-28 justify-center rounded-full px-6"
                   onClick={handleDefer}
                 >
                   Set up later
@@ -666,13 +699,7 @@ export function EnvironmentOnboarding() {
   );
 }
 
-function SetupItem({
-  state,
-  icon: Icon,
-  title,
-  detail,
-  action,
-}: {
+interface SetupItemProps {
   state: SetupItemState;
   icon: typeof TerminalIcon;
   title: string;
@@ -684,41 +711,57 @@ function SetupItem({
     loading?: boolean;
     disabled?: boolean;
   };
-}) {
+}
+
+function SetupItem({
+  state,
+  icon: Icon,
+  title,
+  detail,
+  action,
+}: SetupItemProps) {
   const ActionIcon = action?.icon;
+  const isOutlineAction = state === "ready" || state === "optional";
 
   return (
-    <div className="grid min-h-[3.75rem] w-full max-w-full grid-cols-[2.25rem_minmax(0,1fr)_auto] items-center gap-2.5 overflow-hidden rounded-xl bg-muted/35 px-3 py-2.5 transition-colors hover:bg-muted/50">
+    <div
+      className={cn(
+        "grid w-full max-w-full grid-cols-[2rem_minmax(0,1fr)_auto] items-center gap-3 rounded-xl border px-3 py-1.5 transition-colors",
+        state === "optional"
+          ? "border-border/50 bg-muted/20 hover:bg-muted/35"
+          : "border-border/70 bg-muted/40 hover:bg-muted/55",
+      )}
+    >
       <div
         className={cn(
-          "flex size-9 shrink-0 items-center justify-center",
-          state === "ready" && "text-green-600 dark:text-green-400",
-          state === "loading" && "text-muted-foreground",
-          state === "blocked" && "text-muted-foreground/75",
-          state === "error" && "text-destructive",
+          "flex size-8 shrink-0 items-center justify-center rounded-lg border",
+          state === "ready" && "border-success/20 bg-success/10 text-success",
+          state === "loading" &&
+            "border-border/70 bg-background/80 text-muted-foreground",
+          state === "blocked" &&
+            "border-border/70 bg-background/80 text-foreground/80",
+          state === "optional" &&
+            "border-border/60 bg-background/80 text-muted-foreground",
+          state === "error" &&
+            "border-destructive/25 bg-destructive/10 text-destructive",
         )}
       >
         {state === "ready" ? (
-          <CheckCircle2Icon className="size-6" />
+          <CheckCircle2Icon className="size-4" />
         ) : state === "loading" ? (
-          <Loader2Icon className="size-5 animate-spin" />
+          <Loader2Icon className="size-4 animate-spin" />
         ) : state === "error" ? (
-          <AlertCircleIcon className="size-5" />
+          <AlertCircleIcon className="size-4" />
         ) : (
-          <Icon className="size-5" />
+          <Icon className="size-4" />
         )}
       </div>
 
       <div className="min-w-0 flex-1">
-        <div className="flex items-center gap-2">
-          <span className="truncate font-semibold text-sm">{title}</span>
-          {state === "blocked" && (
-            <CircleIcon className="size-2.5 shrink-0 text-muted-foreground/50" />
-          )}
-        </div>
+        <div className="font-semibold text-sm leading-snug">{title}</div>
         <p
           className={cn(
-            "mt-0.5 truncate text-sm",
+            "mt-0.5 line-clamp-2 break-words text-xs leading-snug",
             state === "error" ? "text-destructive" : "text-muted-foreground",
           )}
           title={detail}
@@ -730,9 +773,9 @@ function SetupItem({
       {action && (
         <Button
           type="button"
-          variant={state === "ready" ? "outline" : "default"}
+          variant={isOutlineAction ? "outline" : "default"}
           size="sm"
-          className="h-8 shrink-0 gap-1.5 rounded-lg px-2.5 text-sm"
+          className="h-8 shrink-0 gap-1.5 rounded-lg px-3 text-xs"
           onClick={action.onClick}
           disabled={action.disabled || action.loading}
         >

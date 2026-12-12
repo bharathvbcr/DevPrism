@@ -1,7 +1,8 @@
+use crate::plugins::path_guard::{ensure_dir_nofollow, open_read_nofollow, write_nofollow, DirFd};
 use git2::{DiffOptions, IndexAddOption, Oid, Repository, RepositoryInitOptions, Signature, Sort};
 use serde::Serialize;
 use std::collections::{HashMap, HashSet};
-use std::fs;
+use std::io::{self, Read};
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use tokio::sync::Mutex;
@@ -57,6 +58,8 @@ fn history_path(project_root: &str) -> PathBuf {
 }
 
 fn open_repo(project_root: &str) -> Result<Repository, String> {
+    let claudeprism_dir = Path::new(project_root).join(".claudeprism");
+    DirFd::open(&claudeprism_dir).map_err(|e| format!("Failed to open history repo: {}", e))?;
     let git_dir = history_path(project_root);
     let repo =
         Repository::open(&git_dir).map_err(|e| format!("Failed to open history repo: {}", e))?;
@@ -190,13 +193,16 @@ Thumbs.db
     )
 }
 
-fn ensure_excludes(project_root: &str, repo: &Repository) {
+fn ensure_excludes(project_root: &str, repo: &Repository) -> Result<(), String> {
     let excludes_path = Path::new(project_root)
         .join(".claudeprism")
         .join("history-exclude");
     let content = excludes_content();
-    let needs_write = match fs::read_to_string(&excludes_path) {
-        Ok(existing) => {
+    let needs_write = match open_read_nofollow(&excludes_path) {
+        Ok(mut file) => {
+            let mut existing = String::new();
+            file.read_to_string(&mut existing)
+                .map_err(|e| format!("Failed to read history-exclude: {}", e))?;
             // Migrate: rewrite when missing a marker we expect (.prism/ from an
             // older version, .devprism-* for the track-changes temp files, or
             // the dependency/build-tree section).
@@ -204,15 +210,18 @@ fn ensure_excludes(project_root: &str, repo: &Repository) {
                 || !existing.contains(".devprism-*")
                 || !existing.contains("node_modules/")
         }
-        Err(_) => true,
+        Err(e) if e.kind() == io::ErrorKind::NotFound => true,
+        Err(e) => return Err(format!("Failed to read history-exclude: {}", e)),
     };
     if needs_write {
-        let _ = fs::write(&excludes_path, &content);
+        write_nofollow(&excludes_path, content.as_bytes())
+            .map_err(|e| format!("Failed to write history-exclude: {}", e))?;
     }
     // Configure the repo to use this excludes file
     if let Ok(mut config) = repo.config() {
         let _ = config.set_str("core.excludesFile", &excludes_path.to_string_lossy());
     }
+    Ok(())
 }
 
 // ─── Tauri Commands ───
@@ -236,6 +245,12 @@ pub async fn history_init(
 
 #[tauri::command]
 pub fn history_init_blocking(project_root: String) -> Result<(), String> {
+    // Validate or create .claudeprism/ without following symlinks before any
+    // repo open, init, or excludes read/write.
+    let claudeprism_dir = Path::new(&project_root).join(".claudeprism");
+    ensure_dir_nofollow(&claudeprism_dir)
+        .map_err(|e| format!("Failed to create .claudeprism dir: {}", e))?;
+
     let git_dir = history_path(&project_root);
 
     if git_dir.exists() {
@@ -244,14 +259,9 @@ pub fn history_init_blocking(project_root: String) -> Result<(), String> {
         let repo =
             Repository::open(&git_dir).map_err(|e| format!("Corrupt history repo: {}", e))?;
         ensure_history_workdir_confined(&repo, Path::new(&project_root))?;
-        ensure_excludes(&project_root, &repo);
+        ensure_excludes(&project_root, &repo)?;
         return Ok(());
     }
-
-    // Create .claudeprism/ dir
-    let claudeprism_dir = Path::new(&project_root).join(".claudeprism");
-    fs::create_dir_all(&claudeprism_dir)
-        .map_err(|e| format!("Failed to create .claudeprism dir: {}", e))?;
 
     // Init a bare repo with workdir pointing to project root
     let mut opts = RepositoryInitOptions::new();
@@ -263,7 +273,7 @@ pub fn history_init_blocking(project_root: String) -> Result<(), String> {
         .map_err(|e| format!("Failed to init history repo: {}", e))?;
 
     // Set up excludes file
-    ensure_excludes(&project_root, &repo);
+    ensure_excludes(&project_root, &repo)?;
 
     // Create initial commit with all project files
     let mut index = repo
@@ -1133,6 +1143,81 @@ mod tests {
         assert_eq!(outside_before, outside_after);
     }
 
+    #[cfg(unix)]
+    #[test]
+    fn planted_excludes_file_symlink_is_refused() {
+        use std::os::unix::fs::symlink;
+
+        let proj = setup_project(&[("main.tex", "hi")]);
+        let outside = TempDir::new().unwrap();
+        let victim = outside.path().join("victim.txt");
+        fs::write(&victim, "ORIGINAL_CANARY_FILE_CONTENT").unwrap();
+
+        let claudeprism_dir = proj.path().join(".claudeprism");
+        fs::create_dir_all(&claudeprism_dir).unwrap();
+        symlink(&victim, claudeprism_dir.join("history-exclude")).unwrap();
+
+        let err = history_init_blocking(root(&proj))
+            .expect_err("expected symlink at .claudeprism/history-exclude to be refused");
+        assert!(
+            err.contains("history-exclude"),
+            "unexpected error for excludes symlink: {err}"
+        );
+        assert_eq!(
+            fs::read_to_string(&victim).unwrap(),
+            "ORIGINAL_CANARY_FILE_CONTENT"
+        );
+
+        // Re-running init when history.git already exists must also refuse the symlink.
+        let err_reinit = history_init_blocking(root(&proj))
+            .expect_err("expected re-init with excludes symlink to be refused");
+        assert!(
+            err_reinit.contains("history-exclude"),
+            "unexpected re-init error for excludes symlink: {err_reinit}"
+        );
+        assert_eq!(
+            fs::read_to_string(&victim).unwrap(),
+            "ORIGINAL_CANARY_FILE_CONTENT"
+        );
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn planted_claudeprism_dir_symlink_is_refused() {
+        use std::os::unix::fs::symlink;
+
+        let proj = setup_project(&[("main.tex", "hi")]);
+        let outside = TempDir::new().unwrap();
+        let victim = outside.path().join("history-exclude");
+        fs::write(&victim, "ORIGINAL_CANARY_DIR_CONTENT").unwrap();
+
+        symlink(outside.path(), proj.path().join(".claudeprism")).unwrap();
+
+        let err = history_init_blocking(root(&proj))
+            .expect_err("expected symlink at .claudeprism to be refused");
+        assert!(
+            err.contains(".claudeprism"),
+            "unexpected error for .claudeprism dir symlink: {err}"
+        );
+        assert_eq!(
+            fs::read_to_string(&victim).unwrap(),
+            "ORIGINAL_CANARY_DIR_CONTENT"
+        );
+        assert!(
+            !outside.path().join("history.git").exists(),
+            "history.git must not be created inside symlink target"
+        );
+
+        let open_err = match open_repo(&root(&proj)) {
+            Ok(_) => panic!("expected open_repo to refuse .claudeprism symlink"),
+            Err(err) => err,
+        };
+        assert!(
+            open_err.contains("Failed to open history repo"),
+            "unexpected open_repo error for .claudeprism symlink: {open_err}"
+        );
+    }
+
     #[test]
     fn test_history_init_idempotent() {
         let dir = setup_project(&[("main.tex", "hello")]);
@@ -1498,7 +1583,7 @@ mod tests {
         fs::write(&excludes_path, "*.aux\n*.log\n.claudeprism/\n").unwrap();
 
         let repo = open_repo(&r).unwrap();
-        ensure_excludes(&r, &repo);
+        ensure_excludes(&r, &repo).unwrap();
 
         let content = fs::read_to_string(&excludes_path).unwrap();
         assert!(

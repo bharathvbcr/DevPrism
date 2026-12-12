@@ -918,10 +918,11 @@ pub async fn manvi_tailor_resume(
 // ─── Tests ───
 
 #[cfg(test)]
+pub(crate) static TEST_ENV_LOCK: Mutex<()> = Mutex::new(());
+
+#[cfg(test)]
 mod tests {
     use super::*;
-
-    static TEST_ENV_LOCK: Mutex<()> = Mutex::new(());
 
     #[test]
     fn test_binary_resolution_precedence() {

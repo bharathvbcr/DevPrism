@@ -1191,6 +1191,9 @@ mod tests {
     /// Set an env var for the duration of `f`. Tests in one binary share a
     /// process, so it is restored rather than left set.
     fn temp_env_var(key: &str, value: &str, f: impl FnOnce()) {
+        let _lock = super::super::manvi_resume_bridge::TEST_ENV_LOCK
+            .lock()
+            .unwrap_or_else(|e| e.into_inner());
         let previous = std::env::var(key).ok();
         std::env::set_var(key, value);
         f();

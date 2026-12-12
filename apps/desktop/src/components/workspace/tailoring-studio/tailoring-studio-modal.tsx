@@ -8,6 +8,7 @@ import {
   DialogHeader,
   DialogTitle,
 } from "@/components/ui/dialog";
+import { ConfirmDialog } from "@/components/ui/confirm-dialog";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
@@ -83,11 +84,14 @@ export function TailoringStudioModal({
   const [result, setResult] = useState<VaniTailorResult | null>(null);
   const [accepting, setAccepting] = useState<boolean>(false);
   const [cancelling, setCancelling] = useState<boolean>(false);
+  const [confirmCloseOpen, setConfirmCloseOpen] = useState<boolean>(false);
 
   const timerRef = useRef<ReturnType<typeof setInterval> | null>(null);
   const cancelledRef = useRef<boolean>(false);
   const hasCancelledBackendRef = useRef<boolean>(false);
   const runIdRef = useRef<string | null>(null);
+  const statusRef = useRef(status);
+  statusRef.current = status;
 
   // Sync inputs when targetVariant changes
   useEffect(() => {
@@ -142,11 +146,18 @@ export function TailoringStudioModal({
     };
   }, [status]);
 
+  // Close confirmation prompt automatically if run reaches a terminal state
+  useEffect(() => {
+    if (status !== "running" && confirmCloseOpen) {
+      setConfirmCloseOpen(false);
+    }
+  }, [status, confirmCloseOpen]);
+
   // Cancel backend run on unmount if running to prevent process leaks
   useEffect(() => {
     return () => {
       if (
-        status === "running" &&
+        statusRef.current === "running" &&
         runIdRef.current &&
         !hasCancelledBackendRef.current
       ) {
@@ -154,11 +165,13 @@ export function TailoringStudioModal({
         invoke("manvi_cancel_run", { runId: runIdRef.current }).catch(() => {});
       }
     };
-  }, [status]);
+  }, []);
 
-  // Window event listeners: progress, approval, cancellation with leak-free disposal
+  // Window event listeners: keep attached while modal is open or a run is active
+  // until it reaches a terminal state or cancellation completes.
+  const shouldListen = open || status === "running";
   useEffect(() => {
-    if (!open) return;
+    if (!shouldListen) return;
 
     let active = true;
     const cleanups: UnlistenFn[] = [];
@@ -250,7 +263,7 @@ export function TailoringStudioModal({
       }
       cleanups.length = 0;
     };
-  }, [open]);
+  }, [shouldListen]);
 
   // Resolve Master Document file path
   const masterFile = useMemo(() => {
@@ -474,13 +487,48 @@ export function TailoringStudioModal({
     setStepDescription("");
   };
 
+  const handleDialogOpenChange = (nextOpen: boolean) => {
+    if (!nextOpen && status === "running") {
+      setConfirmCloseOpen(true);
+      return;
+    }
+    setConfirmCloseOpen(false);
+    onOpenChange(nextOpen);
+  };
+
+  const handleConfirmCancelAndClose = async () => {
+    await handleCancelRun();
+    setConfirmCloseOpen(false);
+    onOpenChange(false);
+  };
+
   return (
-    <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent className="flex h-[85vh] max-w-4xl flex-col overflow-hidden p-6">
+    <Dialog open={open} onOpenChange={handleDialogOpenChange}>
+      <DialogContent
+        className="flex h-[85vh] max-w-4xl flex-col overflow-hidden p-6"
+        onEscapeKeyDown={(e) => {
+          if (status === "running") {
+            e.preventDefault();
+            setConfirmCloseOpen(true);
+          }
+        }}
+        onPointerDownOutside={(e) => {
+          if (status === "running") {
+            e.preventDefault();
+            setConfirmCloseOpen(true);
+          }
+        }}
+        onInteractOutside={(e) => {
+          if (status === "running") {
+            e.preventDefault();
+            setConfirmCloseOpen(true);
+          }
+        }}
+      >
         <DialogHeader className="shrink-0 border-b pb-3">
           <DialogTitle className="flex items-center gap-2">
             <SparklesIcon className="size-5 text-primary" />
-            Vani Interactive Tailoring Studio
+            Resume Tailoring Studio
           </DialogTitle>
           <DialogDescription className="sr-only">
             Interactive tailoring studio for resumes
@@ -662,12 +710,8 @@ export function TailoringStudioModal({
                         <SelectValue placeholder="Page Budget" />
                       </SelectTrigger>
                       <SelectContent>
-                        <SelectItem value="1">
-                          1 Page (Knapsack ~36 lines)
-                        </SelectItem>
-                        <SelectItem value="2">
-                          2 Pages (Knapsack ~72 lines)
-                        </SelectItem>
+                        <SelectItem value="1">1 Page (~36 lines)</SelectItem>
+                        <SelectItem value="2">2 Pages (~72 lines)</SelectItem>
                       </SelectContent>
                     </Select>
                   </div>
@@ -685,7 +729,7 @@ export function TailoringStudioModal({
                       className="flex cursor-pointer items-center gap-1.5 font-medium text-foreground text-xs"
                     >
                       <ShieldCheckIcon className="size-3.5 text-primary" />
-                      Strict Metric Preservation (Enforce checkSafe invariant)
+                      Strict Metric Preservation
                     </label>
                   </div>
                 </div>
@@ -731,6 +775,19 @@ export function TailoringStudioModal({
           approval={pendingApproval}
           onApprove={handleApprove}
           onReject={handleReject}
+        />
+
+        {/* Guarded Close Confirmation Dialog during Active Run */}
+        <ConfirmDialog
+          open={confirmCloseOpen}
+          onOpenChange={setConfirmCloseOpen}
+          title="Cancel Active Tailoring Run?"
+          description="A tailoring run is currently in progress. Closing now will cancel the backend run and discard in-progress results."
+          cancelLabel="Keep Running"
+          confirmLabel="Cancel Run & Close"
+          destructive
+          loading={cancelling}
+          onConfirm={handleConfirmCancelAndClose}
         />
       </DialogContent>
     </Dialog>

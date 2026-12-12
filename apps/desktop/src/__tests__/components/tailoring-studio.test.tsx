@@ -165,7 +165,7 @@ describe("Tailoring Studio Components", () => {
       // Check the 4 phases
       expect(screen.getByText("Phase 1: JD Extraction")).toBeInTheDocument();
       expect(
-        screen.getByText("Phase 2: Knapsack Optimization"),
+        screen.getByText("Phase 2: Content Selection"),
       ).toBeInTheDocument();
       expect(
         screen.getByText("Phase 3: Metric-Preserving Synthesis"),
@@ -269,9 +269,7 @@ describe("Tailoring Studio Components", () => {
         />,
       );
 
-      expect(
-        screen.getByText("Human Decision Required (fd 3)"),
-      ).toBeInTheDocument();
+      expect(screen.getByText("Review Required")).toBeInTheDocument();
       expect(screen.getByText(mockApproval.prompt)).toBeInTheDocument();
       expect(screen.getByText(mockApproval.options[0])).toBeInTheDocument();
       expect(screen.getByText(mockApproval.options[1])).toBeInTheDocument();
@@ -348,9 +346,7 @@ describe("Tailoring Studio Components", () => {
       );
 
       expect(screen.getByText("94% ATS Match")).toBeInTheDocument();
-      expect(
-        screen.getByText("Metrics Preserved (checkSafe Passed)"),
-      ).toBeInTheDocument();
+      expect(screen.getByText("All Metrics Preserved")).toBeInTheDocument();
       expect(screen.getByText("(4 phases)")).toBeInTheDocument();
 
       // View mode toggling
@@ -392,9 +388,7 @@ describe("Tailoring Studio Components", () => {
       const onOpenChange = vi.fn();
       render(<TailoringStudioModal open={true} onOpenChange={onOpenChange} />);
 
-      expect(
-        screen.getByText("Vani Interactive Tailoring Studio"),
-      ).toBeInTheDocument();
+      expect(screen.getByText("Resume Tailoring Studio")).toBeInTheDocument();
 
       // Wait for event listeners to be registered
       await waitFor(() => {
@@ -444,9 +438,7 @@ describe("Tailoring Studio Components", () => {
       // After pipeline finishes, diff review is displayed
       await waitFor(() => {
         expect(screen.getByText("94% ATS Match")).toBeInTheDocument();
-        expect(
-          screen.getByText("Metrics Preserved (checkSafe Passed)"),
-        ).toBeInTheDocument();
+        expect(screen.getByText("All Metrics Preserved")).toBeInTheDocument();
       });
 
       // Accept & Open in Editor
@@ -493,9 +485,7 @@ describe("Tailoring Studio Components", () => {
 
       // Modal should appear
       await waitFor(() => {
-        expect(
-          screen.getByText("Human Decision Required (fd 3)"),
-        ).toBeInTheDocument();
+        expect(screen.getByText("Review Required")).toBeInTheDocument();
         expect(
           screen.getByText("Confirm phrasing for high-scale metric:"),
         ).toBeInTheDocument();

@@ -11,6 +11,7 @@ import {
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
+import { ConfirmDialog } from "@/components/ui/confirm-dialog";
 import { ScrollArea } from "@/components/ui/scroll-area";
 import { InlineBanner } from "@/components/ui/inline-banner";
 import { Textarea } from "@/components/ui/textarea";
@@ -64,6 +65,8 @@ export function CareerKnowledgeTab() {
   const [progressItems, setProgressItems] = useState<IngestProgressItem[]>([]);
   const [pubImportOpen, setPubImportOpen] = useState(false);
   const [viewingSource, setViewingSource] = useState<KbSourceRow | null>(null);
+  const [pendingDeleteSource, setPendingDeleteSource] =
+    useState<KbSourceRow | null>(null);
   const pulling = useOllamaPullStore((s) => s.pulling);
   const pull = useOllamaPullStore((s) => s.pull);
 
@@ -289,6 +292,7 @@ export function CareerKnowledgeTab() {
     setBusy(true);
     try {
       await deleteKbSource(id);
+      setPendingDeleteSource(null);
       toast.success("Source removed");
       await refresh();
     } catch (err) {
@@ -362,6 +366,34 @@ export function CareerKnowledgeTab() {
         open={viewingSource != null}
         onOpenChange={(next) => {
           if (!next) setViewingSource(null);
+        }}
+      />
+      <ConfirmDialog
+        open={pendingDeleteSource != null}
+        onOpenChange={(next) => {
+          if (!next) setPendingDeleteSource(null);
+        }}
+        title="Delete Knowledge Source?"
+        description={
+          pendingDeleteSource
+            ? `This permanently removes this knowledge source and its ${pendingDeleteSource.chunkCount} ${pendingDeleteSource.chunkCount === 1 ? "chunk and associated embedding" : "chunks and associated embeddings"}.`
+            : ""
+        }
+        targetName={
+          pendingDeleteSource
+            ? pendingDeleteSource.title ||
+              pendingDeleteSource.uri ||
+              pendingDeleteSource.id
+            : undefined
+        }
+        confirmLabel="Delete Source"
+        cancelLabel="Cancel"
+        destructive
+        loading={busy}
+        onConfirm={() => {
+          if (pendingDeleteSource) {
+            return handleDelete(pendingDeleteSource.id);
+          }
         }}
       />
       <div className="flex min-w-0 flex-1 flex-col gap-3">
@@ -558,7 +590,7 @@ export function CareerKnowledgeTab() {
                         variant="ghost"
                         className="size-7 shrink-0 text-muted-foreground"
                         disabled={busy}
-                        onClick={() => void handleDelete(s.id)}
+                        onClick={() => setPendingDeleteSource(s)}
                         aria-label="Delete source"
                       >
                         <Trash2Icon className="size-3.5" />

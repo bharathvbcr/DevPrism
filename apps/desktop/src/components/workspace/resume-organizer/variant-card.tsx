@@ -15,6 +15,7 @@ import {
   FileTextIcon,
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
+import { ConfirmDialog } from "@/components/ui/confirm-dialog";
 import {
   DropdownMenu,
   DropdownMenuContent,
@@ -43,6 +44,7 @@ export function VariantCard({
   const switchTo = useResumeVariantsStore((s) => s.switchTo);
   const remove = useResumeVariantsStore((s) => s.remove);
   const [deleting, setDeleting] = useState(false);
+  const [confirmDeleteOpen, setConfirmDeleteOpen] = useState(false);
 
   const isActive = activeVariantId === variant.id;
 
@@ -90,6 +92,7 @@ export function VariantCard({
     setDeleting(true);
     try {
       await remove(variant.id);
+      setConfirmDeleteOpen(false);
       toast.success(`Deleted variant: ${variant.name}`);
     } catch (err) {
       toast.error(`Failed to delete: ${String(err)}`);
@@ -210,7 +213,7 @@ export function VariantCard({
               <DropdownMenuItem
                 onClick={(e) => {
                   e.stopPropagation();
-                  handleDelete();
+                  setConfirmDeleteOpen(true);
                 }}
                 className="text-destructive focus:text-destructive"
               >
@@ -268,6 +271,19 @@ export function VariantCard({
           {formattedDate}
         </span>
       </div>
+
+      <ConfirmDialog
+        open={confirmDeleteOpen}
+        onOpenChange={setConfirmDeleteOpen}
+        title="Delete Resume Variant?"
+        description="This permanently removes this variant and its tailored files from disk. Your Master Resume will not be affected."
+        targetName={variant.name}
+        confirmLabel="Delete Variant"
+        cancelLabel="Cancel"
+        destructive
+        loading={deleting}
+        onConfirm={handleDelete}
+      />
     </div>
   );
 }

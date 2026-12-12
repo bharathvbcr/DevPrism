@@ -231,7 +231,7 @@ describe("Milestone 4 Feature 4 Adversarial Stress Suite", () => {
       expect(screen.getByText("Master Resume")).toBeInTheDocument();
       expect(screen.getByText("Canonical")).toBeInTheDocument();
       expect(screen.getByText("Create Variant")).toBeInTheDocument();
-      expect(screen.getByText("Tailor with Manvi")).toBeInTheDocument();
+      expect(screen.getByText("Tailor Resume")).toBeInTheDocument();
     });
 
     it("renders loading state spinner when loading is true and variants are empty", async () => {

@@ -295,9 +295,7 @@ describe("Milestone 4 Feature 16 Adversarial Stress Suite", () => {
       });
 
       await waitFor(() => {
-        expect(
-          screen.getByText("Human Decision Required (fd 3)"),
-        ).toBeInTheDocument();
+        expect(screen.getByText("Review Required")).toBeInTheDocument();
       });
 
       // Unmount while modal is showing
@@ -687,9 +685,7 @@ describe("Milestone 4 Feature 16 Adversarial Stress Suite", () => {
       );
 
       expect(screen.getByText("88% ATS Match")).toBeInTheDocument();
-      expect(
-        screen.getByText("Metrics Preserved (checkSafe Passed)"),
-      ).toBeInTheDocument();
+      expect(screen.getByText("All Metrics Preserved")).toBeInTheDocument();
       expect(container.querySelector("table")).toBeInTheDocument();
     });
   });

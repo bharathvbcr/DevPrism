@@ -12,6 +12,7 @@ import { type ProposedChange } from "@/stores/proposed-changes-store";
 import { lineDiff, diffStats } from "@/lib/line-diff";
 import { toDisplayDiffRows, type DisplayDiffRow } from "@/lib/diff-display";
 import { InlineWordDiff } from "@/components/workspace/inline-word-diff";
+import { SplitDiffView } from "@/components/workspace/split-diff-view";
 import { cn } from "@/lib/utils";
 
 type DiffViewMode = "unified" | "split";
@@ -68,66 +69,6 @@ function UnifiedDiffView({ rows }: { rows: DisplayDiffRow[] }) {
         </div>
       ))}
     </pre>
-  );
-}
-
-function SplitDiffView({ rows }: { rows: DisplayDiffRow[] }) {
-  return (
-    <div className="grid min-w-full grid-cols-2 divide-x divide-border/60 font-mono text-[11px] leading-relaxed">
-      <div className="min-w-0">
-        <div className="sticky top-0 border-border/60 border-b bg-muted/40 px-2 py-1 font-sans text-[10px] text-muted-foreground uppercase tracking-wide">
-          Before
-        </div>
-        {rows.map((row, idx) => {
-          if (row.kind === "add") return null;
-          return (
-            <div
-              key={`l-${idx}`}
-              className={cn(
-                "flex px-2",
-                row.kind === "del" &&
-                  "bg-red-500/15 text-red-900 dark:text-red-200",
-                row.kind === "word" && "bg-amber-500/10",
-              )}
-            >
-              <DiffLinePrefix kind={row.kind === "word" ? "del" : row.kind} />
-              <span
-                className={cn(
-                  "whitespace-pre-wrap break-words",
-                  row.kind === "del" && "line-through",
-                )}
-              >
-                {row.kind === "word" ? row.oldText : row.text || " "}
-              </span>
-            </div>
-          );
-        })}
-      </div>
-      <div className="min-w-0">
-        <div className="sticky top-0 border-border/60 border-b bg-muted/40 px-2 py-1 font-sans text-[10px] text-muted-foreground uppercase tracking-wide">
-          After
-        </div>
-        {rows.map((row, idx) => {
-          if (row.kind === "del") return null;
-          return (
-            <div
-              key={`r-${idx}`}
-              className={cn(
-                "flex px-2",
-                row.kind === "add" &&
-                  "bg-emerald-500/15 text-emerald-900 dark:text-emerald-200",
-                row.kind === "word" && "bg-amber-500/10",
-              )}
-            >
-              <DiffLinePrefix kind={row.kind === "word" ? "add" : row.kind} />
-              <span className="whitespace-pre-wrap break-words">
-                {row.kind === "word" ? row.newText : row.text || " "}
-              </span>
-            </div>
-          );
-        })}
-      </div>
-    </div>
   );
 }
 
@@ -370,7 +311,12 @@ export const ProposedChangesPanel: FC<ProposedChangesPanelProps> = ({
       {showDiff && diffRows.length > 0 && (
         <div className="max-h-56 min-h-0 overflow-auto border-border/60 border-t bg-background/80">
           {diffMode === "split" && canSplit ? (
-            <SplitDiffView rows={diffRows} />
+            <SplitDiffView
+              rows={diffRows}
+              leftLabel="Before"
+              rightLabel="After"
+              className="h-auto bg-transparent text-[11px]"
+            />
           ) : (
             <UnifiedDiffView rows={diffRows} />
           )}

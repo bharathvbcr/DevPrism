@@ -53,7 +53,7 @@ export const TAILORING_PHASES: PhaseInfo[] = [
   },
   {
     phase: 2,
-    title: "Phase 2: Knapsack Optimization",
+    title: "Phase 2: Content Selection",
     description:
       "Selecting highest-affinity experience blocks fitting strict page layout budget",
     expectedStep: "Selecting high-impact career blocks for page budget",

@@ -1,0 +1,141 @@
+import { fireEvent, render, screen, waitFor } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
+import { beforeEach, describe, expect, it, vi } from "vitest";
+import { ProjectPicker } from "@/components/project-picker";
+import { resetAppVersionCacheForTesting } from "@/hooks/use-app-version";
+import { isTauri } from "@/lib/runtime/is-tauri";
+import { useClaudeSetupStore } from "@/stores/claude-setup-store";
+import { useProjectStore } from "@/stores/project-store";
+import { useSettingsStore } from "@/stores/settings-store";
+import { useSetupFlowStore } from "@/stores/setup-flow-store";
+import { useSpacesStore } from "@/stores/spaces-store";
+import { useUvSetupStore } from "@/stores/uv-setup-store";
+import { getVersion } from "@tauri-apps/api/app";
+
+vi.mock("@/lib/runtime/is-tauri", () => ({
+  isTauri: vi.fn(() => false),
+}));
+
+vi.mock("@tauri-apps/api/app", () => ({
+  getVersion: vi.fn(() => Promise.resolve("1.4.0")),
+}));
+
+vi.mock("@tauri-apps/api/core", () => ({
+  invoke: vi.fn(async (cmd: string) => {
+    if (cmd === "list_default_projects") return [];
+    return undefined;
+  }),
+}));
+
+vi.mock("@tauri-apps/api/webview", () => ({
+  getCurrentWebview: vi.fn(() => ({
+    onDragDropEvent: vi.fn(async () => () => {}),
+  })),
+}));
+
+vi.mock("@tauri-apps/plugin-updater", () => ({
+  check: vi.fn(() => Promise.resolve(null)),
+}));
+
+describe("ProjectPicker adaptive header and empty state", () => {
+  beforeEach(() => {
+    localStorage.clear();
+    sessionStorage.clear();
+    resetAppVersionCacheForTesting();
+    vi.clearAllMocks();
+    vi.mocked(isTauri).mockReturnValue(false);
+    useProjectStore.setState({ recentProjects: [] });
+    useSpacesStore.setState({
+      spaces: [],
+      activeSpaceId: null,
+      projectSpace: {},
+      pendingPickerSection: null,
+    });
+    useSetupFlowStore.setState({
+      onboardingDeferred: true,
+      onboardingComplete: false,
+      wizardActive: false,
+    });
+    useClaudeSetupStore.setState({
+      status: "not-installed",
+      checkStatus: vi.fn(async () => {}),
+    });
+    useUvSetupStore.setState({
+      status: "not-installed",
+      checkStatus: vi.fn(async () => {}),
+    });
+    useSettingsStore.setState({
+      homepageDateField: "modified",
+    });
+  });
+
+  it("renders a single set of creation actions, inline Open Settings link, and clean DevPrism footer on empty home", () => {
+    render(<ProjectPicker />);
+
+    expect(
+      screen.getByRole("heading", { name: "All Projects", level: 1 }),
+    ).toBeInTheDocument();
+    expect(screen.getByText("No projects")).toBeInTheDocument();
+
+    // No duplicate header New / Open Folder buttons when empty
+    expect(screen.getAllByRole("button", { name: "New" })).toHaveLength(1);
+    expect(screen.getAllByRole("button", { name: "Open Folder" })).toHaveLength(
+      1,
+    );
+
+    // No separate setup reminder banner above empty state
+    expect(
+      screen.queryByText("Create your first project"),
+    ).not.toBeInTheDocument();
+
+    // Inline Open Settings button inside empty state card
+    expect(
+      screen.getByRole("button", { name: "Open Settings" }),
+    ).toBeInTheDocument();
+
+    // Sidebar footer never renders "DevPrism v"
+    expect(screen.queryByText("DevPrism v")).not.toBeInTheDocument();
+    expect(screen.getAllByText("DevPrism").length).toBeGreaterThanOrEqual(1);
+  });
+
+  it("exposes accessible search input, Cmd/Ctrl+K focus, compact sort menu, and Tauri version when projects exist", async () => {
+    const user = userEvent.setup();
+    vi.mocked(isTauri).mockReturnValue(true);
+    vi.mocked(getVersion).mockResolvedValue("1.4.0");
+    useProjectStore.setState({
+      recentProjects: [
+        {
+          path: "/tmp/thesis",
+          name: "Thesis",
+          lastOpened: Date.now(),
+        },
+      ],
+    });
+
+    render(<ProjectPicker />);
+
+    const searchInput = screen.getByRole("searchbox", {
+      name: "Search projects",
+    });
+    expect(searchInput).toHaveAttribute("type", "search");
+
+    // Cmd/Ctrl+K focuses search input
+    fireEvent.keyDown(window, { key: "k", ctrlKey: true });
+    await waitFor(() => {
+      expect(searchInput).toHaveFocus();
+    });
+
+    // Compact sort menu updates homepageDateField
+    const sortMenuButton = screen.getByRole("button", {
+      name: /Sort projects by date/i,
+    });
+    await user.click(sortMenuButton);
+    await user.click(
+      await screen.findByRole("menuitemradio", { name: "Created" }),
+    );
+    expect(useSettingsStore.getState().homepageDateField).toBe("created");
+
+    // Resolved version appears cleanly in footer
+    expect(await screen.findByText("DevPrism v1.4.0")).toBeInTheDocument();
+  });
+});

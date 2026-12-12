@@ -1,8 +1,4 @@
-import { useProjectStore } from "@/stores/project-store";
-
 import { useSetupFlowStore } from "@/stores/setup-flow-store";
-
-import { dispatchOpenProjectWizard } from "@/lib/home-flow-events";
 
 import { InlineBanner } from "@/components/ui/inline-banner";
 
@@ -53,8 +49,6 @@ export function SetupReminderBanner({
   const onboardingComplete = useSetupFlowStore((s) => s.onboardingComplete);
 
   const wizardActive = useSetupFlowStore((s) => s.wizardActive);
-
-  const hasProjects = useProjectStore((s) => s.recentProjects.length > 0);
 
   const claudeStatus = useClaudeSetupStore((s) => s.status);
 
@@ -107,31 +101,13 @@ export function SetupReminderBanner({
     };
   }, [claudeStatus, nativeAgentEnabled, uvStatus]);
 
-  if (dismissed || onboardingComplete || wizardActive) {
-    return null;
-  }
-
-  if (onboardingDeferred && !hasProjects) {
-    return (
-      <InlineBanner
-        kind="info"
-        title="Create your first project"
-        message="You skipped environment setup. Create a project to start writing, or open Settings to finish setup when you're ready."
-        actionLabel="New project"
-        onAction={() => dispatchOpenProjectWizard("template")}
-        secondaryActionLabel="Open Settings"
-        onSecondaryAction={onOpenSettings}
-        onDismiss={() => {
-          dismissBanner();
-
-          setDismissed(true);
-        }}
-        className="rounded-none border-x-0 border-t-0"
-      />
-    );
-  }
-
-  if (onboardingDeferred || !setupHint) {
+  if (
+    dismissed ||
+    onboardingComplete ||
+    wizardActive ||
+    onboardingDeferred ||
+    !setupHint
+  ) {
     return null;
   }
 

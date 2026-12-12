@@ -338,24 +338,28 @@ export function App({ onReady }: { onReady?: () => void }) {
         <TooltipProvider>
           <NativeWindowThemeBridge />
           {isTauri() ? <UpdateNotifier /> : null}
-          <BrowserPreviewBanner />
-          <OllamaPullBanner />
-          {/* Global macOS titlebar drag region — sits above all content */}
-          <div
-            data-tauri-drag-region
-            className="fixed inset-x-0 top-0 z-[9999] h-[var(--titlebar-height)]"
-          />
-          {careerOpen ? (
-            <Suspense
-              fallback={<div className="h-full w-full bg-background" />}
-            >
-              <CareerView />
-            </Suspense>
-          ) : projectRoot ? (
-            <WorkspaceWithClaude />
-          ) : (
-            <ProjectPicker />
-          )}
+          <div className="flex h-full min-h-0 flex-col">
+            <BrowserPreviewBanner />
+            <OllamaPullBanner />
+            {/* Global macOS titlebar drag region — sits above all content */}
+            <div
+              data-tauri-drag-region
+              className="fixed inset-x-0 top-0 z-[9999] h-[var(--titlebar-height)]"
+            />
+            <div className="min-h-0 flex-1">
+              {careerOpen ? (
+                <Suspense
+                  fallback={<div className="h-full w-full bg-background" />}
+                >
+                  <CareerView />
+                </Suspense>
+              ) : projectRoot ? (
+                <WorkspaceWithClaude />
+              ) : (
+                <ProjectPicker />
+              )}
+            </div>
+          </div>
           <EnvironmentOnboarding />
           {showDebug && (
             <div className="fixed inset-0 z-[9998] flex items-end justify-center">

@@ -8,8 +8,8 @@ import {
   useState,
 } from "react";
 import { invoke } from "@tauri-apps/api/core";
-import { getVersion } from "@tauri-apps/api/app";
 import { getCurrentWebview } from "@tauri-apps/api/webview";
+import { formatAppVersionLabel, useAppVersion } from "@/hooks/use-app-version";
 import {
   importLooseFromFiles,
   importLooseProjectPaths,
@@ -26,6 +26,7 @@ import {
 import { readFile, readTextFile, stat } from "@tauri-apps/plugin-fs";
 import { toast } from "sonner";
 import {
+  ArrowUpDownIcon,
   FolderOpenIcon,
   XIcon,
   FileTextIcon,
@@ -114,6 +115,8 @@ import {
   DropdownMenuContent,
   DropdownMenuItem,
   DropdownMenuLabel,
+  DropdownMenuRadioGroup,
+  DropdownMenuRadioItem,
   DropdownMenuSeparator,
 } from "@/components/ui/dropdown-menu";
 import { ProjectWizard, type WizardMode } from "./project-wizard";
@@ -304,7 +307,9 @@ export function ProjectPicker() {
     return () =>
       window.removeEventListener(OPEN_PROJECT_WIZARD_EVENT, onOpenWizard);
   }, []);
-  const [appVersion, setAppVersion] = useState("");
+  const appVersion = useAppVersion();
+  const onboardingDeferred = useSetupFlowStore((s) => s.onboardingDeferred);
+  const onboardingComplete = useSetupFlowStore((s) => s.onboardingComplete);
   const [isSidebarCollapsed, setIsSidebarCollapsed] = useState(false);
   const [activeSection, setActiveSection] = useState<ProjectPickerSection>(
     () => useSpacesStore.getState().pendingPickerSection ?? "projects",
@@ -349,7 +354,6 @@ export function ProjectPicker() {
 
   useEffect(() => {
     checkClaudeStatus();
-    getVersion().then(setAppVersion);
   }, [checkClaudeStatus]);
 
   useEffect(() => {
@@ -1166,7 +1170,9 @@ export function ProjectPicker() {
             </Button>
           ) : (
             <>
-              <span className="truncate">DevPrism v{appVersion}</span>
+              <span className="truncate">
+                {formatAppVersionLabel(appVersion)}
+              </span>
               <div className="flex shrink-0 items-center gap-1">
                 <Button
                   variant="ghost"
@@ -1199,16 +1205,16 @@ export function ProjectPicker() {
         </div>
       </aside>
 
-      <main className="flex min-w-0 flex-1 flex-col">
+      <main className="@container flex min-w-0 flex-1 flex-col">
         <header className="flex h-[calc(48px+var(--titlebar-height))] shrink-0 flex-nowrap items-center gap-3 border-border/70 border-b bg-background px-5">
-          <div className="mr-auto flex min-w-0 items-center">
-            <h1 className="flex items-center gap-2 truncate font-semibold text-lg leading-none">
+          <div className="mr-auto flex shrink-0 items-center">
+            <h1 className="flex shrink-0 items-center gap-2 font-semibold text-lg leading-none">
               {activeSection === "settings" ? (
                 "Settings"
               ) : activeSpace ? (
                 <>
                   <SpaceGlyph space={activeSpace} />
-                  <span className="truncate">{activeSpace.name}</span>
+                  <span className="max-w-44 truncate">{activeSpace.name}</span>
                 </>
               ) : (
                 "All Projects"
@@ -1216,72 +1222,111 @@ export function ProjectPicker() {
             </h1>
           </div>
 
-          {activeSection === "projects" && (
-            <div className="flex min-w-0 flex-1 flex-nowrap items-center justify-end gap-2">
-              <div className="relative flex min-w-40 flex-1 items-center sm:max-w-sm">
-                <SearchIcon className="pointer-events-none absolute top-1/2 left-3 size-4 -translate-y-1/2 text-muted-foreground" />
-                <input
-                  ref={searchInputRef}
-                  value={searchQuery}
-                  onChange={(event) => setSearchQuery(event.target.value)}
-                  placeholder="Search"
-                  className="h-9 w-full rounded-lg border border-input bg-background pr-16 pl-9 text-sm outline-none transition-[color,box-shadow] placeholder:text-muted-foreground focus-visible:border-ring focus-visible:ring-[3px] focus-visible:ring-ring/50"
-                />
-                <kbd className="pointer-events-none absolute top-1/2 right-2 flex h-6 min-w-10 -translate-y-1/2 items-center justify-center rounded-md border border-border/70 bg-muted/30 px-1.5 font-medium text-[11px] text-muted-foreground leading-none">
-                  {searchShortcutLabel}
-                </kbd>
-              </div>
-
-              <div
-                className="hidden h-9 shrink-0 items-center rounded-lg border border-input p-0.5 sm:flex"
-                role="group"
-                aria-label="Date shown on project cards"
-              >
-                {(
-                  [
-                    { value: "modified", label: "Last edited" },
-                    { value: "created", label: "Created" },
-                  ] as const
-                ).map((option) => (
-                  <Toggle
-                    key={option.value}
-                    size="sm"
-                    pressed={homepageDateField === option.value}
-                    onPressedChange={() => setHomepageDateField(option.value)}
-                    title={
-                      option.value === "modified"
-                        ? "Show each project's last edited date"
-                        : "Show each project's created date"
-                    }
+          {activeSection === "projects" &&
+            (recentProjects.length > 0 || normalizedSearch.length > 0) && (
+              <div className="flex min-w-0 flex-1 flex-nowrap items-center justify-end gap-2">
+                <div className="relative flex min-w-0 max-w-sm flex-1 items-center">
+                  <SearchIcon className="pointer-events-none absolute top-1/2 left-3 size-4 -translate-y-1/2 text-muted-foreground" />
+                  <input
+                    ref={searchInputRef}
+                    type="search"
+                    aria-label="Search projects"
+                    value={searchQuery}
+                    onChange={(event) => setSearchQuery(event.target.value)}
+                    placeholder="Search"
                     className={cn(
-                      "h-8 min-w-0 rounded-md px-2.5 shadow-none",
-                      homepageDateField === option.value
-                        ? "bg-background text-foreground shadow-sm ring-1 ring-border/60 data-[state=on]:bg-background data-[state=on]:text-foreground"
-                        : "text-muted-foreground hover:bg-transparent hover:text-foreground data-[state=off]:hover:bg-transparent",
+                      "h-9 w-full rounded-lg border border-input bg-background pl-9 text-sm outline-none transition-[color,box-shadow] placeholder:text-muted-foreground focus-visible:border-ring focus-visible:ring-[3px] focus-visible:ring-ring/50",
+                      searchQuery ? "pr-3" : "@sm:pr-16 pr-3",
                     )}
-                  >
-                    {option.label}
-                  </Toggle>
-                ))}
-              </div>
+                  />
+                  {!searchQuery && (
+                    <kbd className="pointer-events-none absolute top-1/2 right-2 @sm:flex hidden h-6 min-w-10 -translate-y-1/2 items-center justify-center rounded-md border border-border/70 bg-muted/30 px-1.5 font-medium text-[11px] text-muted-foreground leading-none">
+                      {searchShortcutLabel}
+                    </kbd>
+                  )}
+                </div>
 
-              <Button
-                onClick={handleOpenFolder}
-                variant="secondary"
-                className="h-9 shrink-0 gap-1.5 rounded-lg px-3.5"
-              >
-                <FolderOpenIcon className="size-4" />
-                Open Folder
-              </Button>
-              <Button
-                onClick={() => setWizardMode("template")}
-                className="h-9 shrink-0 gap-1.5 rounded-lg px-4"
-              >
-                <PlusIcon className="size-4" />
-                New
-              </Button>
-            </div>
-          )}
+                <DropdownMenu>
+                  <DropdownMenuTrigger asChild>
+                    <Button
+                      type="button"
+                      variant="outline"
+                      size="icon"
+                      className="@3xl:hidden size-9 shrink-0 rounded-lg"
+                      aria-label={`Sort projects by date (${homepageDateField === "modified" ? "Last edited" : "Created"})`}
+                      title={`Date shown: ${homepageDateField === "modified" ? "Last edited" : "Created"}`}
+                    >
+                      <ArrowUpDownIcon className="size-4" />
+                    </Button>
+                  </DropdownMenuTrigger>
+                  <DropdownMenuContent align="end" className="w-44">
+                    <DropdownMenuLabel>Date shown on cards</DropdownMenuLabel>
+                    <DropdownMenuRadioGroup
+                      value={homepageDateField}
+                      onValueChange={(value) =>
+                        setHomepageDateField(value as HomepageDateField)
+                      }
+                    >
+                      <DropdownMenuRadioItem value="modified">
+                        Last edited
+                      </DropdownMenuRadioItem>
+                      <DropdownMenuRadioItem value="created">
+                        Created
+                      </DropdownMenuRadioItem>
+                    </DropdownMenuRadioGroup>
+                  </DropdownMenuContent>
+                </DropdownMenu>
+
+                <div
+                  className="@3xl:flex hidden h-9 shrink-0 items-center rounded-lg border border-input p-0.5"
+                  role="group"
+                  aria-label="Date shown on project cards"
+                >
+                  {(
+                    [
+                      { value: "modified", label: "Last edited" },
+                      { value: "created", label: "Created" },
+                    ] as const
+                  ).map((option) => (
+                    <Toggle
+                      key={option.value}
+                      size="sm"
+                      pressed={homepageDateField === option.value}
+                      onPressedChange={() => setHomepageDateField(option.value)}
+                      title={
+                        option.value === "modified"
+                          ? "Show each project's last edited date"
+                          : "Show each project's created date"
+                      }
+                      className={cn(
+                        "h-8 min-w-0 rounded-md px-2.5 shadow-none",
+                        homepageDateField === option.value
+                          ? "bg-background text-foreground shadow-sm ring-1 ring-border/60 data-[state=on]:bg-background data-[state=on]:text-foreground"
+                          : "text-muted-foreground hover:bg-transparent hover:text-foreground data-[state=off]:hover:bg-transparent",
+                      )}
+                    >
+                      {option.label}
+                    </Toggle>
+                  ))}
+                </div>
+
+                <Button
+                  onClick={handleOpenFolder}
+                  variant="secondary"
+                  className="h-9 shrink-0 gap-1.5 rounded-lg px-3.5"
+                >
+                  <FolderOpenIcon className="size-4" />
+                  Open Folder
+                </Button>
+                <Button
+                  onClick={() => setWizardMode("template")}
+                  className="h-9 shrink-0 gap-1.5 rounded-lg px-4"
+                >
+                  <PlusIcon className="size-4" />
+                  New
+                </Button>
+              </div>
+            )}
         </header>
 
         {activeSection === "projects" && activeSpace && (
@@ -1360,13 +1405,13 @@ export function ProjectPicker() {
           </div>
         )}
 
-        <div className="min-h-0 flex-1 overflow-auto">
+        <div className="flex min-h-0 flex-1 flex-col overflow-auto">
           <SettingsDialog
             open={activeSection === "settings"}
             appVersion={appVersion}
           />
           {activeSection === "settings" ? null : (
-            <div className="flex w-full flex-col gap-4 px-5 py-5">
+            <div className="flex w-full flex-1 flex-col gap-4 px-5 py-5">
               <SetupReminderBanner
                 onOpenSettings={() => setActiveSection("settings")}
               />
@@ -1379,7 +1424,7 @@ export function ProjectPicker() {
                 />
               )}
               {visibleProjects.length === 0 ? (
-                <div className="flex min-h-80 flex-col items-center justify-center rounded-lg border border-border border-dashed bg-muted/10 px-6 text-center">
+                <div className="flex min-h-80 flex-1 flex-col items-center justify-center rounded-xl border border-border border-dashed bg-muted/10 px-6 text-center">
                   {normalizedSearch ? (
                     <>
                       <SearchIcon className="mb-4 size-10 text-muted-foreground/70" />
@@ -1420,6 +1465,10 @@ export function ProjectPicker() {
                     <>
                       <FileTextIcon className="mb-4 size-10 text-muted-foreground/70" />
                       <h2 className="font-semibold text-lg">No projects</h2>
+                      <p className="mt-1.5 max-w-md text-muted-foreground text-sm">
+                        Create a new LaTeX project or open an existing folder to
+                        start writing.
+                      </p>
                       <div className="mt-5 flex flex-wrap justify-center gap-3">
                         <Button onClick={() => setWizardMode("template")}>
                           <PlusIcon className="mr-2 size-4" />
@@ -1430,6 +1479,19 @@ export function ProjectPicker() {
                           Open Folder
                         </Button>
                       </div>
+                      {onboardingDeferred && !onboardingComplete && (
+                        <p className="mt-4 text-muted-foreground text-xs">
+                          Skipped setup?{" "}
+                          <button
+                            type="button"
+                            onClick={() => setActiveSection("settings")}
+                            className="font-medium text-foreground/80 underline underline-offset-2 transition-colors hover:text-foreground"
+                          >
+                            Open Settings
+                          </button>{" "}
+                          to finish environment setup.
+                        </p>
+                      )}
                     </>
                   )}
                 </div>

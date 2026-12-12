@@ -6,7 +6,7 @@ import {
   useEffect,
   forwardRef,
 } from "react";
-import { getVersion } from "@tauri-apps/api/app";
+import { formatAppVersionLabel, useAppVersion } from "@/hooks/use-app-version";
 import {
   FileTextIcon,
   FolderIcon,
@@ -423,20 +423,6 @@ function getFileIcon(file: ProjectFile) {
     return <FileCodeIcon className="size-4 shrink-0" />;
   if (file.type === "other") return <FileIcon className="size-4 shrink-0" />;
   return <FileTextIcon className="size-4 shrink-0" />;
-}
-
-// ─── App Version (resolved once from Tauri) ───
-
-let _appVersion = "";
-getVersion().then((v) => {
-  _appVersion = v;
-});
-function useAppVersion() {
-  const [version, setVersion] = useState(_appVersion);
-  useEffect(() => {
-    if (!version) getVersion().then(setVersion);
-  }, [version]);
-  return version || "…";
 }
 
 // ─── Sidebar ───
@@ -2198,7 +2184,9 @@ export function Sidebar({
 
           {/* Footer */}
           <div className="flex h-9 items-center justify-between border-sidebar-border border-t px-3 text-muted-foreground text-xs">
-            <span className="truncate">DevPrism v{appVersion}</span>
+            <span className="truncate">
+              {formatAppVersionLabel(appVersion)}
+            </span>
             <div className="flex shrink-0 items-center gap-1">
               <Button
                 variant="ghost"

@@ -62,13 +62,11 @@ export function InlineBanner({
         className,
       )}
     >
-      <Icon className="mt-0.5 size-3.5 shrink-0 opacity-80" />
+      <Icon className="mt-0.5 size-3.5 shrink-0" />
       <div className="min-w-0 flex-1">
         <p className="font-medium text-[13px] leading-snug">{title}</p>
         {message ? (
-          <p className="mt-0.5 text-[11px] leading-relaxed opacity-90">
-            {message}
-          </p>
+          <p className="mt-0.5 text-[11px] leading-relaxed">{message}</p>
         ) : null}
         {children}
       </div>
@@ -100,7 +98,6 @@ export function InlineBanner({
             type="button"
             size="icon-sm"
             variant="ghost"
-            className="opacity-70 hover:opacity-100"
             aria-label="Dismiss"
             onClick={onDismiss}
           >

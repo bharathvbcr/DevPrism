@@ -1831,9 +1831,9 @@ export function Sidebar({
                       {displayTree.length === 0 &&
                         (normalizedFileFilter ? (
                           <div className="flex flex-col items-center gap-1 px-3 py-6 text-center text-muted-foreground text-xs">
-                            <SearchIcon className="size-4 opacity-60" />
+                            <SearchIcon className="size-4" />
                             <span>No files match</span>
-                            <span className="max-w-full truncate opacity-70">
+                            <span className="max-w-full truncate">
                               “{fileFilter.trim()}”
                             </span>
                           </div>
@@ -1843,11 +1843,9 @@ export function Sidebar({
                             onClick={() => openNewFileDialog()}
                             className="flex w-full flex-col items-center gap-1 rounded-md px-3 py-6 text-center text-muted-foreground text-xs transition-colors hover:bg-sidebar-accent/50 hover:text-foreground"
                           >
-                            <FolderPlusIcon className="size-4 opacity-60" />
+                            <FolderPlusIcon className="size-4" />
                             <span>No files yet</span>
-                            <span className="opacity-70">
-                              Add a file, or drop one here
-                            </span>
+                            <span>Add a file, or drop one here</span>
                           </button>
                         ))}
                       {displayTree.map((node) => (

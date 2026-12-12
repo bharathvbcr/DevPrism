@@ -181,14 +181,14 @@ function FileBreadcrumb({
       <Icon className="size-4 shrink-0 text-muted-foreground" />
       {collapsed && (
         <>
-          <span className="shrink-0 px-1 text-muted-foreground/70">…</span>
-          <ChevronRightIcon className="size-3 shrink-0 text-muted-foreground/50" />
+          <span className="shrink-0 px-1 text-muted-foreground">…</span>
+          <ChevronRightIcon className="size-3 shrink-0 text-muted-foreground" />
         </>
       )}
       {shownFolders.map((crumb) => (
         <Fragment key={crumb.fullPath}>
           {renderCrumb(crumb.label, crumb.fullPath, "folder")}
-          <ChevronRightIcon className="size-3 shrink-0 text-muted-foreground/50" />
+          <ChevronRightIcon className="size-3 shrink-0 text-muted-foreground" />
         </Fragment>
       ))}
       {renderCrumb(fileCrumb.label, fileCrumb.fullPath, "file")}

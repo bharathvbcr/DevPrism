@@ -187,7 +187,7 @@ export function ResumeOrganizerPanel() {
           ) : variants.length === 0 ? (
             /* Empty state matching E2E test T2-F04-01 verbatim requirement */
             <div className="rounded-lg border border-border border-dashed p-6 text-center">
-              <BriefcaseIcon className="mx-auto size-8 text-muted-foreground/50" />
+              <BriefcaseIcon className="mx-auto size-8 text-muted-foreground" />
               <p className="mt-2 font-medium text-foreground text-xs">
                 No resume variants created yet. Create one from master.
               </p>

@@ -582,7 +582,9 @@ function StageStatusIcon({
       <CheckCircle2Icon className="mt-0.5 size-3.5 shrink-0 text-emerald-600" />
     );
   }
-  return <CircleIcon className="mt-0.5 size-3.5 shrink-0 opacity-35" />;
+  return (
+    <CircleIcon className="mt-0.5 size-3.5 shrink-0 text-muted-foreground" />
+  );
 }
 
 function BlockRewriteRows({
@@ -619,7 +621,7 @@ function BlockRewriteRows({
             ) : b.status === "error" ? (
               <AlertTriangleIcon className="size-3 shrink-0 text-amber-600" />
             ) : (
-              <CircleIcon className="size-3 shrink-0 opacity-40" />
+              <CircleIcon className="size-3 shrink-0 text-muted-foreground" />
             )}
             <span
               className={cn(

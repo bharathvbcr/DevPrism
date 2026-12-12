@@ -126,7 +126,7 @@ const EditorTabItem: React.FC<EditorTabItemProps> = ({
           </span>
 
           {tab.isPinned && (
-            <PinIcon className="size-3 shrink-0 text-muted-foreground/70" />
+            <PinIcon className="size-3 shrink-0 text-muted-foreground" />
           )}
 
           {/* Dirty indicator / Close button */}

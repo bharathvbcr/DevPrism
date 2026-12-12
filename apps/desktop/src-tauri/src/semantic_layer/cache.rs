@@ -158,10 +158,6 @@ pub struct CacheLookupResult {
     pub score: Option<f32>,
 }
 
-pub fn cache_key_for(system: Option<&str>, prompt: &str) -> String {
-    format!("{}\0{}", system.unwrap_or(""), prompt)
-}
-
 fn effective_hit_threshold(config: &SemanticLayerConfig, cache_size: usize) -> f32 {
     let fill = cache_size as f32 / config.max_cache_entries().max(1) as f32;
     (config.hit_threshold() + fill * 0.03).min(0.98)

@@ -430,8 +430,8 @@ fn the_engine_pipeline_is_total_under_hostile_traffic() {
             "seed {seed}: gap statuses do not account for every item"
         );
         assert!(
-            gaps.coverage_percentage <= 100,
-            "seed {seed}: coverage {} exceeds 100",
+            gaps.coverage_percentage.is_none_or(|p| p <= 100),
+            "seed {seed}: coverage {:?} exceeds 100",
             gaps.coverage_percentage
         );
 

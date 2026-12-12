@@ -342,8 +342,12 @@ fn test_gap_analysis_coverage_percentage_is_already_0_to_100() {
     let must_haves = vec!["rust".to_string(), "go".to_string()];
     let res = analyze_must_have_gaps(&must_haves, &[], &[]);
 
-    // 0 covered out of 2 must-haves -> coverage_percentage == 0
-    assert_eq!(res.coverage_percentage, 0);
+    // 0 covered out of 2 must-haves -> coverage_percentage == Some(0)
+    assert_eq!(res.coverage_percentage, Some(0));
+
+    // Empty must-haves -> coverage_percentage == None (explicit JSON null)
+    let empty_res = analyze_must_have_gaps(&[], &[], &[]);
+    assert_eq!(empty_res.coverage_percentage, None);
 
     // Notice: gap_res.coverage_percentage is u32 in range [0, 100].
     // If tailor.rs line 430 calculates:

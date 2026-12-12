@@ -750,11 +750,16 @@ pub fn extract_profile(jd_text: &str) -> JdExtraction {
         push_unique(&mut ats_keywords, s);
     }
 
-    // When the JD has no recognised section headings, everything landed in
-    // `ats`. Promote it to must-have so scoring has something to work with,
-    // rather than reporting zero requirements.
-    if must.is_empty() && nice.is_empty() && !ats.is_empty() {
-        must = ats.clone();
+    // When the JD has no recognised required-skills heading, promote any
+    // non-preferred skills from `ats` into `must` so scoring, selection
+    // repair, and bullet trimming have requirements to work with rather than
+    // reporting zero must-haves.
+    if must.is_empty() && !ats.is_empty() {
+        must = ats
+            .iter()
+            .filter(|s| !nice.iter().any(|n| n.eq_ignore_ascii_case(s)))
+            .cloned()
+            .collect();
     }
 
     let lower = jd_text.to_lowercase();
@@ -1151,11 +1156,20 @@ Preferred Qualifications
         );
         let e = extract_profile(&jd);
         // "Requirements gathering..." must NOT have opened a must-have section,
-        // so Python stays out of must-have.
+        // so the Python bullet stays in responsibilities_text rather than
+        // qualifications_text (even though ATS promotion later promotes
+        // non-preferred skills when no required heading is present).
         assert!(
-            !e.profile.must_have_skills.iter().any(|s| s == "python"),
-            "content line opened a section: must={:?}",
-            e.profile.must_have_skills
+            e.profile
+                .responsibilities_text
+                .contains("Build dashboards in Python"),
+            "content line closed responsibilities: responsibilities={:?}",
+            e.profile.responsibilities_text
+        );
+        assert!(
+            !e.profile.qualifications_text.contains("Python"),
+            "content line opened a qualifications section: qualifications={:?}",
+            e.profile.qualifications_text
         );
         assert!(e
             .profile
@@ -1559,5 +1573,55 @@ Please see here for our Privacy Statement.
         assert_eq!(max_years_required("10+ years required"), Some(10));
         assert_eq!(max_years_required("no figure here"), None);
         assert_eq!(max_years_required("100 years"), None);
+    }
+
+    #[test]
+    fn preferred_only_posting_promotes_non_preferred_ats_skills_into_must_haves() {
+        let jd = format!(
+            "Backend Engineer\n\n\
+             Responsibilities\n\
+             * Build distributed services in Rust, Python, and Kubernetes\n\n\
+             Preferred Qualifications\n\
+             * Kubernetes and Docker experience\n{}",
+            "Filler line, more.\n".repeat(20)
+        );
+        let p = extract_profile(&jd).profile;
+        assert!(has(&p.must_have_skills, "rust"), "{:?}", p.must_have_skills);
+        assert!(
+            has(&p.must_have_skills, "python"),
+            "{:?}",
+            p.must_have_skills
+        );
+        // Preferred skills stay in nice_to_have_skills and are excluded from must_have_skills.
+        assert!(
+            !has(&p.must_have_skills, "kubernetes"),
+            "preferred skill leaked into must_have_skills: {:?}",
+            p.must_have_skills
+        );
+        assert!(
+            !has(&p.must_have_skills, "docker"),
+            "preferred skill leaked into must_have_skills: {:?}",
+            p.must_have_skills
+        );
+        assert!(has(&p.nice_to_have_skills, "kubernetes"));
+        assert!(has(&p.nice_to_have_skills, "docker"));
+    }
+
+    #[test]
+    fn nice_to_have_only_posting_leaves_must_have_skills_empty() {
+        let jd = format!(
+            "Software Engineer\n\n\
+             Nice to have\n\
+             * Kubernetes and Docker\n{}",
+            "Filler line, more.\n".repeat(20)
+        );
+        let p = extract_profile(&jd).profile;
+        assert!(
+            p.must_have_skills.is_empty(),
+            "expected empty must_have_skills, got {:?}",
+            p.must_have_skills
+        );
+        assert!(has(&p.nice_to_have_skills, "kubernetes"));
+        assert!(has(&p.nice_to_have_skills, "docker"));
     }
 }

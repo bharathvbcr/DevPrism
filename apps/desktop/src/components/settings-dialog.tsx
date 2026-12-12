@@ -54,12 +54,22 @@ import {
 import { GROQ_DEFAULT_MODEL } from "@/stores/groq-setup-store";
 import { useSpacesStore } from "@/stores/spaces-store";
 import { Button } from "@/components/ui/button";
+import { Label } from "@/components/ui/label";
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from "@/components/ui/select";
 import { Switch } from "@/components/ui/switch";
 import { Toggle } from "@/components/ui/toggle";
 import { ClaudeSetup } from "./claude-setup";
 import { GroqSetup } from "./groq-setup";
 import { CursorSetup } from "./cursor-setup";
 import { cn } from "@/lib/utils";
+
+const AUTO_OLLAMA_MODEL_VALUE = "__auto__";
 
 type SettingsDetailSection =
   | "provider"
@@ -281,20 +291,44 @@ export function SettingsDialog({ open, appVersion }: SettingsDialogProps) {
 
   if (!open) return null;
 
+  const chatModelDescribedBy = [
+    settingsOllamaModelsLoading || settingsOllamaModelsError
+      ? "chat-model-status"
+      : null,
+    "native-ollama-params-help",
+  ]
+    .filter(Boolean)
+    .join(" ");
+
+  const keepAliveDescribedBy = [
+    "native-keep-alive-hint",
+    nativeKeepAliveError ? "native-keep-alive-error" : null,
+    "native-ollama-params-help",
+  ]
+    .filter(Boolean)
+    .join(" ");
+
   return (
-    <div className="mx-auto grid w-full max-w-6xl grid-cols-1 gap-6 px-8 py-7 lg:grid-cols-[13rem_minmax(0,1fr)]">
-      <aside className="space-y-3 lg:border-border/60 lg:border-r lg:pr-4">
+    <div className="mx-auto grid w-full max-w-6xl grid-cols-1 gap-6 px-4 py-5 sm:px-6 md:grid-cols-[15.5rem_minmax(0,1fr)] md:px-8 md:py-7">
+      <aside className="min-w-0 space-y-3 md:border-border/60 md:border-r md:pr-4">
         <div className="relative">
-          <SearchIcon className="pointer-events-none absolute top-2.5 left-2.5 size-3.5 text-muted-foreground" />
+          <SearchIcon
+            aria-hidden="true"
+            className="pointer-events-none absolute top-2.5 left-2.5 size-3.5 text-muted-foreground"
+          />
           <input
             type="search"
+            aria-label="Search settings"
             value={settingsSearchQuery}
             onChange={(e) => setSettingsSearchQuery(e.target.value)}
             placeholder="Search settings…"
             className="h-8 w-full rounded-md border border-input bg-background/50 py-1 pr-2 pl-8 text-xs outline-none focus-visible:border-ring focus-visible:ring-[3px] focus-visible:ring-ring/50"
           />
         </div>
-        <div className="space-y-1">
+        <nav
+          aria-label="Settings sections"
+          className="-mx-1 flex flex-nowrap gap-1.5 overflow-x-auto px-1 pb-1 md:mx-0 md:flex-col md:gap-1 md:overflow-visible md:px-0 md:pb-0"
+        >
           {filteredSettingsNav.map((item) => (
             <SettingsDetailButton
               key={item.id}
@@ -310,7 +344,7 @@ export function SettingsDialog({ open, appVersion }: SettingsDialogProps) {
               No settings match your search.
             </p>
           )}
-        </div>
+        </nav>
       </aside>
 
       <div className="min-w-0">
@@ -321,13 +355,16 @@ export function SettingsDialog({ open, appVersion }: SettingsDialogProps) {
             contentClassName="p-0"
           >
             <div className="border-border/60 border-b p-4">
-              <label
+              <Label
                 htmlFor="agent-backend-select"
                 className="font-medium text-sm"
               >
                 Agent backend
-              </label>
-              <p className="mt-0.5 mb-3 text-muted-foreground text-xs">
+              </Label>
+              <p
+                id="agent-backend-help"
+                className="mt-0.5 mb-3 text-muted-foreground text-xs"
+              >
                 Choose which runtime powers chat: local Ollama, Groq API, Claude
                 Code CLI, or Cursor CLI.{" "}
                 <a
@@ -339,129 +376,204 @@ export function SettingsDialog({ open, appVersion }: SettingsDialogProps) {
                   Learn more
                 </a>
               </p>
-              <select
-                id="agent-backend-select"
+              <Select
                 value={agentBackend}
-                onChange={(e) =>
-                  setAgentBackend(e.target.value as AgentBackend)
+                onValueChange={(value) =>
+                  setAgentBackend(value as AgentBackend)
                 }
-                className="h-9 w-full max-w-md rounded-md border border-input bg-background px-2 text-sm outline-none focus-visible:border-ring focus-visible:ring-[3px] focus-visible:ring-ring/50"
               >
-                {AGENT_BACKENDS.map((backend) => (
-                  <option key={backend.id} value={backend.id}>
-                    {backend.label}
-                  </option>
-                ))}
-              </select>
-              <p className="mt-2 text-muted-foreground text-xs">
+                <SelectTrigger
+                  id="agent-backend-select"
+                  aria-describedby="agent-backend-help agent-backend-description"
+                  className="h-9 w-full max-w-md"
+                >
+                  <SelectValue placeholder="Select an agent backend" />
+                </SelectTrigger>
+                <SelectContent>
+                  {AGENT_BACKENDS.map((backend) => (
+                    <SelectItem key={backend.id} value={backend.id}>
+                      {backend.label}
+                    </SelectItem>
+                  ))}
+                </SelectContent>
+              </Select>
+              <p
+                id="agent-backend-description"
+                className="mt-2 text-muted-foreground text-xs"
+              >
                 {AGENT_BACKENDS.find((b) => b.id === agentBackend)?.description}
               </p>
             </div>
             {isNativeOllamaBackend(agentBackend) && (
-              <div className="flex flex-wrap items-end gap-4 border-border/60 border-b px-4 py-3">
-                <label className="flex min-w-[12rem] flex-1 flex-col gap-1">
-                  <span className="text-muted-foreground text-xs">
-                    Chat model
-                  </span>
-                  <select
-                    value={nativeOllamaModel ?? ""}
-                    disabled={settingsOllamaModelsLoading}
-                    onChange={(e) =>
-                      setNativeOllamaModel(e.target.value || null)
-                    }
-                    className="h-8 w-full min-w-0 rounded-md border border-input bg-background px-2 text-sm outline-none focus-visible:border-ring focus-visible:ring-[3px] focus-visible:ring-ring/50"
-                  >
-                    {settingsOllamaModelsLoading ? (
-                      <option disabled>Loading models…</option>
-                    ) : (
-                      <>
-                        <option value="">Auto (first chat model)</option>
+              <div className="space-y-3 border-border/60 border-b px-4 py-4">
+                <div className="grid grid-cols-1 items-start gap-3 sm:grid-cols-2 xl:grid-cols-[minmax(0,1.65fr)_minmax(0,1.15fr)_minmax(0,0.75fr)_minmax(0,1.4fr)]">
+                  <div className="flex min-w-0 flex-col gap-1.5">
+                    <Label
+                      htmlFor="chat-model-select"
+                      className="text-muted-foreground text-xs leading-4 sm:min-h-8 sm:items-end"
+                    >
+                      Chat model
+                    </Label>
+                    <Select
+                      value={
+                        settingsOllamaModelsLoading
+                          ? ""
+                          : nativeOllamaModel || AUTO_OLLAMA_MODEL_VALUE
+                      }
+                      disabled={settingsOllamaModelsLoading}
+                      onValueChange={(value) =>
+                        setNativeOllamaModel(
+                          value === AUTO_OLLAMA_MODEL_VALUE ? null : value,
+                        )
+                      }
+                    >
+                      <SelectTrigger
+                        id="chat-model-select"
+                        aria-describedby={chatModelDescribedBy}
+                        aria-invalid={
+                          Boolean(settingsOllamaModelsError) || undefined
+                        }
+                        className="h-9 w-full min-w-0"
+                      >
+                        <SelectValue
+                          placeholder={
+                            settingsOllamaModelsLoading
+                              ? "Loading models…"
+                              : "Auto (first chat model)"
+                          }
+                        />
+                      </SelectTrigger>
+                      <SelectContent>
+                        <SelectItem value={AUTO_OLLAMA_MODEL_VALUE}>
+                          Auto (first chat model)
+                        </SelectItem>
                         {chatOllamaModels.map((model) => (
-                          <option key={model.name} value={model.name}>
+                          <SelectItem key={model.name} value={model.name}>
                             {model.name}
-                          </option>
+                          </SelectItem>
                         ))}
-                      </>
+                        {nativeOllamaModel &&
+                          !chatOllamaModels.some(
+                            (model) => model.name === nativeOllamaModel,
+                          ) && (
+                            <SelectItem value={nativeOllamaModel}>
+                              {nativeOllamaModel}
+                            </SelectItem>
+                          )}
+                      </SelectContent>
+                    </Select>
+                    {(settingsOllamaModelsLoading ||
+                      settingsOllamaModelsError) && (
+                      <p
+                        id="chat-model-status"
+                        role={settingsOllamaModelsError ? "alert" : undefined}
+                        className="text-[11px] leading-snug"
+                      >
+                        {settingsOllamaModelsLoading ? (
+                          <span className="text-muted-foreground">
+                            Loading models from {settingsOllamaBaseUrl}…
+                          </span>
+                        ) : (
+                          <span className="text-destructive">
+                            {settingsOllamaModelsError}
+                          </span>
+                        )}
+                      </p>
                     )}
-                  </select>
-                  <span className="min-h-[0.875rem] text-[10px] leading-[0.875rem]">
-                    {settingsOllamaModelsLoading ? (
-                      <span className="text-muted-foreground">
-                        Loading models from {settingsOllamaBaseUrl}…
-                      </span>
-                    ) : settingsOllamaModelsError ? (
-                      <span className="text-destructive">
-                        {settingsOllamaModelsError}
-                      </span>
-                    ) : null}
-                  </span>
-                </label>
-                <label className="flex flex-col gap-1">
-                  <span className="text-muted-foreground text-xs">
-                    Context window (num_ctx)
-                  </span>
-                  <input
-                    type="number"
-                    min={512}
-                    step={512}
-                    value={nativeNumCtx}
-                    onChange={(e) => setNativeNumCtx(Number(e.target.value))}
-                    className="h-8 w-28 rounded-md border border-input bg-background px-2 text-sm outline-none focus-visible:border-ring focus-visible:ring-[3px] focus-visible:ring-ring/50"
-                  />
-                </label>
-                <label className="flex flex-col gap-1">
-                  <span className="text-muted-foreground text-xs">
-                    Temperature
-                  </span>
-                  <input
-                    type="number"
-                    min={0}
-                    max={2}
-                    step={0.1}
-                    value={nativeTemperature}
-                    onChange={(e) =>
-                      setNativeTemperature(Number(e.target.value))
-                    }
-                    className="h-8 w-24 rounded-md border border-input bg-background px-2 text-sm outline-none focus-visible:border-ring focus-visible:ring-[3px] focus-visible:ring-ring/50"
-                  />
-                </label>
-                <label className="flex flex-col gap-1">
-                  <span className="text-muted-foreground text-xs">
-                    Keep model loaded (keep_alive)
-                  </span>
-                  <input
-                    // Remount when the sanitized value changes so a
-                    // rejected entry visibly snaps back to the default.
-                    key={nativeKeepAlive}
-                    type="text"
-                    defaultValue={nativeKeepAlive}
-                    placeholder="10m"
-                    onFocus={() => setNativeKeepAliveError(null)}
-                    onBlur={(e) => {
-                      const entered = e.target.value;
-                      setNativeKeepAlive(entered);
-                      // If the store sanitized the entry to something
-                      // different, surface why the field snapped back.
-                      const sanitized =
-                        useSettingsStore.getState().nativeKeepAlive;
-                      setNativeKeepAliveError(
-                        entered.trim() !== sanitized
-                          ? `Reverted to ${sanitized} — use 10m, 0, or -1`
-                          : null,
-                      );
-                    }}
-                    className="h-8 w-24 rounded-md border border-input bg-background px-2 text-sm outline-none focus-visible:border-ring focus-visible:ring-[3px] focus-visible:ring-ring/50"
-                  />
-                  <span className="text-[10px] text-muted-foreground/70">
-                    e.g. 10m, 0 to unload, -1 to keep loaded
-                  </span>
-                  {nativeKeepAliveError && (
-                    <span className="text-[10px] text-destructive">
-                      {nativeKeepAliveError}
+                  </div>
+                  <div className="flex min-w-0 flex-col gap-1.5">
+                    <Label
+                      htmlFor="native-num-ctx-input"
+                      className="text-muted-foreground text-xs leading-4 sm:min-h-8 sm:items-end"
+                    >
+                      Context window (num_ctx)
+                    </Label>
+                    <input
+                      id="native-num-ctx-input"
+                      type="number"
+                      min={512}
+                      step={512}
+                      value={nativeNumCtx}
+                      aria-describedby="native-ollama-params-help"
+                      onChange={(e) => setNativeNumCtx(Number(e.target.value))}
+                      className="h-9 w-full min-w-0 rounded-md border border-input bg-background px-3 text-sm shadow-xs outline-none focus-visible:border-ring focus-visible:ring-[3px] focus-visible:ring-ring/50 dark:bg-input/30"
+                    />
+                  </div>
+                  <div className="flex min-w-0 flex-col gap-1.5">
+                    <Label
+                      htmlFor="native-temperature-input"
+                      className="text-muted-foreground text-xs leading-4 sm:min-h-8 sm:items-end"
+                    >
+                      Temperature
+                    </Label>
+                    <input
+                      id="native-temperature-input"
+                      type="number"
+                      min={0}
+                      max={2}
+                      step={0.1}
+                      value={nativeTemperature}
+                      aria-describedby="native-ollama-params-help"
+                      onChange={(e) =>
+                        setNativeTemperature(Number(e.target.value))
+                      }
+                      className="h-9 w-full min-w-0 rounded-md border border-input bg-background px-3 text-sm shadow-xs outline-none focus-visible:border-ring focus-visible:ring-[3px] focus-visible:ring-ring/50 dark:bg-input/30"
+                    />
+                  </div>
+                  <div className="flex min-w-0 flex-col gap-1.5">
+                    <Label
+                      htmlFor="native-keep-alive-input"
+                      className="text-muted-foreground text-xs leading-4 sm:min-h-8 sm:items-end"
+                    >
+                      Keep model loaded (keep_alive)
+                    </Label>
+                    <input
+                      id="native-keep-alive-input"
+                      // Remount when the sanitized value changes so a
+                      // rejected entry visibly snaps back to the default.
+                      key={nativeKeepAlive}
+                      type="text"
+                      defaultValue={nativeKeepAlive}
+                      placeholder="10m"
+                      aria-describedby={keepAliveDescribedBy}
+                      aria-invalid={Boolean(nativeKeepAliveError) || undefined}
+                      onFocus={() => setNativeKeepAliveError(null)}
+                      onBlur={(e) => {
+                        const entered = e.target.value;
+                        setNativeKeepAlive(entered);
+                        // If the store sanitized the entry to something
+                        // different, surface why the field snapped back.
+                        const sanitized =
+                          useSettingsStore.getState().nativeKeepAlive;
+                        setNativeKeepAliveError(
+                          entered.trim() !== sanitized
+                            ? `Reverted to ${sanitized} — use 10m, 0, or -1`
+                            : null,
+                        );
+                      }}
+                      className="h-9 w-full min-w-0 rounded-md border border-input bg-background px-3 text-sm shadow-xs outline-none focus-visible:border-ring focus-visible:ring-[3px] focus-visible:ring-ring/50 aria-invalid:border-destructive aria-invalid:ring-destructive/20 dark:bg-input/30 dark:aria-invalid:ring-destructive/40"
+                    />
+                    <span
+                      id="native-keep-alive-hint"
+                      className="text-[11px] text-muted-foreground/70 leading-snug"
+                    >
+                      e.g. 10m, 0 to unload, -1 to keep loaded
                     </span>
-                  )}
-                </label>
-                <p className="text-muted-foreground/70 text-xs">
+                    {nativeKeepAliveError && (
+                      <span
+                        id="native-keep-alive-error"
+                        role="alert"
+                        className="text-[11px] text-destructive leading-snug"
+                      >
+                        {nativeKeepAliveError}
+                      </span>
+                    )}
+                  </div>
+                </div>
+                <p
+                  id="native-ollama-params-help"
+                  className="text-muted-foreground/70 text-xs leading-relaxed"
+                >
                   Larger context = more memory/VRAM. Lower temperature = more
                   deterministic edits. keep_alive sets how long the model stays
                   in memory between turns.
@@ -469,14 +581,18 @@ export function SettingsDialog({ open, appVersion }: SettingsDialogProps) {
               </div>
             )}
             {isNativeOpenAiCompatBackend(agentBackend) && (
-              <div className="flex flex-wrap items-end gap-4 border-border/60 border-b px-4 py-3">
-                <label className="flex min-w-[12rem] flex-1 flex-col gap-1">
-                  <span className="text-muted-foreground text-xs">
+              <div className="space-y-3 border-border/60 border-b px-4 py-4">
+                <div className="flex min-w-0 flex-col gap-1.5">
+                  <Label
+                    htmlFor="native-api-model-input"
+                    className="text-muted-foreground text-xs leading-4"
+                  >
                     {isNativeGroqBackend(agentBackend)
                       ? "Groq chat model"
                       : "API chat model"}
-                  </span>
+                  </Label>
                   <input
+                    id="native-api-model-input"
                     type="text"
                     value={nativeGroqModel ?? ""}
                     placeholder={
@@ -484,11 +600,15 @@ export function SettingsDialog({ open, appVersion }: SettingsDialogProps) {
                         ? GROQ_DEFAULT_MODEL
                         : "Uses credential model when empty"
                     }
+                    aria-describedby="native-api-model-help"
                     onChange={(e) => setNativeGroqModel(e.target.value || null)}
-                    className="h-8 w-full min-w-0 rounded-md border border-input bg-background px-2 text-sm outline-none focus-visible:border-ring focus-visible:ring-[3px] focus-visible:ring-ring/50"
+                    className="h-9 w-full min-w-0 rounded-md border border-input bg-background px-3 text-sm shadow-xs outline-none focus-visible:border-ring focus-visible:ring-[3px] focus-visible:ring-ring/50 dark:bg-input/30"
                   />
-                </label>
-                <p className="text-muted-foreground/70 text-xs">
+                </div>
+                <p
+                  id="native-api-model-help"
+                  className="text-muted-foreground/70 text-xs leading-relaxed"
+                >
                   {isNativeGroqBackend(agentBackend)
                     ? "Requires a Groq API key in the provider setup below. Install the optional groq-code-cli for terminal use."
                     : "Uses the selected OpenAI-compatible credential (Groq, OpenRouter, Gemini, …) from provider setup below."}
@@ -512,36 +632,51 @@ export function SettingsDialog({ open, appVersion }: SettingsDialogProps) {
                 />
               </div>
             )}
-            <div className="flex flex-wrap items-end gap-4 border-border/60 border-b px-4 py-3">
-              <label className="flex min-w-[12rem] flex-1 flex-col gap-1">
-                <span className="text-muted-foreground text-xs">
-                  Embedding model
-                </span>
-                <input
-                  // Commit on blur and remount on the stored value, so the
-                  // field shows what the store kept after normalizing.
-                  key={embedModel ?? ""}
-                  type="text"
-                  defaultValue={embedModel ?? ""}
-                  placeholder="Auto (first embedding model on the server)"
-                  onBlur={(e) => setEmbedModel(e.target.value || null)}
-                  className="h-8 w-full min-w-0 rounded-md border border-input bg-background px-2 text-sm outline-none focus-visible:border-ring focus-visible:ring-[3px] focus-visible:ring-ring/50"
-                />
-              </label>
-              <label className="flex min-w-[12rem] flex-1 flex-col gap-1">
-                <span className="text-muted-foreground text-xs">
-                  Embedding server
-                </span>
-                <input
-                  key={embedBaseUrl ?? ""}
-                  type="text"
-                  defaultValue={embedBaseUrl ?? ""}
-                  placeholder={settingsOllamaBaseUrl}
-                  onBlur={(e) => setEmbedBaseUrl(e.target.value || null)}
-                  className="h-8 w-full min-w-0 rounded-md border border-input bg-background px-2 text-sm outline-none focus-visible:border-ring focus-visible:ring-[3px] focus-visible:ring-ring/50"
-                />
-              </label>
-              <p className="text-muted-foreground/70 text-xs">
+            <div className="space-y-3 border-border/60 border-b px-4 py-4">
+              <div className="grid grid-cols-1 items-start gap-4 sm:grid-cols-2">
+                <div className="flex min-w-0 flex-col gap-1.5">
+                  <Label
+                    htmlFor="embedding-model-input"
+                    className="text-muted-foreground text-xs leading-4"
+                  >
+                    Embedding model
+                  </Label>
+                  <input
+                    id="embedding-model-input"
+                    // Commit on blur and remount on the stored value, so the
+                    // field shows what the store kept after normalizing.
+                    key={embedModel ?? ""}
+                    type="text"
+                    defaultValue={embedModel ?? ""}
+                    placeholder="Auto (first embedding model on the server)"
+                    aria-describedby="embedding-settings-help"
+                    onBlur={(e) => setEmbedModel(e.target.value || null)}
+                    className="h-9 w-full min-w-0 rounded-md border border-input bg-background px-3 text-sm shadow-xs outline-none focus-visible:border-ring focus-visible:ring-[3px] focus-visible:ring-ring/50 dark:bg-input/30"
+                  />
+                </div>
+                <div className="flex min-w-0 flex-col gap-1.5">
+                  <Label
+                    htmlFor="embedding-server-input"
+                    className="text-muted-foreground text-xs leading-4"
+                  >
+                    Embedding server
+                  </Label>
+                  <input
+                    id="embedding-server-input"
+                    key={embedBaseUrl ?? ""}
+                    type="text"
+                    defaultValue={embedBaseUrl ?? ""}
+                    placeholder={settingsOllamaBaseUrl}
+                    aria-describedby="embedding-settings-help"
+                    onBlur={(e) => setEmbedBaseUrl(e.target.value || null)}
+                    className="h-9 w-full min-w-0 rounded-md border border-input bg-background px-3 text-sm shadow-xs outline-none focus-visible:border-ring focus-visible:ring-[3px] focus-visible:ring-ring/50 dark:bg-input/30"
+                  />
+                </div>
+              </div>
+              <p
+                id="embedding-settings-help"
+                className="text-muted-foreground/70 text-xs leading-relaxed"
+              >
                 Ollama-compatible /api/embed server and model for the career
                 knowledge base and semantic search. Each stored vector records
                 the model that made it; changing the model re-embeds on the next
@@ -735,21 +870,37 @@ export function SettingsDialog({ open, appVersion }: SettingsDialogProps) {
             icon={ZapIcon}
             contentClassName="p-0"
           >
-            <div className="flex flex-wrap items-end gap-4 border-border/60 border-b px-4 py-4">
-              <label className="flex flex-col gap-1">
-                <span className="text-muted-foreground text-xs">Engine</span>
-                <select
-                  value={compilerBackend}
-                  onChange={(e) =>
-                    setCompilerBackend(e.target.value as "tectonic" | "texlive")
-                  }
-                  className="h-8 w-40 rounded-md border border-input bg-background px-2 text-sm outline-none focus-visible:border-ring focus-visible:ring-[3px] focus-visible:ring-ring/50"
+            <div className="grid grid-cols-1 items-start gap-4 border-border/60 border-b px-4 py-4 sm:grid-cols-[11rem_minmax(0,1fr)]">
+              <div className="flex min-w-0 flex-col gap-1.5">
+                <Label
+                  htmlFor="compilation-engine-select"
+                  className="text-muted-foreground text-xs leading-4"
                 >
-                  <option value="tectonic">Tectonic</option>
-                  <option value="texlive">TeXLive</option>
-                </select>
-              </label>
-              <p className="max-w-xs text-muted-foreground/70 text-xs">
+                  Engine
+                </Label>
+                <Select
+                  value={compilerBackend}
+                  onValueChange={(value) =>
+                    setCompilerBackend(value as "tectonic" | "texlive")
+                  }
+                >
+                  <SelectTrigger
+                    id="compilation-engine-select"
+                    aria-describedby="compilation-engine-help"
+                    className="h-9 w-full"
+                  >
+                    <SelectValue placeholder="Select engine" />
+                  </SelectTrigger>
+                  <SelectContent>
+                    <SelectItem value="tectonic">Tectonic</SelectItem>
+                    <SelectItem value="texlive">TeXLive</SelectItem>
+                  </SelectContent>
+                </Select>
+              </div>
+              <p
+                id="compilation-engine-help"
+                className="max-w-md text-muted-foreground/70 text-xs leading-relaxed sm:pt-5"
+              >
                 Tectonic is bundled and works offline. TeXLive uses your local
                 installation (pdflatex / xelatex / lualatex).
               </p>
@@ -800,8 +951,9 @@ function SettingsDetailButton({
     <button
       type="button"
       onClick={onClick}
+      aria-current={active ? "page" : undefined}
       className={cn(
-        "flex w-full items-center gap-3 rounded-lg px-3 py-2.5 text-left outline-none transition-colors focus-visible:border-ring focus-visible:ring-[3px] focus-visible:ring-ring/50",
+        "flex w-auto shrink-0 items-center gap-2 rounded-lg px-2.5 py-1.5 text-left outline-none transition-colors focus-visible:border-ring focus-visible:ring-[3px] focus-visible:ring-ring/50 md:w-full md:gap-3 md:px-3 md:py-2.5",
         active
           ? "bg-muted text-foreground"
           : "text-muted-foreground hover:bg-muted/60 hover:text-foreground",
@@ -809,17 +961,21 @@ function SettingsDetailButton({
     >
       <div
         className={cn(
-          "flex size-7 shrink-0 items-center justify-center rounded-md border",
+          "flex size-6 shrink-0 items-center justify-center rounded-md border md:size-7",
           active
             ? "border-border/70 bg-background/70"
             : "border-border/60 bg-muted/20",
         )}
       >
-        <Icon className="size-3.5" />
+        <Icon className="size-3.5" aria-hidden="true" />
       </div>
-      <div className="min-w-0 flex-1">
-        <div className="truncate font-medium text-sm">{label}</div>
-        <div className="truncate text-muted-foreground text-xs">{meta}</div>
+      <div className="min-w-0 md:flex-1">
+        <div className="whitespace-nowrap font-medium text-sm md:whitespace-normal md:leading-tight">
+          {label}
+        </div>
+        <div className="mt-0.5 line-clamp-2 hidden text-muted-foreground text-xs leading-snug md:block">
+          {meta}
+        </div>
       </div>
     </button>
   );

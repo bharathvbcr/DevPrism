@@ -4,9 +4,11 @@ import { invoke } from "@tauri-apps/api/core";
 import { remove } from "@tauri-apps/plugin-fs";
 import {
   CLAUDE_CODE_PROVIDER_ID,
+  EMPTY_MESSAGES,
   claudeCliOwnsTurn,
   useClaudeChatStore,
   type ClaudeStreamMessage,
+  type TabMeta,
 } from "@/stores/claude-chat-store";
 import { useDocumentStore } from "@/stores/document-store";
 import { useHistoryStore } from "@/stores/history-store";
@@ -85,31 +87,47 @@ export function useClaudeEvents() {
   const streamStartTimeRef = useRef(new Map<string, number>());
   const lastMsgTimeRef = useRef(new Map<string, number>());
 
-  // Reset per-tab state whenever any tab starts streaming
-  const tabs = useClaudeChatStore((s) => s.tabs);
+  // Reset per-tab state whenever any tab starts streaming via an imperative
+  // store subscription on tabMetaById so ClaudeChatDrawer never re-renders on
+  // streaming chunks or unrelated tab updates.
   useEffect(() => {
-    for (const tab of tabs) {
-      if (tab.isStreaming && !msgCountRef.current.has(tab.id)) {
-        // New stream detected for this tab — initialize state
-        pendingToolUsesRef.current.set(tab.id, new Map());
-        cancelledForAskRef.current.set(tab.id, false);
-        lastErrorRef.current.delete(tab.id);
-        const providerKey = tab.sessionProviderKey ?? tab.providerKey;
-        directProviderTabRef.current.set(
-          tab.id,
-          !!providerKey && providerKey !== CLAUDE_CODE_PROVIDER_ID,
-        );
-        msgCountRef.current.set(tab.id, 0);
-        streamStartTimeRef.current.delete(tab.id);
-        lastMsgTimeRef.current.delete(tab.id);
-      } else if (!tab.isStreaming) {
-        // Clean up finished tab state
-        msgCountRef.current.delete(tab.id);
-        streamStartTimeRef.current.delete(tab.id);
-        lastMsgTimeRef.current.delete(tab.id);
+    const syncStreamingTabs = (tabMetaById: Record<string, TabMeta>) => {
+      for (const tab of Object.values(tabMetaById)) {
+        if (tab.isStreaming && !msgCountRef.current.has(tab.id)) {
+          // New stream detected for this tab — initialize state
+          pendingToolUsesRef.current.set(tab.id, new Map());
+          cancelledForAskRef.current.set(tab.id, false);
+          lastErrorRef.current.delete(tab.id);
+          const providerKey = tab.sessionProviderKey ?? tab.providerKey;
+          directProviderTabRef.current.set(
+            tab.id,
+            !!providerKey && providerKey !== CLAUDE_CODE_PROVIDER_ID,
+          );
+          msgCountRef.current.set(tab.id, 0);
+          streamStartTimeRef.current.delete(tab.id);
+          lastMsgTimeRef.current.delete(tab.id);
+        } else if (!tab.isStreaming) {
+          // Clean up finished tab state
+          msgCountRef.current.delete(tab.id);
+          streamStartTimeRef.current.delete(tab.id);
+          lastMsgTimeRef.current.delete(tab.id);
+        }
       }
-    }
-  }, [tabs]);
+      for (const trackedTabId of Array.from(msgCountRef.current.keys())) {
+        if (!(trackedTabId in tabMetaById)) {
+          msgCountRef.current.delete(trackedTabId);
+          streamStartTimeRef.current.delete(trackedTabId);
+          lastMsgTimeRef.current.delete(trackedTabId);
+        }
+      }
+    };
+
+    syncStreamingTabs(useClaudeChatStore.getState().tabMetaById);
+    return useClaudeChatStore.subscribe((state, prevState) => {
+      if (state.tabMetaById === prevState.tabMetaById) return;
+      syncStreamingTabs(state.tabMetaById);
+    });
+  }, []);
 
   // ── One-time listener setup (mount only) ──
   useEffect(() => {
@@ -203,7 +221,7 @@ export function useClaudeEvents() {
       const chatStore = useClaudeChatStore.getState();
 
       // Only process messages if this tab is still streaming
-      const tab = chatStore.tabs.find((t) => t.id === tabId);
+      const tab = chatStore.tabMetaById[tabId];
       if (isStreamHeartbeat(msg)) {
         if (tab?.isStreaming) {
           chatStore._noteStreamActivity(tabId, heartbeatPhaseFromMessage(msg));
@@ -384,7 +402,7 @@ export function useClaudeEvents() {
       chatStore._clearStreamWatchdog(tabId);
 
       // Guard against duplicate complete events
-      const tab = chatStore.tabs.find((t) => t.id === tabId);
+      const tab = chatStore.tabMetaById[tabId];
       if (!tab?.isStreaming) {
         log.warn(
           `[${tabId}] ignoring duplicate complete event (not streaming)`,
@@ -446,8 +464,8 @@ export function useClaudeEvents() {
       });
       void completeSemanticTurn(
         tabId,
-        useClaudeChatStore.getState().tabs.find((t) => t.id === tabId)
-          ?.messages ?? tab.messages,
+        useClaudeChatStore.getState().committedMessagesByTabId[tabId] ??
+          EMPTY_MESSAGES,
         success,
       );
       void cleanupTemporaryFiles(chatStore.consumeTemporaryFilePaths(tabId));
@@ -600,7 +618,7 @@ export function useClaudeEvents() {
             const { tab_id: tabId, data: payload } = event.payload;
             log.warn(`[${tabId}] stderr: ${payload}`);
             const chatStore = useClaudeChatStore.getState();
-            const tab = chatStore.tabs.find((t) => t.id === tabId);
+            const tab = chatStore.tabMetaById[tabId];
             if (
               payload.includes("Error") ||
               payload.includes("error") ||

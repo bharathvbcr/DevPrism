@@ -41,15 +41,15 @@ function resetStores() {
     error: null,
     totalInputTokens: 0,
     totalOutputTokens: 0,
-    tabs: [
-      {
+    tabOrder: ["tab-default"],
+    tabMetaById: {
+      "tab-default": {
         id: "tab-default",
         title: "New Chat",
         projectPath: "/project",
         sessionId: null,
         providerKey: null,
         sessionProviderKey: null,
-        messages: [],
         isStreaming: false,
         streamingStartedAt: null,
         streamingPhase: null,
@@ -58,7 +58,13 @@ function resetStores() {
         totalOutputTokens: 0,
         draft: { input: "", pinnedContexts: [] },
       },
-    ],
+    },
+    committedMessagesByTabId: {
+      "tab-default": [],
+    },
+    activeStreamByTabId: {
+      "tab-default": null,
+    },
     activeTabId: "tab-default",
     activeProjectPath: "/project",
     _cancelledTabs: new Set(),
@@ -225,23 +231,25 @@ describe("Multi-tab merge triggers", () => {
 
       // Tab A starts streaming
       useClaudeChatStore.setState((s) => ({
-        tabs: s.tabs.map((t) =>
-          t.id === "tab-default" ? { ...t, isStreaming: true } : t,
-        ),
+        tabMetaById: {
+          ...s.tabMetaById,
+          "tab-default": { ...s.tabMetaById["tab-default"], isStreaming: true },
+        },
         isStreaming: s.activeTabId === "tab-default",
       }));
 
       // Tab B can also be streaming independently
       useClaudeChatStore.setState((s) => ({
-        tabs: s.tabs.map((t) =>
-          t.id === tabB ? { ...t, isStreaming: true } : t,
-        ),
+        tabMetaById: {
+          ...s.tabMetaById,
+          [tabB]: { ...s.tabMetaById[tabB], isStreaming: true },
+        },
         isStreaming: s.activeTabId === tabB,
       }));
 
       const state = useClaudeChatStore.getState();
-      const tabAState = state.tabs.find((t) => t.id === "tab-default")!;
-      const tabBState = state.tabs.find((t) => t.id === tabB)!;
+      const tabAState = state.tabMetaById["tab-default"]!;
+      const tabBState = state.tabMetaById[tabB]!;
       expect(tabAState.isStreaming).toBe(true);
       expect(tabBState.isStreaming).toBe(true);
     });
@@ -252,11 +260,14 @@ describe("Multi-tab merge triggers", () => {
       const startedAt = Date.now() - 12_000;
 
       useClaudeChatStore.setState((s) => ({
-        tabs: s.tabs.map((t) =>
-          t.id === "tab-default"
-            ? { ...t, isStreaming: true, streamingStartedAt: startedAt }
-            : t,
-        ),
+        tabMetaById: {
+          ...s.tabMetaById,
+          "tab-default": {
+            ...s.tabMetaById["tab-default"],
+            isStreaming: true,
+            streamingStartedAt: startedAt,
+          },
+        },
         activeTabId: "tab-default",
         isStreaming: true,
         streamingStartedAt: startedAt,
@@ -267,9 +278,9 @@ describe("Multi-tab merge triggers", () => {
 
       const state = useClaudeChatStore.getState();
       expect(state.streamingStartedAt).toBe(startedAt);
-      expect(
-        state.tabs.find((t) => t.id === "tab-default")!.streamingStartedAt,
-      ).toBe(startedAt);
+      expect(state.tabMetaById["tab-default"]!.streamingStartedAt).toBe(
+        startedAt,
+      );
     });
 
     it("_appendMessage routes to the specified tab, not the active tab", () => {
@@ -278,9 +289,10 @@ describe("Multi-tab merge triggers", () => {
 
       // Mark tab A as streaming
       useClaudeChatStore.setState((s) => ({
-        tabs: s.tabs.map((t) =>
-          t.id === "tab-default" ? { ...t, isStreaming: true } : t,
-        ),
+        tabMetaById: {
+          ...s.tabMetaById,
+          "tab-default": { ...s.tabMetaById["tab-default"], isStreaming: true },
+        },
       }));
 
       // User is viewing tab B (active), but message is for tab A
@@ -292,20 +304,18 @@ describe("Multi-tab merge triggers", () => {
       });
 
       const state = useClaudeChatStore.getState();
-      const tabAState = state.tabs.find((t) => t.id === "tab-default")!;
-      const tabBState = state.tabs.find((t) => t.id === tabB)!;
+      const tabAMsgs = state.committedMessagesByTabId["tab-default"]!;
+      const tabBMsgs = state.committedMessagesByTabId[tabB]!;
 
-      expect(tabAState.messages).toHaveLength(1);
-      expect(tabAState.messages[0].message?.content?.[0].text).toBe(
-        "Hello from stream",
-      );
-      expect(tabBState.messages).toHaveLength(0);
+      expect(tabAMsgs).toHaveLength(1);
+      expect(tabAMsgs[0].message?.content?.[0].text).toBe("Hello from stream");
+      expect(tabBMsgs).toHaveLength(0);
 
       // Top-level projected messages should reflect the active tab (tab B) — empty
       expect(state.messages).toHaveLength(0);
     });
 
-    it("_appendMessage merges direct provider streaming deltas", () => {
+    it("_appendMessage merges direct provider streaming deltas into activeStreamByTabId", () => {
       const chat = useClaudeChatStore.getState();
 
       chat._appendMessage("tab-default", {
@@ -319,12 +329,15 @@ describe("Multi-tab merge triggers", () => {
         message: { content: [{ type: "text", text: " world" }] },
       });
 
-      const messages = useClaudeChatStore.getState().messages;
-      expect(messages).toHaveLength(1);
-      expect(messages[0].message?.content?.[0].text).toBe("Hello world");
+      const state = useClaudeChatStore.getState();
+      expect(state.messages).toHaveLength(0);
+      expect(state.committedMessagesByTabId["tab-default"]).toHaveLength(0);
+      expect(
+        state.activeStreamByTabId["tab-default"]?.message?.content?.[0].text,
+      ).toBe("Hello world");
     });
 
-    it("_appendMessage merges direct provider streaming thinking deltas", () => {
+    it("_appendMessage merges direct provider streaming thinking deltas into activeStreamByTabId", () => {
       const chat = useClaudeChatStore.getState();
 
       chat._appendMessage("tab-default", {
@@ -348,13 +361,14 @@ describe("Multi-tab merge triggers", () => {
         },
       });
 
-      const messages = useClaudeChatStore.getState().messages;
-      expect(messages).toHaveLength(1);
-      expect(messages[0].message?.content?.[0].type).toBe("thinking");
-      expect(messages[0].message?.content?.[0].thinking).toBe(
+      const state = useClaudeChatStore.getState();
+      expect(state.messages).toHaveLength(0);
+      const streamMsg = state.activeStreamByTabId["tab-default"];
+      expect(streamMsg?.message?.content?.[0].type).toBe("thinking");
+      expect(streamMsg?.message?.content?.[0].thinking).toBe(
         "Reason A. Reason B.",
       );
-      expect(messages[0].message?.content?.[1].text).toBe("Hello world");
+      expect(streamMsg?.message?.content?.[1].text).toBe("Hello world");
     });
 
     it("_appendMessage replaces streaming deltas with final direct provider message", () => {
@@ -381,7 +395,9 @@ describe("Multi-tab merge triggers", () => {
         },
       });
 
-      const messages = useClaudeChatStore.getState().messages;
+      const state = useClaudeChatStore.getState();
+      expect(state.activeStreamByTabId["tab-default"]).toBeNull();
+      const messages = state.messages;
       expect(messages).toHaveLength(1);
       expect(messages[0].subtype).toBe("streaming_final");
       expect(messages[0].message?.content?.[0].text).toBe("Final");
@@ -397,7 +413,7 @@ describe("Multi-tab merge triggers", () => {
       chat._setSessionId("tab-default", "session-123");
 
       const state = useClaudeChatStore.getState();
-      const tabA = state.tabs.find((t) => t.id === "tab-default")!;
+      const tabA = state.tabMetaById["tab-default"]!;
       expect(tabA.sessionId).toBe("session-123");
       // Active tab (tab B) projected sessionId should not change
       expect(state.sessionId).toBeNull();
@@ -409,7 +425,12 @@ describe("Multi-tab merge triggers", () => {
 
       // Both tabs streaming
       useClaudeChatStore.setState((s) => ({
-        tabs: s.tabs.map((t) => ({ ...t, isStreaming: true })),
+        tabMetaById: Object.fromEntries(
+          Object.entries(s.tabMetaById).map(([id, t]) => [
+            id,
+            { ...t, isStreaming: true },
+          ]),
+        ),
         isStreaming: true,
       }));
 
@@ -417,10 +438,8 @@ describe("Multi-tab merge triggers", () => {
       chat._setStreaming("tab-default", false);
 
       const state = useClaudeChatStore.getState();
-      expect(state.tabs.find((t) => t.id === "tab-default")!.isStreaming).toBe(
-        false,
-      );
-      expect(state.tabs.find((t) => t.id === tabB)!.isStreaming).toBe(true);
+      expect(state.tabMetaById["tab-default"]!.isStreaming).toBe(false);
+      expect(state.tabMetaById[tabB]!.isStreaming).toBe(true);
     });
 
     it("_setError routes to the specified tab, not active tab", () => {
@@ -432,7 +451,7 @@ describe("Multi-tab merge triggers", () => {
       chat._setError("tab-default", "Rate limited");
 
       const state = useClaudeChatStore.getState();
-      const tabA = state.tabs.find((t) => t.id === "tab-default")!;
+      const tabA = state.tabMetaById["tab-default"]!;
       expect(tabA.error).toBe("Rate limited");
       // Active tab (tab B) projected error should be null
       expect(state.error).toBeNull();
@@ -457,8 +476,8 @@ describe("Multi-tab merge triggers", () => {
       });
 
       const state = useClaudeChatStore.getState();
-      const tabAMsgs = state.tabs.find((t) => t.id === "tab-default")!.messages;
-      const tabBMsgs = state.tabs.find((t) => t.id === tabB)!.messages;
+      const tabAMsgs = state.committedMessagesByTabId["tab-default"]!;
+      const tabBMsgs = state.committedMessagesByTabId[tabB]!;
 
       expect(tabAMsgs).toHaveLength(2);
       expect(tabBMsgs).toHaveLength(1);

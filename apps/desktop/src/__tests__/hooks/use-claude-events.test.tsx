@@ -41,20 +41,22 @@ import { manviChatStartFailure } from "@/lib/chat-labels";
 import {
   useClaudeChatStore,
   type QueuedGuidance,
-  type TabState,
+  type TabMeta,
 } from "@/stores/claude-chat-store";
 import { useDocumentStore } from "@/stores/document-store";
 import { useSettingsStore } from "@/stores/settings-store";
 
-function makeStreamingTab(id: string, queuedGuidance: QueuedGuidance[] = []) {
-  const tab: TabState = {
+function makeStreamingTab(
+  id: string,
+  queuedGuidance: QueuedGuidance[] = [],
+): TabMeta {
+  return {
     id,
     title: "Tab",
     projectPath: "/proj",
     sessionId: null,
     providerKey: null,
     sessionProviderKey: null,
-    messages: [],
     isStreaming: true,
     streamingStartedAt: Date.now(),
     streamingPhase: null,
@@ -67,7 +69,21 @@ function makeStreamingTab(id: string, queuedGuidance: QueuedGuidance[] = []) {
     forcedQueuedGuidanceId: null,
     pendingTemporaryFilePaths: [],
   };
-  return tab;
+}
+
+function seedTab(tab: TabMeta) {
+  useClaudeChatStore.setState({
+    tabOrder: [tab.id],
+    tabMetaById: { [tab.id]: tab },
+    committedMessagesByTabId: { [tab.id]: [] },
+    activeStreamByTabId: { [tab.id]: null },
+    activeTabId: tab.id,
+    isStreaming: tab.isStreaming,
+    streamingStartedAt: tab.streamingStartedAt,
+    streamingPhase: tab.streamingPhase,
+    error: tab.error,
+    messages: [],
+  });
 }
 
 describe("useClaudeEvents handleComplete refresh resilience", () => {
@@ -103,7 +119,10 @@ describe("useClaudeEvents handleComplete refresh resilience", () => {
       compiledPageCounts: new Map(),
     });
     useClaudeChatStore.setState({
-      tabs: [],
+      tabOrder: [],
+      tabMetaById: {},
+      committedMessagesByTabId: {},
+      activeStreamByTabId: {},
       activeTabId: "",
       activeProjectPath: "/proj",
       messages: [],
@@ -123,8 +142,8 @@ describe("useClaudeEvents handleComplete refresh resilience", () => {
   });
 
   afterEach(() => {
-    for (const tab of useClaudeChatStore.getState().tabs) {
-      useClaudeChatStore.getState()._clearStreamWatchdog(tab.id);
+    for (const tabId of useClaudeChatStore.getState().tabOrder) {
+      useClaudeChatStore.getState()._clearStreamWatchdog(tabId);
     }
   });
 
@@ -135,20 +154,17 @@ describe("useClaudeEvents handleComplete refresh resilience", () => {
   }
 
   it("still resumes queued guidance when refreshFiles fails mid-completion", async () => {
-    useClaudeChatStore.setState({
-      tabs: [
-        makeStreamingTab("tab-guidance", [
-          {
-            id: "g1",
-            prompt: "continue please",
-            contextOverride: undefined,
-            displayedInChat: true,
-            createdAt: 1,
-          },
-        ]),
-      ],
-      activeTabId: "tab-guidance",
-    });
+    seedTab(
+      makeStreamingTab("tab-guidance", [
+        {
+          id: "g1",
+          prompt: "continue please",
+          contextOverride: undefined,
+          displayedInChat: true,
+          createdAt: 1,
+        },
+      ]),
+    );
 
     fireComplete("tab-guidance");
 
@@ -176,10 +192,7 @@ describe("useClaudeEvents handleComplete refresh resilience", () => {
       ],
       activeFileId: "main.tex",
     });
-    useClaudeChatStore.setState({
-      tabs: [makeStreamingTab("tab-recompile")],
-      activeTabId: "tab-recompile",
-    });
+    seedTab(makeStreamingTab("tab-recompile"));
 
     fireComplete("tab-recompile");
 
@@ -199,10 +212,7 @@ describe("useClaudeEvents handleComplete refresh resilience", () => {
 
   it("does not cancel a manvi turn when AskUserQuestion arrives", () => {
     useSettingsStore.getState().setAgentBackend("claude-code");
-    useClaudeChatStore.setState({
-      tabs: [makeStreamingTab("tab-ask")],
-      activeTabId: "tab-ask",
-    });
+    seedTab(makeStreamingTab("tab-ask"));
     fireOutput("tab-ask", {
       type: "assistant",
       message: {
@@ -226,10 +236,7 @@ describe("useClaudeEvents handleComplete refresh resilience", () => {
     useSettingsStore.getState().setAgentBackend("claude-code");
     const tab = makeStreamingTab("tab-cli");
     tab.providerKey = "openai-compatible:oa-1";
-    useClaudeChatStore.setState({
-      tabs: [tab],
-      activeTabId: "tab-cli",
-    });
+    seedTab(tab);
     fireOutput("tab-cli", {
       type: "assistant",
       message: {
@@ -250,15 +257,11 @@ describe("useClaudeEvents handleComplete refresh resilience", () => {
 
   it("names manvi when a claude turn ends before any output", async () => {
     useSettingsStore.getState().setAgentBackend("claude-code");
-    useClaudeChatStore.setState({
-      tabs: [makeStreamingTab("tab-fail")],
-      activeTabId: "tab-fail",
-    });
+    seedTab(makeStreamingTab("tab-fail"));
     fireComplete("tab-fail", false);
     await waitFor(() =>
       expect(
-        useClaudeChatStore.getState().tabs.find((tab) => tab.id === "tab-fail")
-          ?.error,
+        useClaudeChatStore.getState().tabMetaById["tab-fail"]?.error,
       ).toBe(manviChatStartFailure()),
     );
   });

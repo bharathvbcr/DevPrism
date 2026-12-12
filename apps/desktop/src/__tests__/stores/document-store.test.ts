@@ -299,7 +299,8 @@ describe("useDocumentStore", () => {
       vi.mocked(readTextFile).mockResolvedValue("\\documentclass{article}");
       vi.mocked(useClaudeChatStore.getState).mockReturnValue({
         newSession: vi.fn(),
-        tabs: [{ id: "tab-live", isStreaming: true }],
+        tabOrder: ["tab-live"],
+        tabMetaById: { "tab-live": { id: "tab-live", isStreaming: true } },
       } as never);
       useDocumentStore.setState({
         projectRoot: "/work/old",

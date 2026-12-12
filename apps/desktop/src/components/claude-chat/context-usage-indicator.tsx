@@ -1,6 +1,7 @@
 import { useMemo } from "react";
 import { AlertTriangleIcon } from "lucide-react";
 import {
+  EMPTY_MESSAGES,
   useClaudeChatStore,
   messageContentText,
   type ClaudeStreamMessage,
@@ -100,7 +101,9 @@ export function ContextUsageIndicator({
   const agentBackend = useSettingsStore((s) => s.agentBackend);
   const isNative = isNativeBackend(agentBackend);
   const numCtxSetting = useSettingsStore((s) => s.nativeNumCtx);
-  const messages = useClaudeChatStore((s) => s.messages);
+  const messages = useClaudeChatStore(
+    (s) => s.committedMessagesByTabId[s.activeTabId] ?? EMPTY_MESSAGES,
+  );
   const isStreaming = useClaudeChatStore((s) => s.isStreaming);
 
   const promptTokens = useMemo(() => latestPromptTokens(messages), [messages]);

@@ -43,12 +43,14 @@ export function ClaudeChatDrawer({
   useClaudeEvents();
 
   const anyStreaming = useClaudeChatStore((s) =>
-    s.tabs.some((t) => t.isStreaming),
+    s.tabOrder.some((id) => s.tabMetaById[id]?.isStreaming),
   );
   const error = useClaudeChatStore((s) => s.error);
   const clearMessages = useClaudeChatStore((s) => s.clearMessages);
   const retryLastPrompt = useClaudeChatStore((s) => s.retryLastPrompt);
-  const hasMessages = useClaudeChatStore((s) => s.messages.length > 0);
+  const hasMessages = useClaudeChatStore(
+    (s) => (s.committedMessagesByTabId[s.activeTabId]?.length ?? 0) > 0,
+  );
 
   const handleErrorRetry = useCallback(() => {
     if (!error) return;
@@ -257,8 +259,9 @@ export function ClaudeChatDrawer({
   // visible transcript only — the native runtime's per-tab memory is not
   // re-seeded, same as continuing a fresh conversation.
   const handleClearChat = useCallback(() => {
-    const { activeTabId, messages } = useClaudeChatStore.getState();
-    const prevMessages = messages;
+    const { activeTabId, committedMessagesByTabId } =
+      useClaudeChatStore.getState();
+    const prevMessages = committedMessagesByTabId[activeTabId] ?? [];
     clearMessages();
     if (prevMessages.length === 0) return;
     toast("Chat cleared", {
@@ -266,9 +269,10 @@ export function ClaudeChatDrawer({
         label: "Undo",
         onClick: () => {
           useClaudeChatStore.setState((s) => ({
-            tabs: s.tabs.map((t) =>
-              t.id === activeTabId ? { ...t, messages: prevMessages } : t,
-            ),
+            committedMessagesByTabId: {
+              ...s.committedMessagesByTabId,
+              [activeTabId]: prevMessages,
+            },
             ...(s.activeTabId === activeTabId
               ? { messages: prevMessages }
               : {}),

@@ -591,8 +591,14 @@ export const useDocumentStore = create<DocumentState>()((set, get) => ({
 
     const chatState = useClaudeChatStore.getState();
     const streamingTabs =
-      "tabs" in chatState && Array.isArray(chatState.tabs)
-        ? chatState.tabs.filter((tab) => tab.isStreaming)
+      "tabOrder" in chatState &&
+      Array.isArray(chatState.tabOrder) &&
+      "tabMetaById" in chatState
+        ? chatState.tabOrder
+            .map((id) => chatState.tabMetaById[id])
+            .filter((tab): tab is NonNullable<typeof tab> =>
+              Boolean(tab?.isStreaming),
+            )
         : [];
     if (streamingTabs.length > 0) {
       await Promise.all(

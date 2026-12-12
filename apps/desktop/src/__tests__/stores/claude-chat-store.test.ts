@@ -113,7 +113,7 @@ describe("provider selection persistence", () => {
 describe("project-scoped chat state", () => {
   it("resets tabs for a new project without clearing a pending initial prompt", () => {
     useClaudeChatStore.setState((state) => {
-      const baseTab = state.tabs[0];
+      const baseTab = state.tabMetaById[state.tabOrder[0]];
       const message = {
         type: "user" as const,
         message: { content: [{ type: "text" as const, text: "old project" }] },
@@ -133,23 +133,29 @@ describe("project-scoped chat state", () => {
         activeTabId: "tab-project-a",
         sessionId: "session-project-a",
         messages: [message],
-        tabs: [
-          {
+        tabOrder: ["tab-project-a"],
+        tabMetaById: {
+          "tab-project-a": {
             ...baseTab,
             id: "tab-project-a",
             title: "Old project chat",
             projectPath: "/project-a",
             sessionId: "session-project-a",
-            messages: [message],
           },
-        ],
+        },
+        committedMessagesByTabId: {
+          "tab-project-a": [message],
+        },
+        activeStreamByTabId: {
+          "tab-project-a": null,
+        },
       };
     });
 
     useClaudeChatStore.getState().resetForProject("/project-b");
 
     const state = useClaudeChatStore.getState();
-    const activeTab = state.tabs.find((tab) => tab.id === state.activeTabId);
+    const activeTab = state.tabMetaById[state.activeTabId];
     expect(state.activeProjectPath).toBe("/project-b");
     expect(activeTab?.projectPath).toBe("/project-b");
     expect(state.sessionId).toBeNull();
@@ -193,16 +199,14 @@ describe("queued guidance", () => {
     });
 
     expect(
-      useClaudeChatStore.getState().tabs.find((tab) => tab.id === tabId)
-        ?.queuedGuidance,
+      useClaudeChatStore.getState().tabMetaById[tabId]?.queuedGuidance,
     ).toHaveLength(1);
 
     const queued = useClaudeChatStore.getState().consumeQueuedGuidance(tabId);
     expect(queued?.prompt).toBe("please focus on the API key deletion flow");
     expect(queued?.contextOverride?.filePath).toBe("main.tex");
     expect(
-      useClaudeChatStore.getState().tabs.find((tab) => tab.id === tabId)
-        ?.queuedGuidance,
+      useClaudeChatStore.getState().tabMetaById[tabId]?.queuedGuidance,
     ).toHaveLength(0);
   });
 
@@ -215,9 +219,8 @@ describe("queued guidance", () => {
     chat.queueGuidance(tabId, "second");
     chat.queueGuidance(tabId, "third");
 
-    const queue = useClaudeChatStore
-      .getState()
-      .tabs.find((tab) => tab.id === tabId)?.queuedGuidance;
+    const queue =
+      useClaudeChatStore.getState().tabMetaById[tabId]?.queuedGuidance;
     expect(queue?.map((item) => item.prompt)).toEqual([
       "first",
       "second",
@@ -228,20 +231,17 @@ describe("queued guidance", () => {
     expect(
       useClaudeChatStore
         .getState()
-        .tabs.find((tab) => tab.id === tabId)
-        ?.queuedGuidance?.map((item) => item.prompt),
+        .tabMetaById[tabId]?.queuedGuidance?.map((item) => item.prompt),
     ).toEqual(["first", "third"]);
 
-    const thirdId = useClaudeChatStore
-      .getState()
-      .tabs.find((tab) => tab.id === tabId)?.queuedGuidance?.[1].id;
+    const thirdId =
+      useClaudeChatStore.getState().tabMetaById[tabId]?.queuedGuidance?.[1].id;
     const selected = chat.consumeQueuedGuidance(tabId, thirdId);
     expect(selected?.prompt).toBe("third");
     expect(
       useClaudeChatStore
         .getState()
-        .tabs.find((tab) => tab.id === tabId)
-        ?.queuedGuidance?.map((item) => item.prompt),
+        .tabMetaById[tabId]?.queuedGuidance?.map((item) => item.prompt),
     ).toEqual(["first"]);
   });
 
@@ -254,9 +254,8 @@ describe("queued guidance", () => {
     chat.queueGuidance(tabId, "second");
     chat.queueGuidance(tabId, "third");
 
-    const queue = useClaudeChatStore
-      .getState()
-      .tabs.find((tab) => tab.id === tabId)?.queuedGuidance;
+    const queue =
+      useClaudeChatStore.getState().tabMetaById[tabId]?.queuedGuidance;
     const secondId = queue?.[1].id;
     const thirdId = queue?.[2].id;
 
@@ -272,8 +271,7 @@ describe("queued guidance", () => {
     expect(
       useClaudeChatStore
         .getState()
-        .tabs.find((tab) => tab.id === tabId)
-        ?.queuedGuidance?.map((item) => ({
+        .tabMetaById[tabId]?.queuedGuidance?.map((item) => ({
           prompt: item.prompt,
           displayedInChat: item.displayedInChat ?? false,
         })),
@@ -292,9 +290,8 @@ describe("queued guidance", () => {
     chat.queueGuidance(tabId, "first");
     chat.queueGuidance(tabId, "second");
 
-    const secondId = useClaudeChatStore
-      .getState()
-      .tabs.find((tab) => tab.id === tabId)?.queuedGuidance?.[1].id;
+    const secondId =
+      useClaudeChatStore.getState().tabMetaById[tabId]?.queuedGuidance?.[1].id;
     useClaudeChatStore.getState().displayQueuedGuidanceInChat(tabId, secondId);
 
     const selected = chat.consumeQueuedGuidance(tabId);
@@ -302,8 +299,7 @@ describe("queued guidance", () => {
     expect(
       useClaudeChatStore
         .getState()
-        .tabs.find((tab) => tab.id === tabId)
-        ?.queuedGuidance?.map((item) => item.prompt),
+        .tabMetaById[tabId]?.queuedGuidance?.map((item) => item.prompt),
     ).toEqual(["first"]);
   });
 });
@@ -315,15 +311,16 @@ describe("stream idle watchdog", () => {
   function seedStreamingTab(messages = useClaudeChatStore.getState().messages) {
     useClaudeChatStore.setState({
       isStreaming: true,
-      tabs: [
-        {
+      messages,
+      tabOrder: ["tab-wd"],
+      tabMetaById: {
+        "tab-wd": {
           id: "tab-wd",
           title: "Chat",
           projectPath: "/p",
           sessionId: null,
           providerKey: CLAUDE_CODE_PROVIDER_ID,
           sessionProviderKey: null,
-          messages,
           isStreaming: true,
           streamingStartedAt: 0,
           streamingPhase: null,
@@ -332,22 +329,29 @@ describe("stream idle watchdog", () => {
           totalOutputTokens: 0,
           draft: { input: "", pinnedContexts: [] },
         },
-      ],
+      },
+      committedMessagesByTabId: {
+        "tab-wd": messages,
+      },
+      activeStreamByTabId: {
+        "tab-wd": null,
+      },
       activeTabId: "tab-wd",
     });
   }
 
   beforeEach(() => {
     vi.useFakeTimers();
-    seedStreamingTab();
+    seedStreamingTab([]);
   });
   afterEach(() => {
     useClaudeChatStore.getState()._clearStreamWatchdog("tab-wd");
     vi.useRealTimers();
   });
 
-  const tab = () =>
-    useClaudeChatStore.getState().tabs.find((t) => t.id === "tab-wd");
+  const tab = () => useClaudeChatStore.getState().tabMetaById["tab-wd"];
+  const tabMessages = () =>
+    useClaudeChatStore.getState().committedMessagesByTabId["tab-wd"] ?? [];
 
   it("recovers a silent streaming tab after the idle timeout", () => {
     const store = useClaudeChatStore.getState();
@@ -407,7 +411,7 @@ describe("stream idle watchdog", () => {
       error: STREAM_STALLED_ERROR,
       reconcileTools: true,
     });
-    const results = tab()?.messages.flatMap(
+    const results = tabMessages().flatMap(
       (msg) => msg.message?.content ?? [],
     );
     expect(results).toEqual(

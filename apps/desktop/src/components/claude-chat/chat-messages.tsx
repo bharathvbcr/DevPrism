@@ -1,4 +1,12 @@
-import { type FC, memo, useEffect, useMemo, useRef, useState } from "react";
+import {
+  type FC,
+  type RefObject,
+  memo,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+} from "react";
 import {
   AlertCircleIcon,
   AlertTriangleIcon,
@@ -15,6 +23,7 @@ import {
 } from "lucide-react";
 import { toast } from "sonner";
 import {
+  EMPTY_MESSAGES,
   messageContentText,
   useClaudeChatStore,
   type ClaudeStreamMessage,
@@ -354,17 +363,64 @@ const SummaryErrorCallout: FC<{ message: string; onDismiss: () => void }> = ({
   </div>
 );
 
+// ─── Active Stream Bubble (isolated leaf for in-flight deltas) ───
+
+const EMPTY_TOOL_RESULT_MAP = new Map<string, ContentBlock>();
+
+export const ActiveStreamBubble: FC<{
+  tabId: string;
+  isStreaming: boolean;
+  shouldAutoScrollRef: RefObject<boolean>;
+  viewportRef: RefObject<HTMLDivElement | null>;
+}> = memo(({ tabId, isStreaming, shouldAutoScrollRef, viewportRef }) => {
+  const activeStream = useClaudeChatStore(
+    (s) => s.activeStreamByTabId[tabId] ?? null,
+  );
+
+  useEffect(() => {
+    if (activeStream && shouldAutoScrollRef.current && viewportRef.current) {
+      viewportRef.current.scrollTo({
+        top: viewportRef.current.scrollHeight,
+        behavior: "smooth",
+      });
+    }
+  }, [activeStream, shouldAutoScrollRef, viewportRef]);
+
+  if (!activeStream) return null;
+
+  return (
+    <div className={cn("cv-auto-chat mx-auto w-full", THREAD_MAX_WIDTH)}>
+      <AssistantMessage
+        message={activeStream}
+        toolResultMap={EMPTY_TOOL_RESULT_MAP}
+        regenerateIndex={-1}
+        canRegenerate={false}
+        streamingActive={isStreaming}
+      />
+    </div>
+  );
+});
+
 // ─── Chat Messages (main component) ───
 
-export const ChatMessages: FC = () => {
-  const messages = useClaudeChatStore((s) => s.messages) ?? [];
-  const isStreaming = useClaudeChatStore((s) => s.isStreaming);
-  const streamingStartedAt = useClaudeChatStore((s) => s.streamingStartedAt);
-  const streamingPhase = useClaudeChatStore((s) => s.streamingPhase);
-  const queuedGuidance =
-    useClaudeChatStore(
-      (s) => s.tabs.find((tab) => tab.id === s.activeTabId)?.queuedGuidance,
-    ) ?? EMPTY_PENDING_GUIDANCE;
+export const ChatMessages: FC = memo(() => {
+  const activeTabId = useClaudeChatStore((s) => s.activeTabId);
+  const messages = useClaudeChatStore(
+    (s) => s.committedMessagesByTabId[s.activeTabId] ?? EMPTY_MESSAGES,
+  );
+  const isStreaming = useClaudeChatStore(
+    (s) => s.tabMetaById[s.activeTabId]?.isStreaming ?? false,
+  );
+  const streamingStartedAt = useClaudeChatStore(
+    (s) => s.tabMetaById[s.activeTabId]?.streamingStartedAt ?? null,
+  );
+  const streamingPhase = useClaudeChatStore(
+    (s) => s.tabMetaById[s.activeTabId]?.streamingPhase ?? null,
+  );
+  const queuedGuidance = useClaudeChatStore(
+    (s) =>
+      s.tabMetaById[s.activeTabId]?.queuedGuidance ?? EMPTY_PENDING_GUIDANCE,
+  );
   const pendingGuidance = useMemo(
     () => queuedGuidance.filter((guidance) => guidance.displayedInChat),
     [queuedGuidance],
@@ -376,7 +432,6 @@ export const ChatMessages: FC = () => {
   const agentBackend = useSettingsStore((s) => s.agentBackend);
   const isNativeOllama = isNativeOllamaBackend(agentBackend);
   const chatLabels = useChatLabels();
-  const activeTabId = useClaudeChatStore((s) => s.activeTabId);
   const saveDraft = useClaudeChatStore((s) => s.saveDraft);
 
   const applyStarterPrompt = (prompt: string) => {
@@ -523,6 +578,13 @@ export const ChatMessages: FC = () => {
           );
         })}
 
+        <ActiveStreamBubble
+          tabId={activeTabId}
+          isStreaming={isStreaming}
+          shouldAutoScrollRef={shouldAutoScrollRef}
+          viewportRef={viewportRef}
+        />
+
         {isStreaming && (
           <div className={cn("mx-auto w-full px-2", THREAD_MAX_WIDTH)}>
             <StreamingIndicator
@@ -558,7 +620,7 @@ export const ChatMessages: FC = () => {
       )}
     </div>
   );
-};
+});
 
 // ─── Message Bubble ───
 

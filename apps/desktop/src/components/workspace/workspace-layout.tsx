@@ -117,7 +117,7 @@ export function WorkspaceLayout() {
   );
 
   const anyStreaming = useClaudeChatStore((s) =>
-    s.tabs.some((t) => t.isStreaming),
+    s.tabOrder.some((id) => s.tabMetaById[id]?.isStreaming),
   );
 
   useEffect(() => {

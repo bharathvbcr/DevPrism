@@ -23,11 +23,20 @@ beforeAll(() => {
 const txt = (text: string): ContentBlock => ({ type: "text", text });
 
 function seed(messages: ClaudeStreamMessage[]) {
-  const tabId = useClaudeChatStore.getState().tabs[0]?.id ?? "t1";
+  const state = useClaudeChatStore.getState();
+  const tabId = state.tabOrder[0] ?? "t1";
   useClaudeChatStore.setState({
     messages,
     activeTabId: tabId,
     isStreaming: false,
+    committedMessagesByTabId: {
+      ...state.committedMessagesByTabId,
+      [tabId]: messages,
+    },
+    activeStreamByTabId: {
+      ...state.activeStreamByTabId,
+      [tabId]: null,
+    },
   });
 }
 

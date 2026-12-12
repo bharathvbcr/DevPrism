@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from "react";
+import { memo, useEffect, useRef, useState } from "react";
 import { MessageCircleQuestionIcon, Loader2Icon } from "lucide-react";
 import { useClaudeChatStore } from "@/stores/claude-chat-store";
 import { useSpaceFeatures } from "@/hooks/use-space-features";
@@ -18,7 +18,7 @@ import { cn } from "@/lib/utils";
  * Gated on the `aiChatFollowUps` setting and provider availability; always
  * degrades silently to rendering nothing if the AI call is disabled or fails.
  */
-export function ChatFollowUpSuggestions({
+export const ChatFollowUpSuggestions = memo(function ChatFollowUpSuggestions({
   visible,
   className,
 }: {
@@ -33,10 +33,10 @@ export function ChatFollowUpSuggestions({
   // Concatenated text of the active tab's most recent assistant reply. Returning
   // a primitive keeps the selector stable (identical content → no re-render).
   const assistantExcerpt = useClaudeChatStore((s) => {
-    const tab = s.tabs.find((t) => t.id === s.activeTabId);
-    if (!tab) return "";
-    for (let i = tab.messages.length - 1; i >= 0; i--) {
-      const m = tab.messages[i];
+    const messages = s.committedMessagesByTabId[s.activeTabId];
+    if (!messages) return "";
+    for (let i = messages.length - 1; i >= 0; i--) {
+      const m = messages[i];
       if (m.type !== "assistant") continue;
       return (m.message?.content ?? [])
         .filter((b) => b.type === "text" && b.text)
@@ -153,4 +153,4 @@ export function ChatFollowUpSuggestions({
       </div>
     </div>
   );
-}
+});

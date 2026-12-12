@@ -1,14 +1,18 @@
-import { useCallback, useRef, useEffect } from "react";
+import { memo, useCallback, useRef, useEffect } from "react";
 import { PlusIcon, XIcon } from "lucide-react";
 import { useChatLabels } from "@/lib/chat-labels";
 import { streamPhaseShortLabel } from "@/lib/claude-stream-heartbeat";
-import { useClaudeChatStore, type TabState } from "@/stores/claude-chat-store";
+import { useClaudeChatStore } from "@/stores/claude-chat-store";
 import { SessionSelector } from "./session-selector";
 import { cn } from "@/lib/utils";
 
-export function ChatTabBar({ enabled = true }: { enabled?: boolean }) {
+export const ChatTabBar = memo(function ChatTabBar({
+  enabled = true,
+}: {
+  enabled?: boolean;
+}) {
   const chatLabels = useChatLabels();
-  const tabs = useClaudeChatStore((s) => s.tabs);
+  const tabOrder = useClaudeChatStore((s) => s.tabOrder);
   const activeTabId = useClaudeChatStore((s) => s.activeTabId);
   const setActiveTab = useClaudeChatStore((s) => s.setActiveTab);
   const createTab = useClaudeChatStore((s) => s.createTab);
@@ -33,19 +37,20 @@ export function ChatTabBar({ enabled = true }: { enabled?: boolean }) {
       if (!enabled) return;
       const isMac = navigator.platform.startsWith("Mac");
       const state = useClaudeChatStore.getState();
-      const { tabs: currentTabs, activeTabId: currentActive } = state;
-      if (currentTabs.length === 0) return;
+      const { tabOrder: currentTabOrder, activeTabId: currentActive } = state;
+      if (currentTabOrder.length === 0) return;
 
       // Ctrl+Tab / Ctrl+Shift+Tab — tab switching (all platforms)
       if (e.ctrlKey && e.key === "Tab") {
         e.preventDefault();
-        const idx = currentTabs.findIndex((t) => t.id === currentActive);
+        const idx = currentTabOrder.indexOf(currentActive);
         if (e.shiftKey) {
-          const prev = (idx - 1 + currentTabs.length) % currentTabs.length;
-          state.setActiveTab(currentTabs[prev].id);
+          const prev =
+            (idx - 1 + currentTabOrder.length) % currentTabOrder.length;
+          state.setActiveTab(currentTabOrder[prev]);
         } else {
-          const next = (idx + 1) % currentTabs.length;
-          state.setActiveTab(currentTabs[next].id);
+          const next = (idx + 1) % currentTabOrder.length;
+          state.setActiveTab(currentTabOrder[next]);
         }
         return;
       }
@@ -87,14 +92,14 @@ export function ChatTabBar({ enabled = true }: { enabled?: boolean }) {
         ref={scrollRef}
         className="scrollbar-none flex min-w-0 flex-1 items-center overflow-x-auto"
       >
-        {tabs.map((tab) => (
+        {tabOrder.map((tabId) => (
           <TabButton
-            key={tab.id}
-            tab={tab}
-            isActive={tab.id === activeTabId}
-            isLastTab={tabs.length <= 1}
-            onClick={() => setActiveTab(tab.id)}
-            onClose={(e) => handleClose(e, tab.id)}
+            key={tabId}
+            tabId={tabId}
+            isActive={tabId === activeTabId}
+            isLastTab={tabOrder.length <= 1}
+            onSelect={setActiveTab}
+            onClose={handleClose}
           />
         ))}
       </div>
@@ -111,21 +116,24 @@ export function ChatTabBar({ enabled = true }: { enabled?: boolean }) {
       </div>
     </div>
   );
-}
+});
 
-function TabButton({
-  tab,
+const TabButton = memo(function TabButton({
+  tabId,
   isActive,
   isLastTab,
-  onClick,
+  onSelect,
   onClose,
 }: {
-  tab: TabState;
+  tabId: string;
   isActive: boolean;
   isLastTab: boolean;
-  onClick: () => void;
-  onClose: (e: React.MouseEvent) => void;
+  onSelect: (tabId: string) => void;
+  onClose: (e: React.MouseEvent, tabId: string) => void;
 }) {
+  const tab = useClaudeChatStore((s) => s.tabMetaById[tabId]);
+  if (!tab) return null;
+
   const isStreaming = tab.isStreaming;
   const phaseHint = isStreaming
     ? streamPhaseShortLabel(tab.streamingPhase)
@@ -144,7 +152,7 @@ function TabButton({
       <button
         type="button"
         data-tab-id={tab.id}
-        onClick={onClick}
+        onClick={() => onSelect(tab.id)}
         title={tabTitle}
         className="flex min-w-0 flex-1 items-center gap-1.5"
       >
@@ -169,7 +177,7 @@ function TabButton({
           aria-label="Close tab"
           onClick={(e) => {
             e.stopPropagation();
-            onClose(e);
+            onClose(e, tab.id);
           }}
           className="ml-auto flex size-6 shrink-0 items-center justify-center rounded-sm opacity-0 transition-opacity hover:bg-muted-foreground/20 focus-visible:opacity-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring group-hover:opacity-100"
         >
@@ -178,4 +186,4 @@ function TabButton({
       )}
     </div>
   );
-}
+});

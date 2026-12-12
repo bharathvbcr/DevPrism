@@ -1,6 +1,7 @@
 import {
   type CSSProperties,
   type FC,
+  memo,
   useCallback,
   useEffect,
   useLayoutEffect,
@@ -309,7 +310,7 @@ function EffortControls({
   );
 }
 
-export const ChatComposer: FC<{ isOpen?: boolean }> = ({ isOpen }) => {
+export const ChatComposer: FC<{ isOpen?: boolean }> = memo(({ isOpen }) => {
   const sendPrompt = useClaudeChatStore((s) => s.sendPrompt);
   const setChatError = useClaudeChatStore((s) => s._setError);
   const queueGuidance = useClaudeChatStore((s) => s.queueGuidance);
@@ -339,9 +340,7 @@ export const ChatComposer: FC<{ isOpen?: boolean }> = ({ isOpen }) => {
   const setEffortLevel = useClaudeChatStore((s) => s.setEffortLevel);
   const activeTabId = useClaudeChatStore((s) => s.activeTabId);
   const queuedGuidance = useClaudeChatStore(
-    (s) =>
-      s.tabs.find((tab) => tab.id === s.activeTabId)?.queuedGuidance ??
-      EMPTY_GUIDANCE,
+    (s) => s.tabMetaById[s.activeTabId]?.queuedGuidance ?? EMPTY_GUIDANCE,
   );
   const visibleQueuedGuidance = useMemo(
     () => queuedGuidance.filter((guidance) => !guidance.displayedInChat),
@@ -888,9 +887,7 @@ export const ChatComposer: FC<{ isOpen?: boolean }> = ({ isOpen }) => {
     prevTabIdRef.current = activeTabId;
 
     // Restore draft from the new active tab
-    const tab = useClaudeChatStore
-      .getState()
-      .tabs.find((t) => t.id === activeTabId);
+    const tab = useClaudeChatStore.getState().tabMetaById[activeTabId];
     const draft = tab?.draft;
     setInput(draft?.input ?? "");
     setPinnedContexts(draft?.pinnedContexts ?? []);
@@ -1186,16 +1183,14 @@ export const ChatComposer: FC<{ isOpen?: boolean }> = ({ isOpen }) => {
   }, []);
 
   const storedDraftRevision = useClaudeChatStore((s) => {
-    const draft = s.tabs.find((t) => t.id === s.activeTabId)?.draft;
+    const draft = s.tabMetaById[s.activeTabId]?.draft;
     return `${draft?.input ?? ""}\0${draft?.pinnedContexts.length ?? 0}`;
   });
 
   // When the active tab draft changes externally (header Clear, starter prompts),
   // sync the local composer without waiting for a tab switch.
   useEffect(() => {
-    const draft = useClaudeChatStore
-      .getState()
-      .tabs.find((t) => t.id === activeTabId)?.draft;
+    const draft = useClaudeChatStore.getState().tabMetaById[activeTabId]?.draft;
     if (!draft) return;
 
     const storedEmpty =
@@ -3350,4 +3345,4 @@ export const ChatComposer: FC<{ isOpen?: boolean }> = ({ isOpen }) => {
       </div>
     </div>
   );
-};
+});

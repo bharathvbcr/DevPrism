@@ -110,8 +110,13 @@ async function prepareForSwitch(): Promise<void> {
   await docStore.saveAllFiles();
 
   const chatState = useClaudeChatStore.getState();
-  const tabs = Array.isArray(chatState.tabs) ? chatState.tabs : [];
-  const streamingTabs = tabs.filter((tab) => tab.isStreaming);
+  const streamingTabs = Array.isArray(chatState.tabOrder)
+    ? chatState.tabOrder
+        .map((id) => chatState.tabMetaById[id])
+        .filter((tab): tab is NonNullable<typeof tab> =>
+          Boolean(tab?.isStreaming),
+        )
+    : [];
   if (streamingTabs.length > 0) {
     await Promise.all(
       streamingTabs.map((tab) => stopStreamingTab(tab.id).catch(() => {})),

@@ -47,15 +47,15 @@ function resetClaudeChatStore() {
     error: null,
     totalInputTokens: 0,
     totalOutputTokens: 0,
-    tabs: [
-      {
+    tabOrder: ["tab-default"],
+    tabMetaById: {
+      "tab-default": {
         id: "tab-default",
         title: "New Chat",
         projectPath: "/project",
         sessionId: null,
         providerKey: CLAUDE_CODE_PROVIDER_ID,
         sessionProviderKey: null,
-        messages: [],
         isStreaming: false,
         streamingStartedAt: null,
         streamingPhase: null,
@@ -64,7 +64,9 @@ function resetClaudeChatStore() {
         totalOutputTokens: 0,
         draft: { input: "", pinnedContexts: [] },
       },
-    ],
+    },
+    committedMessagesByTabId: { "tab-default": [] },
+    activeStreamByTabId: { "tab-default": null },
     activeTabId: "tab-default",
     activeProjectPath: "/project",
     pendingInitialPrompt: null,
@@ -233,30 +235,32 @@ describe("useClaudeChatStore.sendPrompt context assembly", () => {
     useClaudeChatStore.setState((state) => ({
       sessionId: "qwen-session",
       selectedProviderCredentialId: CLAUDE_CODE_PROVIDER_ID,
-      tabs: state.tabs.map((tab) =>
-        tab.id === "tab-default"
-          ? {
-              ...tab,
-              sessionId: "qwen-session",
-              providerKey: CLAUDE_CODE_PROVIDER_ID,
-              sessionProviderKey: "openai-compatible:qwen-cred",
-              messages: [
-                {
-                  type: "user",
-                  message: {
-                    content: [{ type: "text", text: "Old DS question" }],
-                  },
-                },
-                {
-                  type: "assistant",
-                  message: {
-                    content: [{ type: "text", text: "Old DS answer" }],
-                  },
-                },
-              ],
-            }
-          : tab,
-      ),
+      tabMetaById: {
+        ...state.tabMetaById,
+        "tab-default": {
+          ...state.tabMetaById["tab-default"],
+          sessionId: "qwen-session",
+          providerKey: CLAUDE_CODE_PROVIDER_ID,
+          sessionProviderKey: "openai-compatible:qwen-cred",
+        },
+      },
+      committedMessagesByTabId: {
+        ...state.committedMessagesByTabId,
+        "tab-default": [
+          {
+            type: "user",
+            message: {
+              content: [{ type: "text", text: "Old DS question" }],
+            },
+          },
+          {
+            type: "assistant",
+            message: {
+              content: [{ type: "text", text: "Old DS answer" }],
+            },
+          },
+        ],
+      },
     }));
     setMockDocumentState({
       files: [
@@ -273,22 +277,18 @@ describe("useClaudeChatStore.sendPrompt context assembly", () => {
       saveAllFiles: vi.fn(async () => {
         // A finishing stream appends a message while sendPrompt is awaiting prep.
         useClaudeChatStore.setState((s) => ({
-          tabs: s.tabs.map((t) =>
-            t.id === "tab-default"
-              ? {
-                  ...t,
-                  messages: [
-                    ...t.messages,
-                    {
-                      type: "assistant",
-                      message: {
-                        content: [{ type: "text", text: "Late DS answer" }],
-                      },
-                    },
-                  ],
-                }
-              : t,
-          ),
+          committedMessagesByTabId: {
+            ...s.committedMessagesByTabId,
+            "tab-default": [
+              ...(s.committedMessagesByTabId["tab-default"] ?? []),
+              {
+                type: "assistant",
+                message: {
+                  content: [{ type: "text", text: "Late DS answer" }],
+                },
+              },
+            ],
+          },
         }));
       }),
     });
@@ -321,30 +321,32 @@ describe("useClaudeChatStore.sendPrompt context assembly", () => {
     useClaudeChatStore.setState((state) => ({
       sessionId: "qwen-session",
       selectedProviderCredentialId: CLAUDE_CODE_PROVIDER_ID,
-      tabs: state.tabs.map((tab) =>
-        tab.id === "tab-default"
-          ? {
-              ...tab,
-              sessionId: "qwen-session",
-              providerKey: CLAUDE_CODE_PROVIDER_ID,
-              sessionProviderKey: "openai-compatible:qwen-cred",
-              messages: [
-                {
-                  type: "user",
-                  message: {
-                    content: [{ type: "text", text: "Old DS question" }],
-                  },
-                },
-                {
-                  type: "assistant",
-                  message: {
-                    content: [{ type: "text", text: "Old DS answer" }],
-                  },
-                },
-              ],
-            }
-          : tab,
-      ),
+      tabMetaById: {
+        ...state.tabMetaById,
+        "tab-default": {
+          ...state.tabMetaById["tab-default"],
+          sessionId: "qwen-session",
+          providerKey: CLAUDE_CODE_PROVIDER_ID,
+          sessionProviderKey: "openai-compatible:qwen-cred",
+        },
+      },
+      committedMessagesByTabId: {
+        ...state.committedMessagesByTabId,
+        "tab-default": [
+          {
+            type: "user",
+            message: {
+              content: [{ type: "text", text: "Old DS question" }],
+            },
+          },
+          {
+            type: "assistant",
+            message: {
+              content: [{ type: "text", text: "Old DS answer" }],
+            },
+          },
+        ],
+      },
     }));
 
     await useClaudeChatStore.getState().sendPrompt("Use Claude now");
@@ -374,16 +376,15 @@ describe("useClaudeChatStore.sendPrompt context assembly", () => {
       sessionId: "shared-session",
       selectedProviderCredentialId: "deepseek-cred",
       selectedProviderModels: { "deepseek-cred": "deepseek-chat" },
-      tabs: state.tabs.map((tab) =>
-        tab.id === "tab-default"
-          ? {
-              ...tab,
-              sessionId: "shared-session",
-              providerKey: "openai-compatible:deepseek-cred",
-              sessionProviderKey: "openai-compatible:qwen-cred",
-            }
-          : tab,
-      ),
+      tabMetaById: {
+        ...state.tabMetaById,
+        "tab-default": {
+          ...state.tabMetaById["tab-default"],
+          sessionId: "shared-session",
+          providerKey: "openai-compatible:deepseek-cred",
+          sessionProviderKey: "openai-compatible:qwen-cred",
+        },
+      },
     }));
 
     await useClaudeChatStore.getState().sendPrompt("Use DeepSeek now");
@@ -468,32 +469,39 @@ describe("useClaudeChatStore.resumeSession", () => {
     ]);
 
     useClaudeChatStore.setState((state) => {
-      const baseTab = state.tabs[0];
+      const baseTab = state.tabMetaById["tab-default"];
       return {
-        tabs: [
-          {
+        tabOrder: ["tab-current", "tab-other"],
+        tabMetaById: {
+          "tab-current": {
             ...baseTab,
             id: "tab-current",
             projectPath: "/project",
             sessionId: null,
-            messages: [],
           },
-          {
+          "tab-other": {
             ...baseTab,
             id: "tab-other",
             title: "Other project",
             projectPath: "/other-project",
             sessionId: "shared-session-id",
-            messages: [
-              {
-                type: "user",
-                message: {
-                  content: [{ type: "text", text: "from another project" }],
-                },
-              },
-            ],
           },
-        ],
+        },
+        committedMessagesByTabId: {
+          "tab-current": [],
+          "tab-other": [
+            {
+              type: "user",
+              message: {
+                content: [{ type: "text", text: "from another project" }],
+              },
+            },
+          ],
+        },
+        activeStreamByTabId: {
+          "tab-current": null,
+          "tab-other": null,
+        },
         activeTabId: "tab-current",
         activeProjectPath: "/project",
         messages: [],
@@ -509,13 +517,13 @@ describe("useClaudeChatStore.resumeSession", () => {
     });
 
     const state = useClaudeChatStore.getState();
-    const otherProjectTab = state.tabs.find((tab) => tab.id === "tab-other");
+    const otherProjectMessages = state.committedMessagesByTabId["tab-other"];
     expect(state.activeTabId).toBe("tab-current");
     expect(state.activeProjectPath).toBe("/project");
     expect(state.messages[0].message?.content?.[0].text).toBe(
       "from current project",
     );
-    expect(otherProjectTab?.messages[0].message?.content?.[0].text).toBe(
+    expect(otherProjectMessages?.[0].message?.content?.[0].text).toBe(
       "from another project",
     );
   });
@@ -557,7 +565,7 @@ describe("useClaudeChatStore.resumeSession", () => {
 
     const state = useClaudeChatStore.getState();
     const userContent = state.messages[0].message?.content as any;
-    const activeTab = state.tabs.find((tab) => tab.id === state.activeTabId);
+    const activeTab = state.tabMetaById[state.activeTabId];
 
     expect(userContent).toBe("Pasted image\nPlease inspect this image");
     expect(userContent).not.toContain("[Currently open file:");
@@ -598,7 +606,11 @@ describe("useClaudeChatStore resumeSession history loading", () => {
 
     const activeTab = () => {
       const s = useClaudeChatStore.getState();
-      return s.tabs.find((t) => t.id === s.activeTabId)!;
+      return s.tabMetaById[s.activeTabId]!;
+    };
+    const activeMessages = () => {
+      const s = useClaudeChatStore.getState();
+      return s.committedMessagesByTabId[s.activeTabId] ?? [];
     };
 
     expect(activeTab().historyLoading).toBe(true);
@@ -606,7 +618,7 @@ describe("useClaudeChatStore resumeSession history loading", () => {
     await useClaudeChatStore.getState().sendPrompt("too early");
 
     // The prompt must have been a no-op: no message appended, no CLI invoked.
-    expect(activeTab().messages).toHaveLength(0);
+    expect(activeMessages()).toHaveLength(0);
     expect(
       vi
         .mocked(invoke)
@@ -620,7 +632,7 @@ describe("useClaudeChatStore resumeSession history loading", () => {
     await resumePromise;
 
     expect(activeTab().historyLoading).toBe(false);
-    expect(activeTab().messages[0]?.message?.content?.[0]?.text).toBe(
+    expect(activeMessages()[0]?.message?.content?.[0]?.text).toBe(
       "loaded msg",
     );
 
@@ -646,7 +658,7 @@ describe("useClaudeChatStore resumeSession history loading", () => {
     await useClaudeChatStore.getState().resumeSession("session-fail-load");
 
     const s = useClaudeChatStore.getState();
-    const tab = s.tabs.find((t) => t.id === s.activeTabId)!;
+    const tab = s.tabMetaById[s.activeTabId]!;
     expect(tab.historyLoading).toBe(false);
 
     vi.mocked(invoke).mockClear();
@@ -684,10 +696,16 @@ describe("useClaudeChatStore native agent", () => {
 
   // Use a unique tab id per test so the module-level "seeded" set doesn't leak.
   function useTabWithMessages(id: string, messages: any[]) {
-    useClaudeChatStore.setState((s) => ({
-      tabs: [{ ...s.tabs[0], id, messages }],
-      activeTabId: id,
-    }));
+    useClaudeChatStore.setState((s) => {
+      const base = s.tabMetaById[s.activeTabId] ?? s.tabMetaById[s.tabOrder[0]];
+      return {
+        tabOrder: [id],
+        tabMetaById: { [id]: { ...base, id } },
+        committedMessagesByTabId: { [id]: messages },
+        activeStreamByTabId: { [id]: null },
+        activeTabId: id,
+      };
+    });
   }
 
   it("seeds the first native turn with prior conversation context", async () => {
@@ -712,9 +730,13 @@ describe("useClaudeChatStore native agent", () => {
 
     // A later turn (simulate the previous one finishing) must NOT re-seed.
     useClaudeChatStore.setState((s) => ({
-      tabs: s.tabs.map((t) =>
-        t.id === "tab-native-seed" ? { ...t, isStreaming: false } : t,
-      ),
+      tabMetaById: {
+        ...s.tabMetaById,
+        "tab-native-seed": {
+          ...s.tabMetaById["tab-native-seed"],
+          isStreaming: false,
+        },
+      },
     }));
     vi.mocked(invoke).mockClear();
     await useClaudeChatStore.getState().sendPrompt("another question");
@@ -837,8 +859,8 @@ describe("useClaudeChatStore native agent", () => {
   });
 
   function lastUserText(tabId: string): string {
-    const tab = useClaudeChatStore.getState().tabs.find((t) => t.id === tabId);
-    const last = [...(tab?.messages ?? [])]
+    const msgs = useClaudeChatStore.getState().committedMessagesByTabId[tabId] ?? [];
+    const last = [...msgs]
       .reverse()
       .find((m) => m.type === "user");
     const c = last?.message?.content as any;
@@ -898,22 +920,18 @@ describe("useClaudeChatStore native agent", () => {
       ],
       saveAllFiles: vi.fn(async () => {
         useClaudeChatStore.setState((s) => ({
-          tabs: s.tabs.map((t) =>
-            t.id === "tab-native-freshseed"
-              ? {
-                  ...t,
-                  messages: [
-                    ...t.messages,
-                    {
-                      type: "assistant",
-                      message: {
-                        content: [{ type: "text", text: "late answer" }],
-                      },
-                    },
-                  ],
-                }
-              : t,
-          ),
+          committedMessagesByTabId: {
+            ...s.committedMessagesByTabId,
+            "tab-native-freshseed": [
+              ...(s.committedMessagesByTabId["tab-native-freshseed"] ?? []),
+              {
+                type: "assistant",
+                message: {
+                  content: [{ type: "text", text: "late answer" }],
+                },
+              },
+            ],
+          },
         }));
       }),
     });
@@ -950,11 +968,14 @@ describe("useClaudeChatStore native agent", () => {
     expect(first.prompt).toContain("earlier question");
 
     useClaudeChatStore.setState((s) => ({
-      tabs: s.tabs.map((t) =>
-        t.id === "tab-native-retry-seed"
-          ? { ...t, isStreaming: false, error: null }
-          : t,
-      ),
+      tabMetaById: {
+        ...s.tabMetaById,
+        "tab-native-retry-seed": {
+          ...s.tabMetaById["tab-native-retry-seed"],
+          isStreaming: false,
+          error: null,
+        },
+      },
     }));
 
     vi.mocked(invoke).mockClear();
@@ -992,10 +1013,16 @@ describe("useClaudeChatStore.sendPrompt native prep watchdog", () => {
   });
 
   it("keeps the bootstrap watchdog armed while prep ticks during a pending invoke", async () => {
-    useClaudeChatStore.setState((s) => ({
-      tabs: [{ ...s.tabs[0], id: "tab-native-wd" }],
-      activeTabId: "tab-native-wd",
-    }));
+    useClaudeChatStore.setState((s) => {
+      const base = s.tabMetaById["tab-default"];
+      return {
+        tabOrder: ["tab-native-wd"],
+        tabMetaById: { "tab-native-wd": { ...base, id: "tab-native-wd" } },
+        committedMessagesByTabId: { "tab-native-wd": [] },
+        activeStreamByTabId: { "tab-native-wd": null },
+        activeTabId: "tab-native-wd",
+      };
+    });
 
     let resolveNative!: () => void;
     vi.mocked(invoke).mockImplementation((cmd) => {
@@ -1023,7 +1050,7 @@ describe("useClaudeChatStore.sendPrompt native prep watchdog", () => {
     ).toBe(true);
 
     const tab = () =>
-      useClaudeChatStore.getState().tabs.find((t) => t.id === "tab-native-wd");
+      useClaudeChatStore.getState().tabMetaById["tab-native-wd"];
 
     expect(tab()?.isStreaming).toBe(true);
     expect(tab()?.streamingPhase).toBe("prep");
@@ -1109,13 +1136,15 @@ describe("useClaudeChatStore.sendPrompt backend routing", () => {
 
   it("keeps a non-Claude credential on execute_claude_code", async () => {
     useSettingsStore.getState().setAgentBackend("claude-code");
-    useClaudeChatStore.setState({
+    useClaudeChatStore.setState((s) => ({
       selectedProviderCredentialId: "oa-1",
-      tabs: useClaudeChatStore.getState().tabs.map((tab) => ({
-        ...tab,
-        providerKey: null,
-      })),
-    });
+      tabMetaById: Object.fromEntries(
+        Object.entries(s.tabMetaById).map(([id, tab]) => [
+          id,
+          { ...tab, providerKey: null },
+        ]),
+      ),
+    }));
     await useClaudeChatStore.getState().sendPrompt("hello");
     expect(invoke).toHaveBeenCalledWith(
       "execute_claude_code",
@@ -1164,30 +1193,32 @@ describe("useClaudeChatStore.sendPrompt backend routing", () => {
     useClaudeChatStore.setState((state) => ({
       sessionId: "qwen-session",
       selectedProviderCredentialId: CLAUDE_CODE_PROVIDER_ID,
-      tabs: state.tabs.map((tab) =>
-        tab.id === "tab-default"
-          ? {
-              ...tab,
-              sessionId: "qwen-session",
-              providerKey: CLAUDE_CODE_PROVIDER_ID,
-              sessionProviderKey: "openai-compatible:qwen-cred",
-              messages: [
-                {
-                  type: "user",
-                  message: {
-                    content: [{ type: "text", text: "Old DS question" }],
-                  },
-                },
-                {
-                  type: "assistant",
-                  message: {
-                    content: [{ type: "text", text: "Old DS answer" }],
-                  },
-                },
-              ],
-            }
-          : tab,
-      ),
+      tabMetaById: {
+        ...state.tabMetaById,
+        "tab-default": {
+          ...state.tabMetaById["tab-default"],
+          sessionId: "qwen-session",
+          providerKey: CLAUDE_CODE_PROVIDER_ID,
+          sessionProviderKey: "openai-compatible:qwen-cred",
+        },
+      },
+      committedMessagesByTabId: {
+        ...state.committedMessagesByTabId,
+        "tab-default": [
+          {
+            type: "user",
+            message: {
+              content: [{ type: "text", text: "Old DS question" }],
+            },
+          },
+          {
+            type: "assistant",
+            message: {
+              content: [{ type: "text", text: "Old DS answer" }],
+            },
+          },
+        ],
+      },
     }));
 
     await useClaudeChatStore.getState().sendPrompt("Use Claude now");
@@ -1202,11 +1233,14 @@ describe("useClaudeChatStore.sendPrompt backend routing", () => {
 
     useClaudeChatStore.setState((state) => ({
       isStreaming: false,
-      tabs: state.tabs.map((tab) =>
-        tab.id === "tab-default"
-          ? { ...tab, isStreaming: false, error: null }
-          : tab,
-      ),
+      tabMetaById: {
+        ...state.tabMetaById,
+        "tab-default": {
+          ...state.tabMetaById["tab-default"],
+          isStreaming: false,
+          error: null,
+        },
+      },
     }));
     vi.mocked(invoke).mockClear();
 
@@ -1222,22 +1256,24 @@ describe("useClaudeChatStore.sendPrompt backend routing", () => {
     localStorage.setItem("devprism:manvi-resume:/project", "manvi:ab");
     useClaudeChatStore.setState((state) => ({
       sessionId: "manvi:ab",
-      tabs: state.tabs.map((tab) =>
-        tab.id === "tab-default"
-          ? {
-              ...tab,
-              sessionId: "manvi:ab",
-              messages: [
-                {
-                  type: "user",
-                  message: {
-                    content: [{ type: "text", text: "earlier manvi turn" }],
-                  },
-                },
-              ],
-            }
-          : tab,
-      ),
+      tabMetaById: {
+        ...state.tabMetaById,
+        "tab-default": {
+          ...state.tabMetaById["tab-default"],
+          sessionId: "manvi:ab",
+        },
+      },
+      committedMessagesByTabId: {
+        ...state.committedMessagesByTabId,
+        "tab-default": [
+          {
+            type: "user",
+            message: {
+              content: [{ type: "text", text: "earlier manvi turn" }],
+            },
+          },
+        ],
+      },
     }));
 
     await useClaudeChatStore.getState().sendPrompt("continue in cursor");
@@ -1264,23 +1300,25 @@ describe("useClaudeChatStore.sendPrompt backend routing", () => {
     useClaudeChatStore.setState((state) => ({
       sessionId: "manvi:ab",
       selectedProviderCredentialId: "qwen-cred",
-      tabs: state.tabs.map((tab) =>
-        tab.id === "tab-default"
-          ? {
-              ...tab,
-              sessionId: "manvi:ab",
-              providerKey: "openai-compatible:qwen-cred",
-              messages: [
-                {
-                  type: "user",
-                  message: {
-                    content: [{ type: "text", text: "earlier manvi turn" }],
-                  },
-                },
-              ],
-            }
-          : tab,
-      ),
+      tabMetaById: {
+        ...state.tabMetaById,
+        "tab-default": {
+          ...state.tabMetaById["tab-default"],
+          sessionId: "manvi:ab",
+          providerKey: "openai-compatible:qwen-cred",
+        },
+      },
+      committedMessagesByTabId: {
+        ...state.committedMessagesByTabId,
+        "tab-default": [
+          {
+            type: "user",
+            message: {
+              content: [{ type: "text", text: "earlier manvi turn" }],
+            },
+          },
+        ],
+      },
     }));
 
     await useClaudeChatStore.getState().sendPrompt("continue with qwen");
@@ -1329,14 +1367,15 @@ describe("useClaudeChatStore.sendPrompt backend routing", () => {
 
   it("stops an openai-compatible claude tab with the cli cancel", async () => {
     useSettingsStore.getState().setAgentBackend("claude-code");
-    useClaudeChatStore.setState({
-      tabs: [
-        {
-          ...useClaudeChatStore.getState().tabs[0],
+    useClaudeChatStore.setState((s) => ({
+      tabMetaById: {
+        ...s.tabMetaById,
+        "tab-default": {
+          ...s.tabMetaById["tab-default"],
           providerKey: "openai-compatible:oa-1",
         },
-      ],
-    });
+      },
+    }));
     await stopStreamingTab("tab-default");
     expect(invoke).toHaveBeenCalledTimes(1);
     expect(invoke).toHaveBeenCalledWith("cancel_claude_execution", {

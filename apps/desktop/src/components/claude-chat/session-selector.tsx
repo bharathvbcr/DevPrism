@@ -1,4 +1,4 @@
-import { useState, useCallback, useMemo } from "react";
+import { memo, useState, useCallback, useMemo } from "react";
 import { invoke } from "@tauri-apps/api/core";
 import {
   HistoryIcon,
@@ -53,7 +53,11 @@ function formatRelativeTime(unixSeconds: number): string {
   return date.toLocaleDateString(undefined, { month: "short", day: "numeric" });
 }
 
-export function SessionSelector({ hidden = false }: { hidden?: boolean }) {
+export const SessionSelector = memo(function SessionSelector({
+  hidden = false,
+}: {
+  hidden?: boolean;
+}) {
   const [sessions, setSessions] = useState<ClaudeSessionInfo[]>([]);
   const [isLoading, setIsLoading] = useState(false);
   const [deletingId, setDeletingId] = useState<string | null>(null);
@@ -62,7 +66,7 @@ export function SessionSelector({ hidden = false }: { hidden?: boolean }) {
   );
   const [deleteError, setDeleteError] = useState<string | null>(null);
   const sessionId = useClaudeChatStore((s) => s.sessionId);
-  const tabs = useClaudeChatStore((s) => s.tabs);
+  const tabMetaById = useClaudeChatStore((s) => s.tabMetaById);
   const newSession = useClaudeChatStore((s) => s.newSession);
   const resumeSession = useClaudeChatStore((s) => s.resumeSession);
   const setSessionTitle = useClaudeChatStore((s) => s._setSessionTitle);
@@ -70,7 +74,7 @@ export function SessionSelector({ hidden = false }: { hidden?: boolean }) {
   const streamingSessionIds = useMemo(
     () =>
       new Set(
-        tabs
+        Object.values(tabMetaById)
           .filter(
             (tab) =>
               tab.projectPath === projectRoot &&
@@ -79,7 +83,7 @@ export function SessionSelector({ hidden = false }: { hidden?: boolean }) {
           )
           .map((tab) => tab.sessionId as string),
       ),
-    [projectRoot, tabs],
+    [projectRoot, tabMetaById],
   );
 
   const loadSessions = useCallback(async () => {
@@ -323,4 +327,4 @@ export function SessionSelector({ hidden = false }: { hidden?: boolean }) {
       </Dialog>
     </>
   );
-}
+});

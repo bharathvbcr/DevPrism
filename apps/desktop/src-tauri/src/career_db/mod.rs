@@ -508,11 +508,17 @@ pub(crate) fn upsert_block_blocking(
     }
 
     tx.execute(
-        "INSERT INTO blocks (id, kind, json, updated_at) VALUES (?1, ?2, ?3, ?4)
-         ON CONFLICT(id) DO UPDATE SET kind = excluded.kind, json = excluded.json, updated_at = excluded.updated_at",
-        params![block.id, block.kind, json, updated_at],
+        "INSERT INTO blocks (id, kind, title, org, json, updated_at) VALUES (?1, ?2, ?3, ?4, ?5, ?6)
+         ON CONFLICT(id) DO UPDATE SET
+           kind = excluded.kind,
+           title = excluded.title,
+           org = excluded.org,
+           json = excluded.json,
+           updated_at = excluded.updated_at",
+        params![block.id, block.kind, block.title, block.org, json, updated_at],
     )
     .map_err(|e| format!("Failed to upsert block: {e}"))?;
+    schema::sync_block_normalized(&tx, block)?;
     tx.commit()
         .map_err(|e| format!("Failed to commit block upsert: {e}"))?;
     Ok(())
@@ -543,16 +549,30 @@ pub(crate) fn append_facts_to_block_blocking(
     };
     let mut block: ExperienceBlock =
         serde_json::from_str(&json).map_err(|e| format!("Invalid block JSON in db: {e}"))?;
+    let new_facts_start = block.facts.len();
     block.facts.extend(facts);
     block.updated_at = chrono::Utc::now().to_rfc3339();
     let updated =
         serde_json::to_string(&block).map_err(|e| format!("Failed to serialize block: {e}"))?;
     tx.execute(
-        "INSERT INTO blocks (id, kind, json, updated_at) VALUES (?1, ?2, ?3, ?4)
-         ON CONFLICT(id) DO UPDATE SET kind = excluded.kind, json = excluded.json, updated_at = excluded.updated_at",
-        params![block.id, block.kind, updated, parse_updated_at_ms(&block.updated_at)],
+        "INSERT INTO blocks (id, kind, title, org, json, updated_at) VALUES (?1, ?2, ?3, ?4, ?5, ?6)
+         ON CONFLICT(id) DO UPDATE SET
+           kind = excluded.kind,
+           title = excluded.title,
+           org = excluded.org,
+           json = excluded.json,
+           updated_at = excluded.updated_at",
+        params![
+            block.id,
+            block.kind,
+            block.title,
+            block.org,
+            updated,
+            parse_updated_at_ms(&block.updated_at)
+        ],
     )
     .map_err(|e| format!("Failed to upsert block: {e}"))?;
+    schema::insert_block_facts_normalized(&tx, &block.id, &block.facts[new_facts_start..])?;
     tx.commit()
         .map_err(|e| format!("Failed to commit fact append: {e}"))
 }
@@ -594,14 +614,16 @@ pub(crate) fn delete_block_blocking(conn: &Connection, id: &str) -> Result<(), S
         }
     }
 
-    // Embedding deletes and the row delete land or fail together; another
-    // process deleting the block mid-flight still yields the not-found error.
+    // Embedding deletes, normalized child/tag deletes, and the row delete land
+    // or fail together; another process deleting the block mid-flight still
+    // yields the not-found error.
     let tx = conn
         .unchecked_transaction()
         .map_err(|e| format!("Failed to begin block delete: {e}"))?;
     for owner_id in &owner_ids {
         vectors::delete_owner_embeddings(&tx, owner_id)?;
     }
+    schema::delete_block_normalized(&tx, id)?;
     let n = tx
         .execute("DELETE FROM blocks WHERE id = ?1", params![id])
         .map_err(|e| format!("Failed to delete block: {e}"))?;
@@ -1753,5 +1775,90 @@ mod tests {
             seen.len(),
             WRITERS * APPENDS
         );
+    }
+
+    #[test]
+    fn block_mutations_keep_normalized_tables_in_sync() {
+        let state = test_state();
+        let mut block = mk_test_block("exp_sync", &["b1", "b2"], &["f1"]);
+        block.personas = vec!["ai".into(), "management".into()];
+        block.domains = vec!["mlops".into()];
+
+        state
+            .with_conn(|c| upsert_block_blocking(c, &block))
+            .unwrap();
+
+        let counts = |id: &str| -> (i64, i64, i64) {
+            state
+                .with_conn(|c| {
+                    let tags: i64 = c
+                        .query_row(
+                            "SELECT COUNT(*) FROM block_tags WHERE block_id = ?1",
+                            params![id],
+                            |r| r.get(0),
+                        )
+                        .map_err(|e| e.to_string())?;
+                    let bullets: i64 = c
+                        .query_row(
+                            "SELECT COUNT(*) FROM block_bullets WHERE block_id = ?1",
+                            params![id],
+                            |r| r.get(0),
+                        )
+                        .map_err(|e| e.to_string())?;
+                    let facts: i64 = c
+                        .query_row(
+                            "SELECT COUNT(*) FROM block_facts WHERE block_id = ?1",
+                            params![id],
+                            |r| r.get(0),
+                        )
+                        .map_err(|e| e.to_string())?;
+                    Ok((tags, bullets, facts))
+                })
+                .unwrap()
+        };
+        assert_eq!(counts("exp_sync"), (3, 2, 1));
+
+        // Append a new fact atomically
+        let appended = BlockFact {
+            id: "f2".into(),
+            text: "Appended fact".into(),
+            skills: vec!["rust".into()],
+            metrics: vec![],
+            source: "manual".into(),
+            created_at: "1700000003000".into(),
+        };
+        state
+            .with_conn(|c| append_facts_to_block_blocking(c, "exp_sync", vec![appended]))
+            .unwrap();
+        assert_eq!(counts("exp_sync"), (3, 2, 2));
+
+        // Overwrite dropping b2, replacing tags, updating title/org
+        let mut updated = mk_test_block("exp_sync", &["b1"], &["f1"]);
+        updated.title = "Principal Eng".into();
+        updated.org = "Beta Corp".into();
+        updated.personas = vec!["life-sciences".into()];
+        updated.domains = vec![];
+        state
+            .with_conn(|c| upsert_block_blocking(c, &updated))
+            .unwrap();
+        assert_eq!(counts("exp_sync"), (1, 1, 1));
+        let (title, org): (String, String) = state
+            .with_conn(|c| {
+                c.query_row(
+                    "SELECT title, org FROM blocks WHERE id = 'exp_sync'",
+                    [],
+                    |r| Ok((r.get(0)?, r.get(1)?)),
+                )
+                .map_err(|e| e.to_string())
+            })
+            .unwrap();
+        assert_eq!(title, "Principal Eng");
+        assert_eq!(org, "Beta Corp");
+
+        // Delete removes all normalized rows even when PRAGMA foreign_keys is OFF
+        state
+            .with_conn(|c| delete_block_blocking(c, "exp_sync"))
+            .unwrap();
+        assert_eq!(counts("exp_sync"), (0, 0, 0));
     }
 }

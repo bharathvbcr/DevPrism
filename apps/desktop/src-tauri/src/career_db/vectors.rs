@@ -7,12 +7,16 @@ use rusqlite::{params, Connection, OptionalExtension};
 use serde::{Deserialize, Serialize};
 use sqlite_vec::sqlite3_vec_init;
 use std::collections::hash_map::DefaultHasher;
+use std::collections::{HashMap, HashSet};
 use std::hash::{Hash, Hasher};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Once;
 
 const OVERFETCH_FACTOR: usize = 4;
 const OVERFETCH_MIN: usize = 32;
+/// Safe upper bound on `IN (?1, ?2, ...)` list sizes so batched queries stay
+/// well below SQLite's variable limit even when combined with filter binds.
+const SQL_IN_CHUNK_SIZE: usize = 400;
 
 /// Canonical model label: strips trailing `:latest` tag and whitespace so
 /// `model` and `model:latest` resolve, store, and match identically.
@@ -380,6 +384,12 @@ pub fn vector_search(
     vector_search_brute(conn, query_vec, k, filter, model.as_deref())
 }
 
+struct CandidateHit {
+    owner_id: String,
+    owner_kind: String,
+    score: f32,
+}
+
 fn vector_search_ann(
     conn: &Connection,
     query_vec: &[f32],
@@ -425,33 +435,30 @@ fn vector_search_ann(
         })
         .map_err(|e| format!("Failed to run ANN search: {e}"))?;
 
-    let mut hits = Vec::new();
+    let mut candidates = Vec::new();
     for row in rows {
         let (owner_id, owner_kind, distance) =
             row.map_err(|e| format!("Failed to read ANN row: {e}"))?;
-        if !passes_block_filters(conn, &owner_id, &owner_kind, filter)? {
-            continue;
-        }
         // Cosine distance → similarity in [0, 2] typically; clamp for display.
         let score = (1.0 - distance as f32).clamp(-1.0, 1.0);
-        // One orphaned hit (source row already deleted) must not abort the
-        // whole query; skip it and keep scanning the remaining neighbours.
-        let Ok((text, meta)) = resolve_hit_text(conn, &owner_id, &owner_kind) else {
-            eprintln!("[career_db] skipping orphaned ANN hit {owner_kind}:{owner_id}");
-            continue;
-        };
-        hits.push(ScoredHit {
+        candidates.push(CandidateHit {
             owner_id,
             owner_kind,
             score,
-            text,
-            meta,
         });
-        if hits.len() >= k {
-            break;
-        }
     }
-    Ok(hits)
+
+    if has_block_filters(filter) {
+        let block_ids: Vec<&str> = candidates
+            .iter()
+            .filter(|c| c.owner_kind == "block")
+            .map(|c| c.owner_id.as_str())
+            .collect();
+        let matching = filter_matching_block_ids(conn, &block_ids, filter)?;
+        candidates.retain(|c| c.owner_kind == "block" && matching.contains(&c.owner_id));
+    }
+
+    hydrate_candidates(conn, candidates, k, "ANN")
 }
 
 /// Brute-force cosine search over stored embeddings (fallback / tests).
@@ -496,16 +503,32 @@ fn vector_search_brute(
         })
         .map_err(|e| format!("Failed to query embeddings: {e}"))?;
 
-    let mut candidates: Vec<EmbeddingRow> = Vec::new();
+    let mut raw_rows: Vec<(String, String, Vec<u8>)> = Vec::new();
     for row in rows {
-        let (owner_id, owner_kind, blob) =
-            row.map_err(|e| format!("Failed to read embedding row: {e}"))?;
+        raw_rows.push(row.map_err(|e| format!("Failed to read embedding row: {e}"))?);
+    }
+
+    let matching_blocks = if has_block_filters(filter) {
+        let block_ids: Vec<&str> = raw_rows
+            .iter()
+            .filter(|(_, owner_kind, _)| owner_kind == "block")
+            .map(|(owner_id, _, _)| owner_id.as_str())
+            .collect();
+        Some(filter_matching_block_ids(conn, &block_ids, filter)?)
+    } else {
+        None
+    };
+
+    let mut candidates: Vec<EmbeddingRow> = Vec::new();
+    for (owner_id, owner_kind, blob) in raw_rows {
         let vec = unpack_f32_le(&blob)?;
         if vec.len() != query_vec.len() {
             continue;
         }
-        if !passes_block_filters(conn, &owner_id, &owner_kind, filter)? {
-            continue;
+        if let Some(ref matching) = matching_blocks {
+            if owner_kind != "block" || !matching.contains(&owner_id) {
+                continue;
+            }
         }
         candidates.push(EmbeddingRow {
             owner_id,
@@ -514,11 +537,15 @@ fn vector_search_brute(
         });
     }
 
-    let mut scored: Vec<(f32, EmbeddingRow)> = candidates
+    let mut scored: Vec<CandidateHit> = candidates
         .into_iter()
         .map(|row| {
             let score = cosine_similarity(query_vec, &row.vec);
-            (score, row)
+            CandidateHit {
+                owner_id: row.owner_id,
+                owner_kind: row.owner_kind,
+                score,
+            }
         })
         .collect();
     // `total_cmp` rather than `partial_cmp(...).unwrap_or(Equal)`.
@@ -530,124 +557,233 @@ fn vector_search_brute(
     // here whenever a stored vector holds a non-finite component (a corrupt BLOB,
     // or a frontend-supplied `1e40` that becomes `inf` on the `as f32` cast),
     // because `cosine_similarity` guards only the zero-norm case.
-    scored.sort_by(|a, b| b.0.total_cmp(&a.0));
+    scored.sort_by(|a, b| b.score.total_cmp(&a.score));
     scored.truncate(k);
 
-    let mut hits = Vec::with_capacity(scored.len());
-    for (score, row) in scored {
-        // Same orphan tolerance as the ANN path: a stale hit is skipped, not
-        // allowed to fail the whole search.
-        let Ok((text, meta)) = resolve_hit_text(conn, &row.owner_id, &row.owner_kind) else {
-            eprintln!(
-                "[career_db] skipping orphaned search hit {}:{}",
-                row.owner_kind, row.owner_id
-            );
-            continue;
-        };
-        hits.push(ScoredHit {
-            owner_id: row.owner_id,
-            owner_kind: row.owner_kind,
-            score,
-            text,
-            meta,
-        });
-    }
-    Ok(hits)
+    hydrate_candidates(conn, scored, k, "search")
 }
 
-fn passes_block_filters(
+fn has_block_filters(filter: &SearchFilter) -> bool {
+    filter.personas.is_some() || filter.domains.is_some() || filter.kinds.is_some()
+}
+
+fn sql_placeholders(start_idx: usize, count: usize) -> String {
+    let mut out = String::with_capacity(count.saturating_mul(4));
+    for i in 0..count {
+        if i > 0 {
+            out.push_str(", ");
+        }
+        out.push('?');
+        out.push_str(&(start_idx + i).to_string());
+    }
+    out
+}
+
+fn dedup_str_ids<'a>(ids: &[&'a str]) -> Vec<&'a str> {
+    let mut seen = HashSet::with_capacity(ids.len());
+    let mut unique = Vec::with_capacity(ids.len());
+    for &id in ids {
+        if seen.insert(id) {
+            unique.push(id);
+        }
+    }
+    unique
+}
+
+/// Evaluate `kinds`, `personas`, and `domains` filters in SQL against `blocks`
+/// and `block_tags` without reading or parsing `blocks.json`.
+fn filter_matching_block_ids(
     conn: &Connection,
-    owner_id: &str,
-    owner_kind: &str,
+    candidate_ids: &[&str],
     filter: &SearchFilter,
-) -> Result<bool, String> {
-    let needs_block =
-        filter.personas.is_some() || filter.domains.is_some() || filter.kinds.is_some();
-    if !needs_block {
-        return Ok(true);
+) -> Result<HashSet<String>, String> {
+    if candidate_ids.is_empty() {
+        return Ok(HashSet::new());
     }
-    // Persona/domain/kind filters apply to experience blocks only.
-    if owner_kind != "block" {
-        return Ok(false);
+    if filter.kinds.as_ref().is_some_and(Vec::is_empty)
+        || filter.personas.as_ref().is_some_and(Vec::is_empty)
+        || filter.domains.as_ref().is_some_and(Vec::is_empty)
+    {
+        return Ok(HashSet::new());
     }
 
-    let json: String = match conn.query_row(
-        "SELECT json FROM blocks WHERE id = ?1",
-        params![owner_id],
-        |r| r.get(0),
-    ) {
-        Ok(j) => j,
-        Err(rusqlite::Error::QueryReturnedNoRows) => return Ok(false),
-        Err(e) => {
-            return Err(format!("Failed to load block {owner_id} for filter: {e}"));
-        }
-    };
+    let unique_ids = dedup_str_ids(candidate_ids);
+    let filter_binds = filter.kinds.as_ref().map_or(0, Vec::len)
+        + filter.personas.as_ref().map_or(0, Vec::len)
+        + filter.domains.as_ref().map_or(0, Vec::len);
+    let chunk_size = SQL_IN_CHUNK_SIZE
+        .min(900usize.saturating_sub(filter_binds))
+        .max(1);
 
-    let value: serde_json::Value = serde_json::from_str(&json)
-        .map_err(|e| format!("Invalid block JSON for {owner_id}: {e}"))?;
+    let mut matching = HashSet::new();
+    for chunk in unique_ids.chunks(chunk_size) {
+        let mut bind: Vec<&dyn rusqlite::types::ToSql> =
+            Vec::with_capacity(chunk.len() + filter_binds);
+        let id_placeholders = sql_placeholders(1, chunk.len());
+        for id in chunk {
+            bind.push(id);
+        }
 
-    if let Some(ref kinds) = filter.kinds {
-        let kind = value.get("kind").and_then(|v| v.as_str()).unwrap_or("");
-        if !kinds.iter().any(|k| k == kind) {
-            return Ok(false);
+        let mut sql = format!("SELECT b.id FROM blocks b WHERE b.id IN ({id_placeholders})");
+
+        if let Some(ref kinds) = filter.kinds {
+            let ph = sql_placeholders(bind.len() + 1, kinds.len());
+            sql.push_str(&format!(" AND b.kind IN ({ph})"));
+            for kind in kinds {
+                bind.push(kind);
+            }
+        }
+        if let Some(ref personas) = filter.personas {
+            let ph = sql_placeholders(bind.len() + 1, personas.len());
+            sql.push_str(&format!(
+                " AND EXISTS (SELECT 1 FROM block_tags bt WHERE bt.block_id = b.id AND bt.tag_type = 'persona' AND bt.tag_value IN ({ph}))"
+            ));
+            for persona in personas {
+                bind.push(persona);
+            }
+        }
+        if let Some(ref domains) = filter.domains {
+            let ph = sql_placeholders(bind.len() + 1, domains.len());
+            sql.push_str(&format!(
+                " AND EXISTS (SELECT 1 FROM block_tags bt WHERE bt.block_id = b.id AND bt.tag_type = 'domain' AND bt.tag_value IN ({ph}))"
+            ));
+            for domain in domains {
+                bind.push(domain);
+            }
+        }
+
+        let mut stmt = conn
+            .prepare(&sql)
+            .map_err(|e| format!("Failed to prepare block filter query: {e}"))?;
+        let rows = stmt
+            .query_map(bind.as_slice(), |r| r.get::<_, String>(0))
+            .map_err(|e| format!("Failed to execute block filter query: {e}"))?;
+        for row in rows {
+            matching.insert(row.map_err(|e| format!("Failed to read filtered block id: {e}"))?);
         }
     }
-    if let Some(ref personas) = filter.personas {
-        let block_personas = value
-            .get("personas")
-            .and_then(|v| v.as_array())
-            .map(|arr| arr.iter().filter_map(|v| v.as_str()).collect::<Vec<_>>())
-            .unwrap_or_default();
-        if !personas
-            .iter()
-            .any(|p| block_personas.contains(&p.as_str()))
-        {
-            return Ok(false);
-        }
-    }
-    if let Some(ref domains) = filter.domains {
-        let block_domains = value
-            .get("domains")
-            .and_then(|v| v.as_array())
-            .map(|arr| arr.iter().filter_map(|v| v.as_str()).collect::<Vec<_>>())
-            .unwrap_or_default();
-        if !domains.iter().any(|d| block_domains.contains(&d.as_str())) {
-            return Ok(false);
-        }
-    }
-    Ok(true)
+
+    Ok(matching)
 }
 
-fn resolve_hit_text(
+#[derive(Default)]
+struct BlockTags {
+    personas: Vec<String>,
+    domains: Vec<String>,
+}
+
+fn load_block_tags_batch(
     conn: &Connection,
-    owner_id: &str,
-    owner_kind: &str,
-) -> Result<(String, serde_json::Value), String> {
-    match owner_kind {
-        "chunk" => {
-            let (text, meta_json): (String, Option<String>) = conn
-                .query_row(
-                    "SELECT text, meta_json FROM kb_chunks WHERE id = ?1",
-                    params![owner_id],
-                    |r| Ok((r.get(0)?, r.get(1)?)),
-                )
-                .map_err(|e| format!("Failed to load chunk {owner_id}: {e}"))?;
+    block_ids: &[&str],
+) -> Result<HashMap<String, BlockTags>, String> {
+    let unique = dedup_str_ids(block_ids);
+    let mut tags: HashMap<String, BlockTags> = HashMap::with_capacity(unique.len());
+    for chunk in unique.chunks(SQL_IN_CHUNK_SIZE) {
+        let ph = sql_placeholders(1, chunk.len());
+        let sql = format!(
+            "SELECT block_id, tag_type, tag_value
+             FROM block_tags
+             WHERE block_id IN ({ph})
+             ORDER BY block_id, tag_type, rowid"
+        );
+        let bind: Vec<&dyn rusqlite::types::ToSql> = chunk
+            .iter()
+            .map(|id| id as &dyn rusqlite::types::ToSql)
+            .collect();
+        let mut stmt = conn
+            .prepare(&sql)
+            .map_err(|e| format!("Failed to prepare block_tags batch query: {e}"))?;
+        let rows = stmt
+            .query_map(bind.as_slice(), |r| {
+                Ok((
+                    r.get::<_, String>(0)?,
+                    r.get::<_, String>(1)?,
+                    r.get::<_, String>(2)?,
+                ))
+            })
+            .map_err(|e| format!("Failed to query block_tags batch: {e}"))?;
+        for row in rows {
+            let (block_id, tag_type, tag_value) =
+                row.map_err(|e| format!("Failed to read block_tags row: {e}"))?;
+            let entry = tags.entry(block_id).or_default();
+            if tag_type == "persona" {
+                entry.personas.push(tag_value);
+            } else if tag_type == "domain" {
+                entry.domains.push(tag_value);
+            }
+        }
+    }
+    Ok(tags)
+}
+
+fn hydrate_chunks_batch(
+    conn: &Connection,
+    chunk_ids: &[&str],
+) -> Result<HashMap<String, (String, serde_json::Value)>, String> {
+    let unique = dedup_str_ids(chunk_ids);
+    let mut out = HashMap::with_capacity(unique.len());
+    for chunk in unique.chunks(SQL_IN_CHUNK_SIZE) {
+        let ph = sql_placeholders(1, chunk.len());
+        let sql = format!("SELECT id, text, meta_json FROM kb_chunks WHERE id IN ({ph})");
+        let bind: Vec<&dyn rusqlite::types::ToSql> = chunk
+            .iter()
+            .map(|id| id as &dyn rusqlite::types::ToSql)
+            .collect();
+        let mut stmt = conn
+            .prepare(&sql)
+            .map_err(|e| format!("Failed to prepare kb_chunks batch query: {e}"))?;
+        let rows = stmt
+            .query_map(bind.as_slice(), |r| {
+                Ok((
+                    r.get::<_, String>(0)?,
+                    r.get::<_, Option<String>>(1)?,
+                    r.get::<_, Option<String>>(2)?,
+                ))
+            })
+            .map_err(|e| format!("Failed to query kb_chunks batch: {e}"))?;
+        for row in rows {
+            let (id, text, meta_json) =
+                row.map_err(|e| format!("Failed to read kb_chunks row: {e}"))?;
+            let Some(text) = text else {
+                continue;
+            };
             let meta = meta_json
                 .as_deref()
                 .and_then(|s| serde_json::from_str(s).ok())
                 .unwrap_or(serde_json::Value::Null);
-            Ok((text, meta))
+            out.insert(id, (text, meta));
         }
-        "block" => {
-            let json: String = conn
-                .query_row(
-                    "SELECT json FROM blocks WHERE id = ?1",
-                    params![owner_id],
-                    |r| r.get(0),
-                )
-                .map_err(|e| format!("Failed to load block {owner_id}: {e}"))?;
-            let value: serde_json::Value = serde_json::from_str(&json)
-                .map_err(|e| format!("Invalid block JSON for {owner_id}: {e}"))?;
+    }
+    Ok(out)
+}
+
+fn hydrate_blocks_batch(
+    conn: &Connection,
+    block_ids: &[&str],
+) -> Result<HashMap<String, (String, serde_json::Value)>, String> {
+    let unique = dedup_str_ids(block_ids);
+    let mut out = HashMap::with_capacity(unique.len());
+    for chunk in unique.chunks(SQL_IN_CHUNK_SIZE) {
+        let ph = sql_placeholders(1, chunk.len());
+        let sql = format!("SELECT id, json FROM blocks WHERE id IN ({ph})");
+        let bind: Vec<&dyn rusqlite::types::ToSql> = chunk
+            .iter()
+            .map(|id| id as &dyn rusqlite::types::ToSql)
+            .collect();
+        let mut stmt = conn
+            .prepare(&sql)
+            .map_err(|e| format!("Failed to prepare blocks batch query: {e}"))?;
+        let rows = stmt
+            .query_map(bind.as_slice(), |r| {
+                Ok((r.get::<_, String>(0)?, r.get::<_, String>(1)?))
+            })
+            .map_err(|e| format!("Failed to query blocks batch: {e}"))?;
+        for row in rows {
+            let (id, json) = row.map_err(|e| format!("Failed to read blocks row: {e}"))?;
+            let Ok(value) = serde_json::from_str::<serde_json::Value>(&json) else {
+                eprintln!("[career_db] skipping block with invalid JSON: {id}");
+                continue;
+            };
             let text = value
                 .get("embeddingText")
                 .and_then(|v| v.as_str())
@@ -658,84 +794,210 @@ fn resolve_hit_text(
                     Some(format!("{title} {org}").trim().to_string())
                 })
                 .unwrap_or_default();
-            Ok((text, value))
+            out.insert(id, (text, value));
         }
-        "bullet" => resolve_bullet_hit(conn, owner_id),
-        "fact" => resolve_fact_hit(conn, owner_id),
-        _ => Ok((String::new(), serde_json::Value::Null)),
     }
+    Ok(out)
 }
 
-fn resolve_child_hit(
+fn hydrate_child_rows_batch(
     conn: &Connection,
-    child_id: &str,
-    array_path: &str,
-    text_field: &str,
+    child_ids: &[&str],
+    table: &str,
+    text_col: &str,
+    json_col: &str,
     meta_key: &str,
-) -> Result<(String, serde_json::Value), String> {
-    let json: Option<String> = conn
-        .query_row(
-            &format!(
-                r#"SELECT json FROM blocks
-               WHERE EXISTS (
-                 SELECT 1 FROM json_each(json_extract(blocks.json, '{array_path}')) AS c
-                 WHERE json_extract(c.value, '$.id') = ?1
-               )
-               LIMIT 1"#
-            ),
-            params![child_id],
-            |r| r.get(0),
-        )
-        .optional()
-        .map_err(|e| format!("Failed to find parent block for {meta_key} {child_id}: {e}"))?;
+) -> Result<HashMap<String, (String, serde_json::Value)>, String> {
+    struct ChildRow {
+        id: String,
+        block_id: String,
+        text: String,
+        child_json: String,
+        title: Option<String>,
+        org: Option<String>,
+        kind: Option<String>,
+    }
 
-    let Some(json) = json else {
-        return Ok((String::new(), serde_json::Value::Null));
-    };
+    let unique = dedup_str_ids(child_ids);
+    let mut fetched: Vec<ChildRow> = Vec::with_capacity(unique.len());
+    for chunk in unique.chunks(SQL_IN_CHUNK_SIZE) {
+        let ph = sql_placeholders(1, chunk.len());
+        let sql = format!(
+            "SELECT c.id, c.block_id, c.{text_col}, c.{json_col}, b.title, b.org, b.kind
+             FROM {table} c
+             JOIN blocks b ON b.id = c.block_id
+             WHERE c.id IN ({ph})"
+        );
+        let bind: Vec<&dyn rusqlite::types::ToSql> = chunk
+            .iter()
+            .map(|id| id as &dyn rusqlite::types::ToSql)
+            .collect();
+        let mut stmt = conn
+            .prepare(&sql)
+            .map_err(|e| format!("Failed to prepare {table} batch query: {e}"))?;
+        let rows = stmt
+            .query_map(bind.as_slice(), |r| {
+                Ok(ChildRow {
+                    id: r.get(0)?,
+                    block_id: r.get(1)?,
+                    text: r.get(2)?,
+                    child_json: r.get(3)?,
+                    title: r.get(4)?,
+                    org: r.get(5)?,
+                    kind: r.get(6)?,
+                })
+            })
+            .map_err(|e| format!("Failed to query {table} batch: {e}"))?;
+        for row in rows {
+            fetched.push(row.map_err(|e| format!("Failed to read {table} row: {e}"))?);
+        }
+    }
 
-    let value: serde_json::Value = serde_json::from_str(&json)
-        .map_err(|e| format!("Invalid block JSON while resolving {meta_key} {child_id}: {e}"))?;
+    let block_ids: Vec<&str> = fetched.iter().map(|r| r.block_id.as_str()).collect();
+    let tags_by_block = load_block_tags_batch(conn, &block_ids)?;
 
-    let child = value
-        .get(array_path.trim_start_matches("$."))
-        .and_then(|v| v.as_array())
-        .and_then(|arr| {
-            arr.iter()
-                .find(|b| b.get("id").and_then(|v| v.as_str()) == Some(child_id))
-                .cloned()
+    let mut out = HashMap::with_capacity(fetched.len());
+    for row in fetched {
+        let child_val: serde_json::Value =
+            serde_json::from_str(&row.child_json).unwrap_or(serde_json::Value::Null);
+        let (personas, domains) = tags_by_block
+            .get(&row.block_id)
+            .map(|t| (t.personas.as_slice(), t.domains.as_slice()))
+            .unwrap_or((&[], &[]));
+        let meta = serde_json::json!({
+            "blockId": row.block_id,
+            "title": row.title,
+            "org": row.org,
+            "kind": row.kind,
+            "personas": personas,
+            "domains": domains,
+            meta_key: child_val,
         });
-
-    let text = child
-        .as_ref()
-        .and_then(|b| b.get(text_field).and_then(|v| v.as_str()))
-        .unwrap_or("")
-        .to_string();
-
-    let meta = serde_json::json!({
-        "blockId": value.get("id"),
-        "title": value.get("title"),
-        "org": value.get("org"),
-        "kind": value.get("kind"),
-        "personas": value.get("personas"),
-        "domains": value.get("domains"),
-        meta_key: child.unwrap_or(serde_json::Value::Null),
-    });
-
-    Ok((text, meta))
+        out.insert(row.id, (row.text, meta));
+    }
+    Ok(out)
 }
 
-fn resolve_bullet_hit(
+fn hydrate_bullets_batch(
     conn: &Connection,
-    bullet_id: &str,
-) -> Result<(String, serde_json::Value), String> {
-    resolve_child_hit(conn, bullet_id, "$.bullets", "canonical", "bullet")
+    bullet_ids: &[&str],
+) -> Result<HashMap<String, (String, serde_json::Value)>, String> {
+    hydrate_child_rows_batch(
+        conn,
+        bullet_ids,
+        "block_bullets",
+        "canonical",
+        "bullet_json",
+        "bullet",
+    )
 }
 
-fn resolve_fact_hit(
+fn hydrate_facts_batch(
     conn: &Connection,
-    fact_id: &str,
+    fact_ids: &[&str],
+) -> Result<HashMap<String, (String, serde_json::Value)>, String> {
+    hydrate_child_rows_batch(conn, fact_ids, "block_facts", "text", "fact_json", "fact")
+}
+
+fn hydrate_candidates(
+    conn: &Connection,
+    candidates: Vec<CandidateHit>,
+    limit: usize,
+    path_label: &str,
+) -> Result<Vec<ScoredHit>, String> {
+    if candidates.is_empty() || limit == 0 {
+        return Ok(Vec::new());
+    }
+
+    let mut hits = Vec::with_capacity(candidates.len().min(limit));
+    let mut offset = 0usize;
+
+    while offset < candidates.len() && hits.len() < limit {
+        let needed = limit - hits.len();
+        let end = (offset + needed).min(candidates.len());
+        let slice = &candidates[offset..end];
+        offset = end;
+
+        let mut block_ids: Vec<&str> = Vec::new();
+        let mut chunk_ids: Vec<&str> = Vec::new();
+        let mut bullet_ids: Vec<&str> = Vec::new();
+        let mut fact_ids: Vec<&str> = Vec::new();
+        for c in slice {
+            match c.owner_kind.as_str() {
+                "block" => block_ids.push(c.owner_id.as_str()),
+                "chunk" => chunk_ids.push(c.owner_id.as_str()),
+                "bullet" => bullet_ids.push(c.owner_id.as_str()),
+                "fact" => fact_ids.push(c.owner_id.as_str()),
+                _ => {}
+            }
+        }
+
+        let blocks = if block_ids.is_empty() {
+            HashMap::new()
+        } else {
+            hydrate_blocks_batch(conn, &block_ids)?
+        };
+        let chunks = if chunk_ids.is_empty() {
+            HashMap::new()
+        } else {
+            hydrate_chunks_batch(conn, &chunk_ids)?
+        };
+        let bullets = if bullet_ids.is_empty() {
+            HashMap::new()
+        } else {
+            hydrate_bullets_batch(conn, &bullet_ids)?
+        };
+        let facts = if fact_ids.is_empty() {
+            HashMap::new()
+        } else {
+            hydrate_facts_batch(conn, &fact_ids)?
+        };
+
+        for c in slice {
+            let resolved = match c.owner_kind.as_str() {
+                "block" => blocks.get(&c.owner_id).cloned(),
+                "chunk" => chunks.get(&c.owner_id).cloned(),
+                "bullet" => bullets.get(&c.owner_id).cloned(),
+                "fact" => facts.get(&c.owner_id).cloned(),
+                _ => Some((String::new(), serde_json::Value::Null)),
+            };
+            let Some((text, meta)) = resolved else {
+                eprintln!(
+                    "[career_db] skipping orphaned {path_label} hit {}:{}",
+                    c.owner_kind, c.owner_id
+                );
+                continue;
+            };
+            hits.push(ScoredHit {
+                owner_id: c.owner_id.clone(),
+                owner_kind: c.owner_kind.clone(),
+                score: c.score,
+                text,
+                meta,
+            });
+            if hits.len() >= limit {
+                break;
+            }
+        }
+    }
+    Ok(hits)
+}
+
+#[cfg(test)]
+fn resolve_hit_text(
+    conn: &Connection,
+    owner_id: &str,
+    owner_kind: &str,
 ) -> Result<(String, serde_json::Value), String> {
-    resolve_child_hit(conn, fact_id, "$.facts", "text", "fact")
+    let mut map = match owner_kind {
+        "chunk" => hydrate_chunks_batch(conn, &[owner_id])?,
+        "block" => hydrate_blocks_batch(conn, &[owner_id])?,
+        "bullet" => hydrate_bullets_batch(conn, &[owner_id])?,
+        "fact" => hydrate_facts_batch(conn, &[owner_id])?,
+        _ => return Ok((String::new(), serde_json::Value::Null)),
+    };
+    map.remove(owner_id)
+        .ok_or_else(|| format!("Failed to load {owner_kind} {owner_id}"))
 }
 
 #[cfg(test)]
@@ -753,6 +1015,16 @@ mod tests {
         assert!((back[1] + 2.5).abs() < 1e-6);
     }
 
+    fn insert_test_block(conn: &Connection, id: &str, kind: &str, json: &str) {
+        conn.execute(
+            "INSERT INTO blocks (id, kind, json, updated_at) VALUES (?1, ?2, ?3, 0)",
+            params![id, kind, json],
+        )
+        .unwrap();
+        let value: serde_json::Value = serde_json::from_str(json).unwrap();
+        crate::career_db::schema::sync_block_normalized_from_value(conn, id, &value).unwrap();
+    }
+
     #[test]
     fn vector_search_ranks_by_cosine() {
         let _ = ensure_sqlite_vec_registered();
@@ -760,24 +1032,18 @@ mod tests {
         init_schema(&conn).unwrap();
         seed_default_personas(&conn).unwrap();
 
-        conn.execute(
-            "INSERT INTO blocks (id, kind, json, updated_at) VALUES (?1, ?2, ?3, 0)",
-            params![
-                "exp_a",
-                "experience",
-                r#"{"id":"exp_a","kind":"experience","title":"ML Eng","org":"Acme","dateRange":{"start":"2020-01","end":null},"personas":["ai"],"domains":["mlops"],"skills":[],"seniorityLevel":"senior","bullets":[],"updatedAt":"2020-01-01T00:00:00Z"}"#
-            ],
-        )
-        .unwrap();
-        conn.execute(
-            "INSERT INTO blocks (id, kind, json, updated_at) VALUES (?1, ?2, ?3, 0)",
-            params![
-                "exp_b",
-                "experience",
-                r#"{"id":"exp_b","kind":"experience","title":"Bioinfo","org":"Lab","dateRange":{"start":"2020-01","end":null},"personas":["life-sciences"],"domains":["genomics"],"skills":[],"seniorityLevel":"senior","bullets":[],"updatedAt":"2020-01-01T00:00:00Z"}"#
-            ],
-        )
-        .unwrap();
+        insert_test_block(
+            &conn,
+            "exp_a",
+            "experience",
+            r#"{"id":"exp_a","kind":"experience","title":"ML Eng","org":"Acme","dateRange":{"start":"2020-01","end":null},"personas":["ai"],"domains":["mlops"],"skills":[],"seniorityLevel":"senior","bullets":[],"updatedAt":"2020-01-01T00:00:00Z"}"#,
+        );
+        insert_test_block(
+            &conn,
+            "exp_b",
+            "experience",
+            r#"{"id":"exp_b","kind":"experience","title":"Bioinfo","org":"Lab","dateRange":{"start":"2020-01","end":null},"personas":["life-sciences"],"domains":["genomics"],"skills":[],"seniorityLevel":"senior","bullets":[],"updatedAt":"2020-01-01T00:00:00Z"}"#,
+        );
 
         let a = vec![1.0f32, 0.0, 0.0];
         let b = vec![0.0f32, 1.0, 0.0];
@@ -827,15 +1093,12 @@ mod tests {
     fn resolve_bullet_hit_text() {
         let conn = Connection::open_in_memory().unwrap();
         init_schema(&conn).unwrap();
-        conn.execute(
-            "INSERT INTO blocks (id, kind, json, updated_at) VALUES (?1, ?2, ?3, 0)",
-            params![
-                "exp_1",
-                "experience",
-                r#"{"id":"exp_1","kind":"experience","title":"Eng","org":"Acme","dateRange":{"start":"2020-01","end":null},"personas":["ai"],"domains":[],"skills":[],"seniorityLevel":"senior","bullets":[{"id":"b1","canonical":"Shipped X","variants":{},"metrics":[],"evidenceRefs":[],"locked":false}],"updatedAt":"2020-01-01T00:00:00Z"}"#
-            ],
-        )
-        .unwrap();
+        insert_test_block(
+            &conn,
+            "exp_1",
+            "experience",
+            r#"{"id":"exp_1","kind":"experience","title":"Eng","org":"Acme","dateRange":{"start":"2020-01","end":null},"personas":["ai"],"domains":[],"skills":[],"seniorityLevel":"senior","bullets":[{"id":"b1","canonical":"Shipped X","variants":{},"metrics":[],"evidenceRefs":[],"locked":false}],"updatedAt":"2020-01-01T00:00:00Z"}"#,
+        );
 
         let (text, meta) = resolve_hit_text(&conn, "b1", "bullet").unwrap();
         assert_eq!(text, "Shipped X");
@@ -847,15 +1110,12 @@ mod tests {
     fn resolve_fact_hit_text() {
         let conn = Connection::open_in_memory().unwrap();
         init_schema(&conn).unwrap();
-        conn.execute(
-            "INSERT INTO blocks (id, kind, json, updated_at) VALUES (?1, ?2, ?3, 0)",
-            params![
-                "exp_1",
-                "experience",
-                r#"{"id":"exp_1","kind":"experience","title":"Eng","org":"Acme","dateRange":{"start":"2020-01","end":null},"personas":["ai"],"domains":[],"skills":[],"seniorityLevel":"senior","bullets":[],"facts":[{"id":"f1","text":"Cut latency 40%","skills":["latency"],"metrics":[{"value":"40%","kind":"improvement"}],"source":"manual","createdAt":"2020-01-01T00:00:00Z"}],"updatedAt":"2020-01-01T00:00:00Z"}"#
-            ],
-        )
-        .unwrap();
+        insert_test_block(
+            &conn,
+            "exp_1",
+            "experience",
+            r#"{"id":"exp_1","kind":"experience","title":"Eng","org":"Acme","dateRange":{"start":"2020-01","end":null},"personas":["ai"],"domains":[],"skills":[],"seniorityLevel":"senior","bullets":[],"facts":[{"id":"f1","text":"Cut latency 40%","skills":["latency"],"metrics":[{"value":"40%","kind":"improvement"}],"source":"manual","createdAt":"2020-01-01T00:00:00Z"}],"updatedAt":"2020-01-01T00:00:00Z"}"#,
+        );
 
         let (text, meta) = resolve_hit_text(&conn, "f1", "fact").unwrap();
         assert_eq!(text, "Cut latency 40%");
@@ -874,15 +1134,12 @@ mod tests {
         let _ = ensure_sqlite_vec_registered();
         let conn = Connection::open_in_memory().unwrap();
         init_schema(&conn).unwrap();
-        conn.execute(
-            "INSERT INTO blocks (id, kind, json, updated_at) VALUES (?1, ?2, ?3, 0)",
-            params![
-                "exp_a",
-                "experience",
-                r#"{"id":"exp_a","kind":"experience","title":"A","org":"O","dateRange":{"start":"2020-01","end":null},"personas":[],"domains":[],"skills":[],"seniorityLevel":"senior","bullets":[],"updatedAt":"2020-01-01T00:00:00Z"}"#
-            ],
-        )
-        .unwrap();
+        insert_test_block(
+            &conn,
+            "exp_a",
+            "experience",
+            r#"{"id":"exp_a","kind":"experience","title":"A","org":"O","dateRange":{"start":"2020-01","end":null},"personas":[],"domains":[],"skills":[],"seniorityLevel":"senior","bullets":[],"updatedAt":"2020-01-01T00:00:00Z"}"#,
+        );
 
         let v = vec![1.0f32, 0.0];
         conn.execute(
@@ -934,17 +1191,14 @@ mod tests {
         let conn = Connection::open_in_memory().unwrap();
         init_schema(&conn).unwrap();
         for id in ["exp_a", "exp_b", "exp_c"] {
-            conn.execute(
-                "INSERT INTO blocks (id, kind, json, updated_at) VALUES (?1, ?2, ?3, 0)",
-                params![
-                    id,
-                    "experience",
-                    format!(
-                        r#"{{"id":"{id}","kind":"experience","title":"T","org":"O","dateRange":{{"start":"2020-01","end":null}},"personas":[],"domains":[],"skills":[],"seniorityLevel":"senior","bullets":[],"updatedAt":"2020-01-01T00:00:00Z"}}"#
-                    )
-                ],
-            )
-            .unwrap();
+            insert_test_block(
+                &conn,
+                id,
+                "experience",
+                &format!(
+                    r#"{{"id":"{id}","kind":"experience","title":"T","org":"O","dateRange":{{"start":"2020-01","end":null}},"personas":[],"domains":[],"skills":[],"seniorityLevel":"senior","bullets":[],"updatedAt":"2020-01-01T00:00:00Z"}}"#
+                ),
+            );
         }
         let item = |id: &str, model: &str| crate::career_db::EmbeddingItem {
             owner_id: id.into(),
@@ -1018,15 +1272,12 @@ mod tests {
         let conn = Connection::open_in_memory().unwrap();
         init_schema(&conn).unwrap();
 
-        conn.execute(
-            "INSERT INTO blocks (id, kind, json, updated_at) VALUES (?1, ?2, ?3, 0)",
-            params![
-                "exp_v",
-                "experience",
-                r#"{"id":"exp_v","kind":"experience","title":"V","org":"O","dateRange":{"start":"2020-01","end":null},"personas":[],"domains":[],"skills":[],"seniorityLevel":"senior","bullets":[],"updatedAt":"2020-01-01T00:00:00Z"}"#
-            ],
-        )
-        .unwrap();
+        insert_test_block(
+            &conn,
+            "exp_v",
+            "experience",
+            r#"{"id":"exp_v","kind":"experience","title":"V","org":"O","dateRange":{"start":"2020-01","end":null},"personas":[],"domains":[],"skills":[],"seniorityLevel":"senior","bullets":[],"updatedAt":"2020-01-01T00:00:00Z"}"#,
+        );
         conn.execute(
             "INSERT INTO embeddings (owner_id, owner_kind, model, dim, vec) VALUES (?1, ?2, ?3, ?4, ?5)",
             params!["exp_v", "block", "test", 2, pack_f32_le(&[1.0, 0.0])],
@@ -1085,15 +1336,12 @@ mod tests {
         let conn = Connection::open_in_memory().unwrap();
         init_schema(&conn).unwrap();
 
-        conn.execute(
-            "INSERT INTO blocks (id, kind, json, updated_at) VALUES (?1, ?2, ?3, 0)",
-            params![
-                "exp_eq",
-                "experience",
-                r#"{"id":"exp_eq","kind":"experience","title":"T","org":"O","dateRange":{"start":"2020-01","end":null},"personas":[],"domains":[],"skills":[],"seniorityLevel":"senior","bullets":[],"updatedAt":"2020-01-01T00:00:00Z"}"#
-            ],
-        )
-        .unwrap();
+        insert_test_block(
+            &conn,
+            "exp_eq",
+            "experience",
+            r#"{"id":"exp_eq","kind":"experience","title":"T","org":"O","dateRange":{"start":"2020-01","end":null},"personas":[],"domains":[],"skills":[],"seniorityLevel":"senior","bullets":[],"updatedAt":"2020-01-01T00:00:00Z"}"#,
+        );
 
         // Store with canonical model name
         conn.execute(
@@ -1131,5 +1379,455 @@ mod tests {
         .unwrap();
         assert_eq!(hits_canonical.len(), 1);
         assert_eq!(hits_canonical[0].owner_id, "exp_eq");
+    }
+
+    #[test]
+    fn filtered_search_supports_kinds_personas_domains_and_empty_lists() {
+        let _ = ensure_sqlite_vec_registered();
+        let conn = Connection::open_in_memory().unwrap();
+        init_schema(&conn).unwrap();
+
+        insert_test_block(
+            &conn,
+            "blk_match",
+            "experience",
+            r#"{"id":"blk_match","kind":"experience","title":"ML Lead","org":"Acme","dateRange":{"start":"2020-01","end":null},"personas":["ai"],"domains":["mlops"],"skills":[],"seniorityLevel":"staff","bullets":[],"updatedAt":"2020-01-01T00:00:00Z"}"#,
+        );
+        insert_test_block(
+            &conn,
+            "blk_wrong_kind",
+            "project",
+            r#"{"id":"blk_wrong_kind","kind":"project","title":"Side Proj","org":"OSS","dateRange":{"start":"2020-01","end":null},"personas":["ai"],"domains":["mlops"],"skills":[],"seniorityLevel":"staff","bullets":[],"updatedAt":"2020-01-01T00:00:00Z"}"#,
+        );
+        insert_test_block(
+            &conn,
+            "blk_wrong_domain",
+            "experience",
+            r#"{"id":"blk_wrong_domain","kind":"experience","title":"Bio Eng","org":"Lab","dateRange":{"start":"2020-01","end":null},"personas":["ai"],"domains":["genomics"],"skills":[],"seniorityLevel":"staff","bullets":[],"updatedAt":"2020-01-01T00:00:00Z"}"#,
+        );
+
+        let items = [
+            ("blk_match", "block", vec![1.0, 0.0]),
+            ("blk_wrong_kind", "block", vec![1.0, 0.0]),
+            ("blk_wrong_domain", "block", vec![1.0, 0.0]),
+            ("chk_non_block", "chunk", vec![1.0, 0.0]),
+        ];
+        for (id, kind, vec) in items {
+            conn.execute(
+                "INSERT INTO embeddings (owner_id, owner_kind, model, dim, vec) VALUES (?1, ?2, 'test', 2, ?3)",
+                params![id, kind, pack_f32_le(&vec)],
+            )
+            .unwrap();
+        }
+
+        let combined = SearchFilter {
+            owner_kind: None,
+            kinds: Some(vec!["experience".into()]),
+            personas: Some(vec!["ai".into()]),
+            domains: Some(vec!["mlops".into()]),
+            model: Some("test".into()),
+        };
+
+        for hits in [
+            vector_search_ann(&conn, &[1.0, 0.0], 10, &combined, Some("test")).unwrap(),
+            vector_search_brute(&conn, &[1.0, 0.0], 10, &combined, Some("test")).unwrap(),
+        ] {
+            assert_eq!(hits.len(), 1);
+            assert_eq!(hits[0].owner_id, "blk_match");
+        }
+
+        // Empty filter list must match nothing.
+        let empty_personas = SearchFilter {
+            owner_kind: Some("block".into()),
+            personas: Some(vec![]),
+            model: Some("test".into()),
+            ..Default::default()
+        };
+        assert!(
+            vector_search_ann(&conn, &[1.0, 0.0], 10, &empty_personas, Some("test"))
+                .unwrap()
+                .is_empty()
+        );
+        assert!(
+            vector_search_brute(&conn, &[1.0, 0.0], 10, &empty_personas, Some("test"))
+                .unwrap()
+                .is_empty()
+        );
+    }
+
+    #[test]
+    fn bullet_and_fact_search_hydrates_exact_meta_and_skips_orphans() {
+        let _ = ensure_sqlite_vec_registered();
+        let conn = Connection::open_in_memory().unwrap();
+        init_schema(&conn).unwrap();
+
+        insert_test_block(
+            &conn,
+            "exp_1",
+            "experience",
+            r#"{"id":"exp_1","kind":"experience","title":"Staff Eng","org":"Acme","dateRange":{"start":"2020-01","end":null},"personas":["ai","management"],"domains":["mlops"],"skills":[],"seniorityLevel":"staff","bullets":[{"id":"b1","canonical":"Shipped ANN search","variants":{},"metrics":[],"evidenceRefs":[],"locked":false}],"facts":[{"id":"f1","text":"Cut latency 90%","skills":["sqlite"],"metrics":[],"source":"manual","createdAt":"2020-01-01T00:00:00Z"}],"updatedAt":"2020-01-01T00:00:00Z"}"#,
+        );
+
+        for (id, kind, vec) in [
+            ("b_orphan", "bullet", vec![1.0f32, 0.0]),
+            ("b1", "bullet", vec![0.9, 0.1]),
+            ("f_orphan", "fact", vec![1.0, 0.0]),
+            ("f1", "fact", vec![0.9, 0.1]),
+        ] {
+            conn.execute(
+                "INSERT INTO embeddings (owner_id, owner_kind, model, dim, vec) VALUES (?1, ?2, 'test', 2, ?3)",
+                params![id, kind, pack_f32_le(&vec)],
+            )
+            .unwrap();
+        }
+
+        let bullet_filter = SearchFilter {
+            owner_kind: Some("bullet".into()),
+            model: Some("test".into()),
+            ..Default::default()
+        };
+        for hits in [
+            vector_search_ann(&conn, &[1.0, 0.0], 5, &bullet_filter, Some("test")).unwrap(),
+            vector_search_brute(&conn, &[1.0, 0.0], 5, &bullet_filter, Some("test")).unwrap(),
+        ] {
+            assert_eq!(hits.len(), 1);
+            assert_eq!(hits[0].owner_id, "b1");
+            assert_eq!(hits[0].text, "Shipped ANN search");
+            assert_eq!(hits[0].meta["blockId"], "exp_1");
+            assert_eq!(hits[0].meta["title"], "Staff Eng");
+            assert_eq!(hits[0].meta["org"], "Acme");
+            assert_eq!(hits[0].meta["kind"], "experience");
+            assert_eq!(
+                hits[0].meta["personas"],
+                serde_json::json!(["ai", "management"])
+            );
+            assert_eq!(hits[0].meta["domains"], serde_json::json!(["mlops"]));
+            assert_eq!(hits[0].meta["bullet"]["id"], "b1");
+        }
+
+        let fact_filter = SearchFilter {
+            owner_kind: Some("fact".into()),
+            model: Some("test".into()),
+            ..Default::default()
+        };
+        for hits in [
+            vector_search_ann(&conn, &[1.0, 0.0], 5, &fact_filter, Some("test")).unwrap(),
+            vector_search_brute(&conn, &[1.0, 0.0], 5, &fact_filter, Some("test")).unwrap(),
+        ] {
+            assert_eq!(hits.len(), 1);
+            assert_eq!(hits[0].owner_id, "f1");
+            assert_eq!(hits[0].text, "Cut latency 90%");
+            assert_eq!(hits[0].meta["blockId"], "exp_1");
+            assert_eq!(hits[0].meta["fact"]["id"], "f1");
+        }
+    }
+
+    #[test]
+    fn batched_filtering_and_hydration_chunks_above_sqlite_variable_limit() {
+        let conn = Connection::open_in_memory().unwrap();
+        init_schema(&conn).unwrap();
+
+        let count = SQL_IN_CHUNK_SIZE + 150;
+        let mut ids = Vec::with_capacity(count);
+        for i in 0..count {
+            let id = format!("blk_{i}");
+            let json = format!(
+                r#"{{"id":"{id}","kind":"experience","title":"Eng {i}","org":"Org","dateRange":{{"start":"2020-01","end":null}},"personas":["ai"],"domains":["mlops"],"skills":[],"seniorityLevel":"senior","bullets":[],"updatedAt":"2020-01-01T00:00:00Z"}}"#
+            );
+            insert_test_block(&conn, &id, "experience", &json);
+            ids.push(id);
+        }
+
+        let id_refs: Vec<&str> = ids.iter().map(String::as_str).collect();
+        let filter = SearchFilter {
+            kinds: Some(vec!["experience".into()]),
+            personas: Some(vec!["ai".into()]),
+            domains: Some(vec!["mlops".into()]),
+            ..Default::default()
+        };
+        let matched = filter_matching_block_ids(&conn, &id_refs, &filter).unwrap();
+        assert_eq!(matched.len(), count);
+
+        let hydrated = hydrate_blocks_batch(&conn, &id_refs).unwrap();
+        assert_eq!(hydrated.len(), count);
+    }
+
+    #[test]
+    fn explain_query_plan_uses_indexes_for_filtering_and_hydration() {
+        let conn = Connection::open_in_memory().unwrap();
+        init_schema(&conn).unwrap();
+
+        let explain = |sql: &str| -> Vec<String> {
+            let mut stmt = conn.prepare(&format!("EXPLAIN QUERY PLAN {sql}")).unwrap();
+            stmt.query_map([], |r| r.get::<_, String>(3))
+                .unwrap()
+                .map(|r| r.unwrap())
+                .collect()
+        };
+
+        let filter_plan = explain(
+            "SELECT b.id FROM blocks b
+             WHERE b.id IN ('b1', 'b2')
+               AND b.kind IN ('experience')
+               AND EXISTS (SELECT 1 FROM block_tags bt WHERE bt.block_id = b.id AND bt.tag_type = 'persona' AND bt.tag_value IN ('ai'))
+               AND EXISTS (SELECT 1 FROM block_tags bt WHERE bt.block_id = b.id AND bt.tag_type = 'domain' AND bt.tag_value IN ('mlops'))",
+        );
+        let filter_text = filter_plan.join(" | ");
+        assert!(
+            filter_text.contains("SEARCH b USING INDEX")
+                && filter_text.contains("SEARCH bt USING COVERING INDEX"),
+            "expected indexed SEARCH in filter plan, got: {filter_text}"
+        );
+        assert!(
+            !filter_text.contains("SCAN b") && !filter_text.contains("SCAN bt"),
+            "unexpected table SCAN in filter plan: {filter_text}"
+        );
+
+        let bullet_plan = explain(
+            "SELECT c.id, c.block_id, c.canonical, c.bullet_json, b.title, b.org, b.kind
+             FROM block_bullets c
+             JOIN blocks b ON b.id = c.block_id
+             WHERE c.id IN ('bul1', 'bul2')",
+        );
+        let bullet_text = bullet_plan.join(" | ");
+        assert!(
+            bullet_text.contains("SEARCH c USING INDEX")
+                && bullet_text.contains("SEARCH b USING INDEX"),
+            "expected indexed SEARCH in bullet hydration plan, got: {bullet_text}"
+        );
+        assert!(
+            !bullet_text.contains("SCAN c") && !bullet_text.contains("SCAN b"),
+            "unexpected table SCAN in bullet hydration plan: {bullet_text}"
+        );
+
+        let fact_plan = explain(
+            "SELECT c.id, c.block_id, c.text, c.fact_json, b.title, b.org, b.kind
+             FROM block_facts c
+             JOIN blocks b ON b.id = c.block_id
+             WHERE c.id IN ('fac1', 'fac2')",
+        );
+        let fact_text = fact_plan.join(" | ");
+        assert!(
+            fact_text.contains("SEARCH c USING INDEX")
+                && fact_text.contains("SEARCH b USING INDEX"),
+            "expected indexed SEARCH in fact hydration plan, got: {fact_text}"
+        );
+        assert!(
+            !fact_text.contains("SCAN c") && !fact_text.contains("SCAN b"),
+            "unexpected table SCAN in fact hydration plan: {fact_text}"
+        );
+
+        let tags_plan = explain(
+            "SELECT block_id, tag_type, tag_value
+             FROM block_tags
+             WHERE block_id IN ('b1', 'b2')
+             ORDER BY block_id, tag_type, rowid",
+        );
+        let tags_text = tags_plan.join(" | ");
+        assert!(
+            tags_text.contains("SEARCH block_tags USING"),
+            "expected indexed SEARCH in block_tags plan, got: {tags_text}"
+        );
+        assert!(
+            !tags_text.contains("SCAN block_tags"),
+            "unexpected table SCAN in block_tags plan: {tags_text}"
+        );
+    }
+
+    #[test]
+    #[ignore = "benchmark: run with --ignored --nocapture"]
+    fn bench_vector_search_performance() {
+        use crate::career_db::{
+            store_embeddings_blocking, upsert_block_blocking, BlockFact, Bullet, DateRange,
+            EmbeddingItem, ExperienceBlock,
+        };
+        use std::time::Instant;
+
+        let _ = ensure_sqlite_vec_registered();
+        let conn = Connection::open_in_memory().unwrap();
+        init_schema(&conn).unwrap();
+
+        let num_blocks = 300usize;
+        let bullets_per_block = 5usize;
+        let facts_per_block = 5usize;
+        let dim = 32usize;
+
+        let make_vec = |seed: usize| -> Vec<f32> {
+            (0..dim)
+                .map(|d| {
+                    (((seed.wrapping_mul(31) + d.wrapping_mul(17)) % 100) as f32) / 100.0 + 0.01
+                })
+                .collect()
+        };
+
+        let mut embeddings =
+            Vec::with_capacity(num_blocks * (1 + bullets_per_block + facts_per_block));
+        for i in 0..num_blocks {
+            let block_id = format!("blk_{i}");
+            let kind = match i % 3 {
+                0 => "experience",
+                1 => "project",
+                _ => "education",
+            };
+            let personas = if i % 4 == 0 {
+                vec!["ai".to_string(), "management".to_string()]
+            } else if i % 4 == 1 {
+                vec!["life-sciences".to_string()]
+            } else {
+                vec!["management".to_string()]
+            };
+            let domains = if i % 3 == 0 {
+                vec!["mlops".to_string(), "distributed-systems".to_string()]
+            } else {
+                vec!["genomics".to_string()]
+            };
+
+            let bullets: Vec<Bullet> = (0..bullets_per_block)
+                .map(|j| {
+                    let bid = format!("bul_{i}_{j}");
+                    embeddings.push(EmbeddingItem {
+                        owner_id: bid.clone(),
+                        owner_kind: "bullet".into(),
+                        model: "bench-model".into(),
+                        vec: make_vec(i * 100 + j + 1),
+                    });
+                    Bullet {
+                        id: bid,
+                        canonical: format!(
+                            "Delivered scalable ML pipeline {i}-{j} cutting p99 latency by 40%"
+                        ),
+                        variants: serde_json::Map::new(),
+                        metrics: vec![],
+                        evidence_refs: vec![],
+                        locked: false,
+                    }
+                })
+                .collect();
+
+            let facts: Vec<BlockFact> = (0..facts_per_block)
+                .map(|j| {
+                    let fid = format!("fac_{i}_{j}");
+                    embeddings.push(EmbeddingItem {
+                        owner_id: fid.clone(),
+                        owner_kind: "fact".into(),
+                        model: "bench-model".into(),
+                        vec: make_vec(i * 100 + 50 + j),
+                    });
+                    BlockFact {
+                        id: fid,
+                        text: format!("Reduced inference cost by 35% for workload {i}-{j}"),
+                        skills: vec!["rust".into(), "sqlite".into()],
+                        metrics: vec![],
+                        source: "manual".into(),
+                        created_at: "2025-01-01T00:00:00Z".into(),
+                    }
+                })
+                .collect();
+
+            let block = ExperienceBlock {
+                id: block_id.clone(),
+                kind: kind.into(),
+                title: format!("Staff Engineer {i}"),
+                org: format!("Org {i}"),
+                date_range: DateRange {
+                    start: "2022-01".into(),
+                    end: None,
+                },
+                personas,
+                domains,
+                skills: vec![],
+                seniority_level: "staff".into(),
+                location: Some("San Francisco, CA".into()),
+                url: None,
+                url_label: None,
+                extra: None,
+                bullets,
+                facts,
+                notes: Some("Detailed career notes ".repeat(20)),
+                embedding_text: Some(format!("Staff Engineer {i} Org {i} mlops")),
+                updated_at: "1700000000000".into(),
+            };
+            upsert_block_blocking(&conn, &block).unwrap();
+            embeddings.push(EmbeddingItem {
+                owner_id: block_id,
+                owner_kind: "block".into(),
+                model: "bench-model".into(),
+                vec: make_vec(i + 1),
+            });
+        }
+        store_embeddings_blocking(&conn, &embeddings).unwrap();
+
+        let query = make_vec(7);
+        let block_filter = SearchFilter {
+            owner_kind: Some("block".into()),
+            personas: Some(vec!["ai".into()]),
+            domains: Some(vec!["mlops".into()]),
+            kinds: Some(vec!["experience".into()]),
+            model: Some("bench-model".into()),
+        };
+        let bullet_filter = SearchFilter {
+            owner_kind: Some("bullet".into()),
+            model: Some("bench-model".into()),
+            ..Default::default()
+        };
+        let fact_filter = SearchFilter {
+            owner_kind: Some("fact".into()),
+            model: Some("bench-model".into()),
+            ..Default::default()
+        };
+
+        // Warmup
+        let _ = vector_search_ann(&conn, &query, 10, &block_filter, Some("bench-model")).unwrap();
+        let _ = vector_search_brute(&conn, &query, 10, &block_filter, Some("bench-model")).unwrap();
+        let _ = vector_search_ann(&conn, &query, 20, &bullet_filter, Some("bench-model")).unwrap();
+        let _ =
+            vector_search_brute(&conn, &query, 20, &bullet_filter, Some("bench-model")).unwrap();
+        let _ = vector_search_ann(&conn, &query, 20, &fact_filter, Some("bench-model")).unwrap();
+        let _ = vector_search_brute(&conn, &query, 20, &fact_filter, Some("bench-model")).unwrap();
+
+        let iters = 20usize;
+        let bench = |name: &str, f: &dyn Fn() -> usize| {
+            let start = Instant::now();
+            let mut total_hits = 0usize;
+            for _ in 0..iters {
+                total_hits += f();
+            }
+            let avg_ms = start.elapsed().as_secs_f64() * 1000.0 / (iters as f64);
+            println!(
+                "BENCH {name}: avg={avg_ms:.3} ms/op (iters={iters}, hits_per_op={})",
+                total_hits / iters
+            );
+        };
+
+        bench("ann_filtered_blocks_k10", &|| {
+            vector_search_ann(&conn, &query, 10, &block_filter, Some("bench-model"))
+                .unwrap()
+                .len()
+        });
+        bench("brute_filtered_blocks_k10", &|| {
+            vector_search_brute(&conn, &query, 10, &block_filter, Some("bench-model"))
+                .unwrap()
+                .len()
+        });
+        bench("ann_bullets_k20", &|| {
+            vector_search_ann(&conn, &query, 20, &bullet_filter, Some("bench-model"))
+                .unwrap()
+                .len()
+        });
+        bench("brute_bullets_k20", &|| {
+            vector_search_brute(&conn, &query, 20, &bullet_filter, Some("bench-model"))
+                .unwrap()
+                .len()
+        });
+        bench("ann_facts_k20", &|| {
+            vector_search_ann(&conn, &query, 20, &fact_filter, Some("bench-model"))
+                .unwrap()
+                .len()
+        });
+        bench("brute_facts_k20", &|| {
+            vector_search_brute(&conn, &query, 20, &fact_filter, Some("bench-model"))
+                .unwrap()
+                .len()
+        });
     }
 }

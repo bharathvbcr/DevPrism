@@ -1,6 +1,7 @@
 import {
   useState,
   useCallback,
+  useId,
   useMemo,
   useRef,
   useEffect,
@@ -568,6 +569,7 @@ export function Sidebar({
   onSectionChange,
 }: SidebarProps) {
   const appVersion = useAppVersion();
+  const projectRenameDescId = useId();
   const files = useDocumentStore((s) => s.files);
   const activeFileId = useDocumentStore((s) => s.activeFileId);
   const setActiveFile = useDocumentStore((s) => s.setActiveFile);
@@ -1651,7 +1653,7 @@ export function Sidebar({
                     ? "Rename project folder"
                     : undefined
               }
-              aria-label="Rename project folder"
+              aria-describedby={projectRenameDescId}
             >
               <span className="block truncate">{projectName}</span>
             </button>
@@ -1666,6 +1668,9 @@ export function Sidebar({
               />
             </div>
           </div>
+          <span id={projectRenameDescId} className="sr-only">
+            Rename project folder
+          </span>
 
           {/* Space-specific features (tailored versions, quick actions) */}
           <SpaceFeaturesBar />

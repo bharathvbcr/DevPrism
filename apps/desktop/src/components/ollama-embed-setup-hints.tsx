@@ -1,4 +1,4 @@
-import { type FC, useState } from "react";
+import { type FC, useId, useState } from "react";
 import {
   CopyIcon,
   DownloadIcon,
@@ -32,6 +32,7 @@ export const OllamaEmbedSetupHints: FC<{
   );
   const model = FALLBACK_EMBED_MODEL;
   const [copyError, setCopyError] = useState<string | null>(null);
+  const copyDescId = useId();
 
   const copyCommand = async (command: string) => {
     setCopyError(null);
@@ -95,7 +96,7 @@ export const OllamaEmbedSetupHints: FC<{
         <button
           type="button"
           disabled={!connected || pulling}
-          aria-label={`Copy pull command for ${model.label}`}
+          aria-describedby={copyDescId}
           className={cn(
             "flex min-w-0 flex-1 items-center gap-2 rounded px-2 py-1.5 text-left transition-colors",
             connected && !pulling ? "hover:bg-muted/60" : "opacity-60",
@@ -112,6 +113,9 @@ export const OllamaEmbedSetupHints: FC<{
           </div>
           <CopyIcon className="size-3.5 shrink-0 text-muted-foreground" />
         </button>
+        <span id={copyDescId} className="sr-only">
+          Copy pull command for {model.label}
+        </span>
         {connected && (
           <button
             type="button"

@@ -516,21 +516,26 @@ pub fn agent_compile_project(
         }
     };
 
-    let project_str = project_dir.to_string_lossy();
-    let work_dir = persistent_build_dir(&project_str);
+    let (work_dir, is_reuse) = match prepare_persistent_build_dir(project_dir) {
+        Ok(res) => res,
+        Err(summary) => {
+            return AgentCompileResult {
+                success: false,
+                main_file: main_rel.clone(),
+                errors: vec![],
+                summary,
+            }
+        }
+    };
     let main_tex_path = work_dir.join(&main_rel);
 
-    if let Err(e) = (|| {
-        if work_dir.exists() {
-            sync_source_files(project_dir, &work_dir)
-                .map_err(|e| format!("Failed to sync project: {}", e))
-        } else {
-            std::fs::create_dir_all(&work_dir)
-                .map_err(|e| format!("Failed to create build dir: {}", e))?;
-            copy_dir_recursive(project_dir, &work_dir)
-                .map_err(|e| format!("Failed to copy project: {}", e))
-        }
-    })() {
+    if let Err(e) = if is_reuse {
+        sync_source_files(project_dir, &work_dir)
+            .map_err(|e| format!("Failed to sync project: {}", e))
+    } else {
+        copy_dir_recursive(project_dir, &work_dir)
+            .map_err(|e| format!("Failed to copy project: {}", e))
+    } {
         return AgentCompileResult {
             success: false,
             main_file: main_rel.clone(),
@@ -1121,6 +1126,21 @@ fn copy_dir_recursive(src: &Path, dst: &Path) -> std::io::Result<()> {
 /// * recreating a file symlink as a link would hand the TeX engine an
 ///   arbitrary-read primitive; copying through it would pull outside-project
 ///   bytes into the build dir.
+fn reject_symlink_dst(dst: &Path) -> std::io::Result<()> {
+    match std::fs::symlink_metadata(dst) {
+        Ok(meta) if meta.file_type().is_symlink() => Err(std::io::Error::new(
+            std::io::ErrorKind::InvalidInput,
+            format!(
+                "refusing to use symlinked destination directory: {}",
+                dst.display()
+            ),
+        )),
+        Ok(_) => Ok(()),
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(()),
+        Err(e) => Err(e),
+    }
+}
+
 fn copy_dir_recursive_at(src: &Path, dst: &Path, depth: usize) -> std::io::Result<()> {
     if depth > MAX_COPY_DEPTH {
         return Err(std::io::Error::new(
@@ -1131,6 +1151,7 @@ fn copy_dir_recursive_at(src: &Path, dst: &Path, depth: usize) -> std::io::Resul
             ),
         ));
     }
+    reject_symlink_dst(dst)?;
     if !dst.exists() {
         std::fs::create_dir_all(dst)?;
     }
@@ -1213,15 +1234,16 @@ fn is_generated_artifact(path: &Path) -> bool {
 /// outside the build dir. Depth-capped for the same reason as the copy.
 #[allow(dead_code)]
 fn prune_orphans(src: &Path, dst: &Path) {
-    prune_orphans_at(src, dst, 0)
+    let _ = prune_orphans_at(src, dst, 0);
 }
 
-fn prune_orphans_at(src: &Path, dst: &Path, depth: usize) {
+fn prune_orphans_at(src: &Path, dst: &Path, depth: usize) -> std::io::Result<()> {
     if depth > MAX_COPY_DEPTH {
-        return;
+        return Ok(());
     }
+    reject_symlink_dst(dst)?;
     let Ok(entries) = std::fs::read_dir(dst) else {
-        return;
+        return Ok(());
     };
     for entry in entries.flatten() {
         let dst_path = entry.path();
@@ -1239,7 +1261,7 @@ fn prune_orphans_at(src: &Path, dst: &Path, depth: usize) {
                 .map(|m| m.is_dir())
                 .unwrap_or(false)
             {
-                prune_orphans_at(&src_path, &dst_path, depth + 1);
+                prune_orphans_at(&src_path, &dst_path, depth + 1)?;
             } else {
                 let _ = std::fs::remove_dir_all(&dst_path);
             }
@@ -1247,6 +1269,7 @@ fn prune_orphans_at(src: &Path, dst: &Path, depth: usize) {
             let _ = std::fs::remove_file(&dst_path);
         }
     }
+    Ok(())
 }
 
 fn sync_source_files(src: &Path, dst: &Path) -> std::io::Result<()> {
@@ -1263,10 +1286,11 @@ fn sync_source_files_at(src: &Path, dst: &Path, depth: usize) -> std::io::Result
             ),
         ));
     }
+    reject_symlink_dst(dst)?;
     if !dst.exists() {
         std::fs::create_dir_all(dst)?;
     }
-    prune_orphans_at(src, dst, depth);
+    prune_orphans_at(src, dst, depth)?;
     for entry in std::fs::read_dir(src)? {
         let entry = entry?;
         let src_path = entry.path();
@@ -1351,8 +1375,76 @@ fn sync_source_files_at(src: &Path, dst: &Path, depth: usize) -> std::io::Result
 
 /// Persistent build directory inside the project.
 /// Stored in `<project>/.prism/build/` — hidden from file tree (dot-prefix is filtered).
+#[cfg(test)]
 fn persistent_build_dir(project_dir: &str) -> PathBuf {
     PathBuf::from(project_dir).join(".prism").join("build")
+}
+
+/// Validate, confine, and ensure `<project>/.prism/build` exists without
+/// following symlinks.
+///
+/// Rejects symlinks (including dangling links) and non-directory entries at
+/// `.prism` or `.prism/build`, verifies the target stays confined to the
+/// canonical project root, and creates any missing components with
+/// `ensure_dir_nofollow`. Returns `(work_dir, is_reuse)`.
+fn prepare_persistent_build_dir(project_dir: &Path) -> Result<(PathBuf, bool), String> {
+    let prism_dir = project_dir.join(".prism");
+    let build_dir = prism_dir.join("build");
+
+    let is_reuse = match std::fs::symlink_metadata(&prism_dir) {
+        Ok(meta) if meta.file_type().is_symlink() => {
+            return Err(format!(
+                "Refusing to compile: build directory parent is a symlink ({}).",
+                prism_dir.display()
+            ));
+        }
+        Ok(meta) if !meta.file_type().is_dir() => {
+            return Err(format!(
+                "Refusing to compile: build directory parent is not a directory ({}).",
+                prism_dir.display()
+            ));
+        }
+        Ok(_) => match std::fs::symlink_metadata(&build_dir) {
+            Ok(meta) if meta.file_type().is_symlink() => {
+                return Err(format!(
+                    "Refusing to compile: build directory is a symlink ({}).",
+                    build_dir.display()
+                ));
+            }
+            Ok(meta) if !meta.file_type().is_dir() => {
+                return Err(format!(
+                    "Refusing to compile: build directory path is not a directory ({}).",
+                    build_dir.display()
+                ));
+            }
+            Ok(_) => true,
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => false,
+            Err(e) => {
+                return Err(format!(
+                    "Failed to inspect build directory ({}): {e}",
+                    build_dir.display()
+                ));
+            }
+        },
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => false,
+        Err(e) => {
+            return Err(format!(
+                "Failed to inspect build directory parent ({}): {e}",
+                prism_dir.display()
+            ));
+        }
+    };
+
+    let work_dir = crate::plugins::path_guard::confine(project_dir, ".prism/build")
+        .map_err(|e| format!("Invalid build directory: {e}"))?;
+
+    let canonical_root = std::fs::canonicalize(project_dir)
+        .map_err(|e| format!("Failed to resolve project directory: {e}"))?;
+    let canonical_build_dir = canonical_root.join(".prism").join("build");
+    crate::plugins::path_guard::ensure_dir_nofollow(&canonical_build_dir)
+        .map_err(|e| format!("Failed to prepare build dir: {e}"))?;
+
+    Ok((work_dir, is_reuse))
 }
 
 // --- Thread priority ---
@@ -2758,27 +2850,24 @@ async fn compile_latex_inner(
         .to_string();
 
     // Set up build directory (offload blocking I/O to avoid starving the async runtime)
-    let work_dir = persistent_build_dir(&project_dir);
-    let is_reuse = work_dir.exists();
-
-    {
-        let work_dir = work_dir.clone();
+    let (work_dir, is_reuse) = {
         let project_dir = project_dir.clone();
         tokio::task::spawn_blocking(move || {
+            let project_path = Path::new(&project_dir);
+            let (work_dir, is_reuse) = prepare_persistent_build_dir(project_path)?;
             if is_reuse {
-                sync_source_files(Path::new(&project_dir), &work_dir)
-                    .map_err(|e| format!("Failed to sync project: {}", e))
+                sync_source_files(project_path, &work_dir)
+                    .map_err(|e| format!("Failed to sync project: {}", e))?;
             } else {
-                std::fs::create_dir_all(&work_dir)
-                    .map_err(|e| format!("Failed to create build dir: {}", e))?;
-                copy_dir_recursive(Path::new(&project_dir), &work_dir)
-                    .map_err(|e| format!("Failed to copy project: {}", e))
+                copy_dir_recursive(project_path, &work_dir)
+                    .map_err(|e| format!("Failed to copy project: {}", e))?;
             }
+            Ok::<(PathBuf, bool), String>((work_dir, is_reuse))
         })
         .await
         .map_err(|e| CompileFail::new("n/a", format!("File sync task panicked: {e}")))?
-        .map_err(|e| CompileFail::new("n/a", e))?;
-    }
+        .map_err(|e| CompileFail::new("n/a", e))?
+    };
 
     eprintln!(
         "[latex] +{:.0}ms {} ({}, backend={})",
@@ -4714,5 +4803,164 @@ Postamble:
         let result = std::fs::remove_file(&pdf_path);
         // It's an error but we ignore it with let _ =
         assert!(result.is_err());
+    }
+
+    // --- prepare_persistent_build_dir & symlinked destination confinement ---
+
+    #[test]
+    fn prepare_persistent_build_dir_creates_and_reuses_normal_dir() {
+        let project = tempfile::tempdir().unwrap();
+        std::fs::write(project.path().join("main.tex"), "hello").unwrap();
+
+        let (work_dir, is_reuse) = prepare_persistent_build_dir(project.path()).unwrap();
+        assert!(!is_reuse, "first call should report fresh build dir");
+        assert!(work_dir.is_dir());
+        assert_eq!(work_dir, project.path().join(".prism").join("build"));
+
+        copy_dir_recursive(project.path(), &work_dir).unwrap();
+        assert!(work_dir.join("main.tex").exists());
+
+        let (work_dir2, is_reuse2) = prepare_persistent_build_dir(project.path()).unwrap();
+        assert!(is_reuse2, "second call should reuse existing build dir");
+        assert_eq!(work_dir2, work_dir);
+
+        sync_source_files(project.path(), &work_dir2).unwrap();
+        assert!(work_dir2.join("main.tex").exists());
+    }
+
+    #[test]
+    fn prepare_persistent_build_dir_rejects_non_directory_entries() {
+        let project = tempfile::tempdir().unwrap();
+        std::fs::write(project.path().join(".prism"), "not a dir").unwrap();
+        let err = prepare_persistent_build_dir(project.path())
+            .expect_err("file at .prism must be rejected");
+        assert!(
+            err.contains("not a directory"),
+            "unexpected error for file .prism: {err}"
+        );
+
+        let project2 = tempfile::tempdir().unwrap();
+        std::fs::create_dir_all(project2.path().join(".prism")).unwrap();
+        std::fs::write(
+            project2.path().join(".prism").join("build"),
+            "not a dir either",
+        )
+        .unwrap();
+        let err2 = prepare_persistent_build_dir(project2.path())
+            .expect_err("file at .prism/build must be rejected");
+        assert!(
+            err2.contains("not a directory"),
+            "unexpected error for file .prism/build: {err2}"
+        );
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn prepare_persistent_build_dir_rejects_symlinked_build_dir() {
+        let project = tempfile::tempdir().unwrap();
+        let outside = tempfile::tempdir().unwrap();
+        std::fs::create_dir_all(project.path().join(".prism")).unwrap();
+        std::fs::create_dir_all(outside.path().join("canary_subdir")).unwrap();
+        std::fs::write(
+            project.path().join("main.tex"),
+            "\\documentclass{article}\\begin{document}x\\end{document}",
+        )
+        .unwrap();
+        std::fs::write(outside.path().join("canary.txt"), "canary_file_intact\n").unwrap();
+        std::fs::write(
+            outside.path().join("canary_subdir").join("keep.txt"),
+            "canary_subdir_intact\n",
+        )
+        .unwrap();
+        std::os::unix::fs::symlink(outside.path(), project.path().join(".prism").join("build"))
+            .unwrap();
+
+        let err = prepare_persistent_build_dir(project.path())
+            .expect_err("symlinked .prism/build must be rejected");
+        assert!(err.contains("symlink"), "unexpected error: {err}");
+
+        let res = agent_compile_project(project.path(), "main.tex", true);
+        assert!(
+            !res.success,
+            "compile must fail when .prism/build is a symlink"
+        );
+        assert!(
+            res.summary.contains("symlink"),
+            "unexpected summary: {}",
+            res.summary
+        );
+        assert!(outside.path().join("canary.txt").exists());
+        assert!(outside
+            .path()
+            .join("canary_subdir")
+            .join("keep.txt")
+            .exists());
+        assert!(!outside.path().join("main.tex").exists());
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn prepare_persistent_build_dir_rejects_symlinked_prism_parent() {
+        let project = tempfile::tempdir().unwrap();
+        let outside = tempfile::tempdir().unwrap();
+        std::fs::write(project.path().join("main.tex"), "doc").unwrap();
+        std::fs::write(outside.path().join("canary.txt"), "keep").unwrap();
+        std::os::unix::fs::symlink(outside.path(), project.path().join(".prism")).unwrap();
+
+        let err = prepare_persistent_build_dir(project.path())
+            .expect_err("symlinked .prism parent must be rejected");
+        assert!(err.contains("symlink"), "unexpected error: {err}");
+
+        let res = agent_compile_project(project.path(), "main.tex", true);
+        assert!(!res.success, "compile must fail when .prism is a symlink");
+        assert!(outside.path().join("canary.txt").exists());
+        assert!(!outside.path().join("build").exists());
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn prepare_persistent_build_dir_rejects_dangling_build_symlink() {
+        let project = tempfile::tempdir().unwrap();
+        let missing_target = tempfile::tempdir().unwrap();
+        let dangling_target = missing_target.path().join("does-not-exist");
+        std::fs::create_dir_all(project.path().join(".prism")).unwrap();
+        std::fs::write(project.path().join("main.tex"), "doc").unwrap();
+        let build_link = project.path().join(".prism").join("build");
+        std::os::unix::fs::symlink(&dangling_target, &build_link).unwrap();
+
+        // Confirm Path::exists() is false while symlink_metadata succeeds.
+        assert!(!build_link.exists());
+        assert!(std::fs::symlink_metadata(&build_link).is_ok());
+
+        let err = prepare_persistent_build_dir(project.path())
+            .expect_err("dangling .prism/build symlink must be rejected");
+        assert!(err.contains("symlink"), "unexpected error: {err}");
+
+        // The dangling symlink must not have been unlinked or materialized.
+        assert!(std::fs::symlink_metadata(&build_link)
+            .unwrap()
+            .file_type()
+            .is_symlink());
+        assert!(!dangling_target.exists());
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn sync_copy_and_prune_reject_symlinked_dst_directly() {
+        let src = tempfile::tempdir().unwrap();
+        let outside = tempfile::tempdir().unwrap();
+        let holder = tempfile::tempdir().unwrap();
+        std::fs::write(src.path().join("main.tex"), "doc").unwrap();
+        std::fs::write(outside.path().join("canary.txt"), "keep").unwrap();
+
+        let dst_link = holder.path().join("build-link");
+        std::os::unix::fs::symlink(outside.path(), &dst_link).unwrap();
+
+        assert!(copy_dir_recursive_at(src.path(), &dst_link, 0).is_err());
+        assert!(sync_source_files_at(src.path(), &dst_link, 0).is_err());
+        assert!(prune_orphans_at(src.path(), &dst_link, 0).is_err());
+
+        assert!(outside.path().join("canary.txt").exists());
+        assert!(!outside.path().join("main.tex").exists());
     }
 }

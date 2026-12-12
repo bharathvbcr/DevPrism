@@ -236,16 +236,23 @@ export const OutlinePanel: React.FC<{ className?: string }> = ({
               }
               className="size-6 p-0 text-muted-foreground hover:text-foreground"
               title={collapsedIds.size === 0 ? "Collapse All" : "Expand All"}
+              aria-label={
+                collapsedIds.size === 0 ? "Collapse All" : "Expand All"
+              }
             >
-              <ChevronsUpDownIcon className="size-3.5" />
+              <ChevronsUpDownIcon aria-hidden="true" className="size-3.5" />
             </Button>
           </div>
         </div>
 
         {/* Search input */}
         <div className="relative flex items-center">
-          <SearchIcon className="pointer-events-none absolute left-2 size-3 text-muted-foreground" />
+          <SearchIcon
+            aria-hidden="true"
+            className="pointer-events-none absolute left-2 size-3 text-muted-foreground"
+          />
           <Input
+            aria-label="Filter headings"
             value={search}
             onChange={(e) => setSearch(e.target.value)}
             placeholder="Filter headings..."
@@ -254,10 +261,11 @@ export const OutlinePanel: React.FC<{ className?: string }> = ({
           {search && (
             <button
               type="button"
+              aria-label="Clear heading filter"
               onClick={() => setSearch("")}
-              className="absolute right-1 text-muted-foreground hover:text-foreground"
+              className="absolute right-1 rounded-sm text-muted-foreground hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/50"
             >
-              <XIcon className="size-3" />
+              <XIcon aria-hidden="true" className="size-3" />
             </button>
           )}
         </div>

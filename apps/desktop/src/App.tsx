@@ -283,6 +283,7 @@ export function App({ onReady }: { onReady?: () => void }) {
   const projectRoot = useDocumentStore((s) => s.projectRoot);
   const careerOpen = useCareerStore((s) => s.careerOpen);
   const [showDebug, setShowDebug] = useState(false);
+  const debugDialogRef = useRef<HTMLDivElement>(null);
 
   // Register global keyboard shortcuts (Cmd+S, Cmd+N) at the app level
   useKeyboardShortcuts();
@@ -329,6 +330,70 @@ export function App({ onReady }: { onReady?: () => void }) {
     return () => window.removeEventListener("toggle-debug-panel", handler);
   }, []);
 
+  // Manage focus placement, Tab trapping, Escape dismissal, and focus restoration for Debug Panel
+  useEffect(() => {
+    if (!showDebug) return;
+
+    const previouslyFocused =
+      document.activeElement instanceof HTMLElement
+        ? document.activeElement
+        : null;
+    debugDialogRef.current?.focus();
+
+    const handleKeyDown = (e: KeyboardEvent) => {
+      if (e.key === "Escape") {
+        e.preventDefault();
+        e.stopPropagation();
+        setShowDebug(false);
+        return;
+      }
+      if (e.key !== "Tab") return;
+
+      const root = debugDialogRef.current;
+      if (!root) return;
+      const focusable = Array.from(
+        root.querySelectorAll<HTMLElement>(
+          'a[href], button:not([disabled]), input:not([disabled]), textarea:not([disabled]), select:not([disabled]), [tabindex]:not([tabindex="-1"])',
+        ),
+      ).filter(
+        (el) =>
+          el.tabIndex >= 0 &&
+          el.getAttribute("aria-hidden") !== "true" &&
+          !el.closest("[hidden], [inert]") &&
+          getComputedStyle(el).display !== "none" &&
+          getComputedStyle(el).visibility !== "hidden",
+      );
+
+      if (focusable.length === 0) {
+        e.preventDefault();
+        root.focus();
+        return;
+      }
+
+      const first = focusable[0];
+      const last = focusable[focusable.length - 1];
+      const active = document.activeElement as HTMLElement | null;
+
+      if (e.shiftKey) {
+        if (active === first || !active || !focusable.includes(active)) {
+          e.preventDefault();
+          last.focus();
+        }
+      } else if (active === last || !active || !focusable.includes(active)) {
+        e.preventDefault();
+        first.focus();
+      }
+    };
+
+    document.addEventListener("keydown", handleKeyDown, true);
+    return () => {
+      document.removeEventListener("keydown", handleKeyDown, true);
+      if (previouslyFocused?.isConnected) {
+        previouslyFocused.focus();
+      }
+    };
+  }, [showDebug]);
+
   return (
     <ErrorBoundary FallbackComponent={ErrorFallback}>
       <ThemeProvider
@@ -366,14 +431,25 @@ export function App({ onReady }: { onReady?: () => void }) {
           {showDebug && (
             <div className="fixed inset-0 z-[9998] flex items-end justify-center">
               <div
+                aria-hidden="true"
                 className="absolute inset-0 bg-scrim/20"
                 onClick={() => setShowDebug(false)}
               />
-              <div className="relative h-[60vh] w-full border-border border-t bg-background shadow-lg">
+              <div
+                ref={debugDialogRef}
+                role="dialog"
+                aria-modal="true"
+                aria-labelledby="debug-panel-title"
+                tabIndex={-1}
+                className="relative h-[60vh] w-full border-border border-t bg-background shadow-lg focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/50 focus-visible:ring-inset"
+              >
                 <div className="flex h-8 items-center justify-between border-border border-b bg-muted/50 px-3">
-                  <span className="font-medium text-xs">Debug Panel</span>
+                  <span id="debug-panel-title" className="font-medium text-xs">
+                    Debug Panel
+                  </span>
                   <button
-                    className="text-muted-foreground text-xs hover:text-foreground"
+                    type="button"
+                    className="rounded-sm text-muted-foreground text-xs hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/50"
                     onClick={() => setShowDebug(false)}
                   >
                     Close (Ctrl+Shift+D)

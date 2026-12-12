@@ -19,6 +19,7 @@ const LEVEL_COLORS: Record<LogLevel, string> = {
 };
 
 type Tab = "logs" | "system" | "visibility";
+const DEBUG_TABS: Tab[] = ["logs", "system", "visibility"];
 
 export function DebugPage() {
   const [tab, setTab] = useState<Tab>("logs");
@@ -30,6 +31,11 @@ export function DebugPage() {
   const [copied, setCopied] = useState(false);
   const logEndRef = useRef<HTMLDivElement>(null);
   const logContainerRef = useRef<HTMLDivElement>(null);
+  const tabRefs = useRef<Record<Tab, HTMLButtonElement | null>>({
+    logs: null,
+    system: null,
+    visibility: null,
+  });
 
   const version = useLogStore((s) => s.version);
   const store = useLogStore.getState();
@@ -120,13 +126,45 @@ export function DebugPage() {
       </div>
 
       {/* Tab bar */}
-      <div className="flex gap-1 border-b px-4">
-        {(["logs", "system", "visibility"] as Tab[]).map((t) => (
+      <div
+        role="tablist"
+        aria-label="Debug sections"
+        className="flex gap-1 border-b px-4"
+      >
+        {DEBUG_TABS.map((t, index) => (
           <button
             key={t}
+            ref={(el) => {
+              tabRefs.current[t] = el;
+            }}
+            id={`debug-tab-${t}`}
             type="button"
+            role="tab"
+            aria-selected={tab === t}
+            aria-controls={`debug-tabpanel-${t}`}
+            tabIndex={tab === t ? 0 : -1}
             onClick={() => setTab(t)}
-            className={`border-b-2 px-3 py-1.5 font-medium text-xs capitalize transition-colors ${
+            onKeyDown={(e) => {
+              let nextTab: Tab | null = null;
+              if (e.key === "ArrowRight") {
+                nextTab = DEBUG_TABS[(index + 1) % DEBUG_TABS.length];
+              } else if (e.key === "ArrowLeft") {
+                nextTab =
+                  DEBUG_TABS[
+                    (index - 1 + DEBUG_TABS.length) % DEBUG_TABS.length
+                  ];
+              } else if (e.key === "Home") {
+                nextTab = DEBUG_TABS[0];
+              } else if (e.key === "End") {
+                nextTab = DEBUG_TABS[DEBUG_TABS.length - 1];
+              }
+              if (nextTab) {
+                e.preventDefault();
+                setTab(nextTab);
+                tabRefs.current[nextTab]?.focus();
+              }
+            }}
+            className={`border-b-2 px-3 py-1.5 font-medium text-xs capitalize transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/50 ${
               tab === t
                 ? "border-primary text-foreground"
                 : "border-transparent text-muted-foreground hover:text-foreground"
@@ -138,11 +176,17 @@ export function DebugPage() {
       </div>
 
       {/* Tab content */}
-      <div className="flex-1 overflow-hidden px-4 py-2">
+      <div
+        id={`debug-tabpanel-${tab}`}
+        role="tabpanel"
+        aria-labelledby={`debug-tab-${tab}`}
+        className="flex-1 overflow-hidden px-4 py-2"
+      >
         {tab === "logs" && (
           <div className="flex h-full flex-col gap-2">
             <div className="flex gap-2">
               <select
+                aria-label="Filter by log level"
                 value={levelFilter}
                 onChange={(e) =>
                   setLevelFilter(e.target.value as LogLevel | "all")
@@ -156,6 +200,7 @@ export function DebugPage() {
                 <option value="error">Error</option>
               </select>
               <select
+                aria-label="Filter by log source"
                 value={sourceFilter}
                 onChange={(e) => setSourceFilter(e.target.value)}
                 className="rounded border bg-background px-2 py-1 text-xs"
@@ -169,6 +214,7 @@ export function DebugPage() {
               </select>
               <input
                 type="text"
+                aria-label="Search logs"
                 placeholder="Search..."
                 value={search}
                 onChange={(e) => setSearch(e.target.value)}
@@ -178,9 +224,10 @@ export function DebugPage() {
                 type="button"
                 onClick={store.clear}
                 title="Clear logs"
-                className="rounded border p-1 text-muted-foreground hover:text-foreground"
+                aria-label="Clear logs"
+                className="rounded border p-1 text-muted-foreground hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/50"
               >
-                <TrashIcon className="size-3.5" />
+                <TrashIcon aria-hidden="true" className="size-3.5" />
               </button>
             </div>
 

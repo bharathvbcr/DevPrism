@@ -282,7 +282,7 @@ export function SessionSelector({ hidden = false }: { hidden?: boolean }) {
             </DialogDescription>
           </DialogHeader>
           {deleteError && (
-            <p className="rounded-md border border-destructive/30 bg-destructive/10 px-3 py-2 text-destructive text-xs">
+            <p className="rounded-md border border-destructive/30 bg-destructive/10 px-3 py-2 text-destructive-text text-xs">
               {deleteError}
             </p>
           )}

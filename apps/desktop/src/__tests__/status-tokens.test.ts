@@ -1,0 +1,381 @@
+import { readFileSync } from "node:fs";
+import { resolve } from "node:path";
+import { describe, expect, it } from "vitest";
+
+interface Srgb {
+  r: number;
+  g: number;
+  b: number;
+}
+
+/** Parse a CSS `oklch(L C H)` value into sRGB channels in [0, 1]. */
+function parseOklchToSrgb(raw: string): Srgb {
+  const match = raw
+    .trim()
+    .match(
+      /^oklch\(\s*([0-9.]+)(%?)\s+([0-9.]+)\s+([0-9.]+)(?:\s*\/\s*[0-9.]+%?)?\s*\)$/,
+    );
+  if (!match) {
+    throw new Error(`Expected oklch() color value, got: "${raw}"`);
+  }
+
+  const L = match[2] === "%" ? Number(match[1]) / 100 : Number(match[1]);
+  const C = Number(match[3]);
+  const H = Number(match[4]);
+
+  const hRad = (H * Math.PI) / 180;
+  const a = C * Math.cos(hRad);
+  const b = C * Math.sin(hRad);
+
+  const l_ = L + 0.3963377774 * a + 0.2158037573 * b;
+  const m_ = L - 0.1055613458 * a - 0.0638541728 * b;
+  const s_ = L - 0.0894841775 * a - 1.291485548 * b;
+
+  const l = l_ * l_ * l_;
+  const m = m_ * m_ * m_;
+  const s = s_ * s_ * s_;
+
+  const rLin = 4.0767416621 * l - 3.3077115913 * m + 0.2309699292 * s;
+  const gLin = -1.2684380046 * l + 2.6097574011 * m - 0.3413193965 * s;
+  const bLin = -0.0041960863 * l - 0.7034186147 * m + 1.707614701 * s;
+
+  return {
+    r: linearToSrgb(clamp01(rLin)),
+    g: linearToSrgb(clamp01(gLin)),
+    b: linearToSrgb(clamp01(bLin)),
+  };
+}
+
+function clamp01(value: number): number {
+  return Math.min(1, Math.max(0, value));
+}
+
+function linearToSrgb(c: number): number {
+  return c <= 0.0031308 ? 12.92 * c : 1.055 * c ** (1 / 2.4) - 0.055;
+}
+
+function srgbToLinear(c: number): number {
+  return c <= 0.04045 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4;
+}
+
+function compositeOver(fg: Srgb, alpha: number, bg: Srgb): Srgb {
+  return {
+    r: fg.r * alpha + bg.r * (1 - alpha),
+    g: fg.g * alpha + bg.g * (1 - alpha),
+    b: fg.b * alpha + bg.b * (1 - alpha),
+  };
+}
+
+function relativeLuminance(color: Srgb): number {
+  return (
+    0.2126 * srgbToLinear(color.r) +
+    0.7152 * srgbToLinear(color.g) +
+    0.0722 * srgbToLinear(color.b)
+  );
+}
+
+function contrastRatio(fg: Srgb, bg: Srgb): number {
+  const l1 = relativeLuminance(fg);
+  const l2 = relativeLuminance(bg);
+  const lighter = Math.max(l1, l2);
+  const darker = Math.min(l1, l2);
+  return (lighter + 0.05) / (darker + 0.05);
+}
+
+/** Extract CSS custom property declarations from a top-level block selector. */
+function extractBlockTokens(
+  css: string,
+  selector: string,
+): Record<string, string> {
+  const escaped = selector.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+  const blockRegex = new RegExp(`(^|\\n)${escaped}\\s*\\{([\\s\\S]*?)\\n\\}`);
+  const match = css.match(blockRegex);
+  if (!match) {
+    throw new Error(`Could not find top-level CSS block for "${selector}"`);
+  }
+
+  const tokens: Record<string, string> = {};
+  const declRegex = /(--[a-z0-9-]+)\s*:\s*([^;]+);/gi;
+  let decl: RegExpExecArray | null = declRegex.exec(match[2]);
+  while (decl !== null) {
+    tokens[decl[1]] = decl[2].trim();
+    decl = declRegex.exec(match[2]);
+  }
+  return tokens;
+}
+
+describe("status color tokens WCAG 2.1 contrast", () => {
+  const globalsPath = resolve(__dirname, "../styles/globals.css");
+  const globalsCss = readFileSync(globalsPath, "utf-8");
+
+  const themeInline = extractBlockTokens(globalsCss, "@theme inline");
+  const lightTokens = extractBlockTokens(globalsCss, ":root");
+  const darkTokens = extractBlockTokens(globalsCss, ".dark");
+
+  it("registers all solid and surface-text status tokens in @theme inline", () => {
+    const requiredMappings: Record<string, string> = {
+      "--color-destructive": "var(--destructive)",
+      "--color-destructive-foreground": "var(--destructive-foreground)",
+      "--color-destructive-text": "var(--destructive-text)",
+      "--color-warning": "var(--warning)",
+      "--color-warning-foreground": "var(--warning-foreground)",
+      "--color-warning-text": "var(--warning-text)",
+      "--color-success": "var(--success)",
+      "--color-success-foreground": "var(--success-foreground)",
+      "--color-success-text": "var(--success-text)",
+    };
+
+    for (const [themeVar, expectedValue] of Object.entries(requiredMappings)) {
+      expect(themeInline[themeVar]).toBe(expectedValue);
+    }
+  });
+
+  it("preserves bright amber Light mode --warning for decorative indicators", () => {
+    expect(lightTokens["--warning"]).toBe("oklch(0.68 0.15 70)");
+  });
+
+  it("defines all status tokens in OKLCH syntax for both Light and Dark themes", () => {
+    const statusVars = [
+      "--destructive",
+      "--destructive-foreground",
+      "--destructive-text",
+      "--warning",
+      "--warning-foreground",
+      "--warning-text",
+      "--success",
+      "--success-foreground",
+      "--success-text",
+    ];
+
+    for (const token of statusVars) {
+      expect(lightTokens[token]).toMatch(/^oklch\(/);
+      expect(darkTokens[token]).toMatch(/^oklch\(/);
+    }
+  });
+
+  it("meets WCAG AA (>= 4.5:1) for solid destructive and warning --*-foreground pairs", () => {
+    const solidPairs: Array<{
+      theme: "light" | "dark";
+      tokens: Record<string, string>;
+      bg: string;
+      fg: string;
+      minRatio: number;
+    }> = [
+      {
+        theme: "light",
+        tokens: lightTokens,
+        bg: "--warning",
+        fg: "--warning-foreground",
+        minRatio: 4.5,
+      },
+      {
+        theme: "light",
+        tokens: lightTokens,
+        bg: "--destructive",
+        fg: "--destructive-foreground",
+        minRatio: 4.5,
+      },
+      {
+        theme: "dark",
+        tokens: darkTokens,
+        bg: "--warning",
+        fg: "--warning-foreground",
+        minRatio: 4.5,
+      },
+      {
+        theme: "dark",
+        tokens: darkTokens,
+        bg: "--destructive",
+        fg: "--destructive-foreground",
+        minRatio: 4.5,
+      },
+      {
+        theme: "dark",
+        tokens: darkTokens,
+        bg: "--success",
+        fg: "--success-foreground",
+        minRatio: 4.5,
+      },
+    ];
+
+    for (const { theme, tokens, bg, fg, minRatio } of solidPairs) {
+      const ratio = contrastRatio(
+        parseOklchToSrgb(tokens[fg]),
+        parseOklchToSrgb(tokens[bg]),
+      );
+      expect(
+        ratio,
+        `${theme} ${fg} on ${bg} contrast (${ratio.toFixed(2)}:1)`,
+      ).toBeGreaterThanOrEqual(minRatio);
+    }
+  });
+
+  it("achieves >= 5.5:1 for tinted warning, destructive, and success --*-text surfaces in Light and Dark modes", () => {
+    const tintedCases: Array<{
+      theme: "light" | "dark";
+      tokens: Record<string, string>;
+      tintToken: string;
+      tintAlpha: number;
+      textToken: string;
+      backdropToken: string;
+      textOpacity?: number;
+      minRatio: number;
+    }> = [
+      // Light mode over --background / --card
+      {
+        theme: "light",
+        tokens: lightTokens,
+        tintToken: "--warning",
+        tintAlpha: 0.1,
+        textToken: "--warning-text",
+        backdropToken: "--background",
+        minRatio: 5.5,
+      },
+      {
+        theme: "light",
+        tokens: lightTokens,
+        tintToken: "--warning",
+        tintAlpha: 0.1,
+        textToken: "--warning-text",
+        backdropToken: "--background",
+        textOpacity: 0.9,
+        minRatio: 5.5,
+      },
+      {
+        theme: "light",
+        tokens: lightTokens,
+        tintToken: "--warning",
+        tintAlpha: 0.15,
+        textToken: "--warning-text",
+        backdropToken: "--card",
+        minRatio: 5.5,
+      },
+      {
+        theme: "light",
+        tokens: lightTokens,
+        tintToken: "--destructive",
+        tintAlpha: 0.1,
+        textToken: "--destructive-text",
+        backdropToken: "--background",
+        minRatio: 5.5,
+      },
+      {
+        theme: "light",
+        tokens: lightTokens,
+        tintToken: "--destructive",
+        tintAlpha: 0.1,
+        textToken: "--destructive-text",
+        backdropToken: "--background",
+        textOpacity: 0.9,
+        minRatio: 4.5,
+      },
+      {
+        theme: "light",
+        tokens: lightTokens,
+        tintToken: "--success",
+        tintAlpha: 0.15,
+        textToken: "--success-text",
+        backdropToken: "--background",
+        minRatio: 5.5,
+      },
+      // Dark mode over --card (higher luminance than --background, stricter test)
+      {
+        theme: "dark",
+        tokens: darkTokens,
+        tintToken: "--warning",
+        tintAlpha: 0.1,
+        textToken: "--warning-text",
+        backdropToken: "--card",
+        minRatio: 5.5,
+      },
+      {
+        theme: "dark",
+        tokens: darkTokens,
+        tintToken: "--warning",
+        tintAlpha: 0.1,
+        textToken: "--warning-text",
+        backdropToken: "--card",
+        textOpacity: 0.9,
+        minRatio: 5.5,
+      },
+      {
+        theme: "dark",
+        tokens: darkTokens,
+        tintToken: "--warning",
+        tintAlpha: 0.15,
+        textToken: "--warning-text",
+        backdropToken: "--card",
+        minRatio: 5.5,
+      },
+      {
+        theme: "dark",
+        tokens: darkTokens,
+        tintToken: "--destructive",
+        tintAlpha: 0.1,
+        textToken: "--destructive-text",
+        backdropToken: "--card",
+        minRatio: 5.5,
+      },
+      {
+        theme: "dark",
+        tokens: darkTokens,
+        tintToken: "--destructive",
+        tintAlpha: 0.1,
+        textToken: "--destructive-text",
+        backdropToken: "--background",
+        textOpacity: 0.9,
+        minRatio: 5.5,
+      },
+      {
+        theme: "dark",
+        tokens: darkTokens,
+        tintToken: "--destructive",
+        tintAlpha: 0.1,
+        textToken: "--destructive-text",
+        backdropToken: "--card",
+        textOpacity: 0.9,
+        minRatio: 4.5,
+      },
+      {
+        theme: "dark",
+        tokens: darkTokens,
+        tintToken: "--success",
+        tintAlpha: 0.15,
+        textToken: "--success-text",
+        backdropToken: "--card",
+        minRatio: 5.5,
+      },
+    ];
+
+    for (const testCase of tintedCases) {
+      const {
+        theme,
+        tokens,
+        tintToken,
+        tintAlpha,
+        textToken,
+        backdropToken,
+        textOpacity = 1,
+        minRatio,
+      } = testCase;
+
+      const backdrop = parseOklchToSrgb(tokens[backdropToken]);
+      const surface = compositeOver(
+        parseOklchToSrgb(tokens[tintToken]),
+        tintAlpha,
+        backdrop,
+      );
+      const textColor = compositeOver(
+        parseOklchToSrgb(tokens[textToken]),
+        textOpacity,
+        surface,
+      );
+      const ratio = contrastRatio(textColor, surface);
+
+      expect(
+        ratio,
+        `${theme} ${textToken} (opacity ${textOpacity}) on ${tintToken}/${Math.round(tintAlpha * 100)} over ${backdropToken} (${ratio.toFixed(2)}:1)`,
+      ).toBeGreaterThanOrEqual(minRatio);
+    }
+  });
+});

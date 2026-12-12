@@ -694,7 +694,7 @@ function SetupItem({
           "flex size-9 shrink-0 items-center justify-center",
           state === "ready" && "text-green-600 dark:text-green-400",
           state === "loading" && "text-muted-foreground",
-          state === "blocked" && "text-muted-foreground/75",
+          state === "blocked" && "text-muted-foreground",
           state === "error" && "text-destructive",
         )}
       >
@@ -713,7 +713,7 @@ function SetupItem({
         <div className="flex items-center gap-2">
           <span className="truncate font-semibold text-sm">{title}</span>
           {state === "blocked" && (
-            <CircleIcon className="size-2.5 shrink-0 text-muted-foreground/50" />
+            <CircleIcon className="size-2.5 shrink-0 text-muted-foreground" />
           )}
         </div>
         <p

@@ -48,7 +48,7 @@ function SetupChip({
           state === "ready" && "text-green-600 dark:text-green-400",
           state === "loading" && "text-muted-foreground",
           state === "error" && "text-destructive",
-          state === "blocked" && "text-muted-foreground/70",
+          state === "blocked" && "text-muted-foreground",
         )}
       >
         {state === "ready" ? (

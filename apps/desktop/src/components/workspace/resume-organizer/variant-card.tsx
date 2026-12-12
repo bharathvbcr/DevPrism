@@ -230,13 +230,13 @@ export function VariantCard({
         <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-muted-foreground text-xs">
           {variant.company && (
             <div className="flex items-center gap-1">
-              <BuildingIcon className="size-3 text-muted-foreground/70" />
+              <BuildingIcon className="size-3 text-muted-foreground" />
               <span className="truncate">{variant.company}</span>
             </div>
           )}
           {variant.role && (
             <div className="flex items-center gap-1">
-              <UserIcon className="size-3 text-muted-foreground/70" />
+              <UserIcon className="size-3 text-muted-foreground" />
               <span className="truncate">{variant.role}</span>
             </div>
           )}
@@ -256,9 +256,7 @@ export function VariantCard({
               {variant.atsScore}% ATS
             </span>
           ) : (
-            <span className="text-[10px] text-muted-foreground/70">
-              Unscored
-            </span>
+            <span className="text-[10px] text-muted-foreground">Unscored</span>
           )}
 
           <span className="flex items-center gap-1 text-[10px] text-muted-foreground">

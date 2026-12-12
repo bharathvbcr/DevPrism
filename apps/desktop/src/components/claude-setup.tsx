@@ -452,7 +452,7 @@ function StepRow({ step }: { step: StepInfo }) {
         <LoaderIcon className="size-3.5 animate-spin text-foreground" />
       )}
       {step.status === "pending" && (
-        <CircleIcon className="size-3.5 text-muted-foreground/30" />
+        <CircleIcon className="size-3.5 text-muted-foreground" />
       )}
       {step.status === "error" && (
         <AlertCircleIcon className="size-3.5 text-destructive" />
@@ -462,7 +462,7 @@ function StepRow({ step }: { step: StepInfo }) {
           "text-sm",
           step.status === "complete" && "text-green-600 dark:text-green-400",
           step.status === "active" && "font-medium text-foreground",
-          step.status === "pending" && "text-muted-foreground/60",
+          step.status === "pending" && "text-muted-foreground",
           step.status === "error" && "text-destructive",
         )}
       >
@@ -498,7 +498,7 @@ function InstallLogOutput() {
         />
         {visible ? "Hide logs" : "Show logs"}
         {logs.length > 0 && (
-          <span className="text-muted-foreground/50">({logs.length})</span>
+          <span className="text-muted-foreground">({logs.length})</span>
         )}
       </button>
       <div
@@ -1379,7 +1379,7 @@ export function ClaudeSetup({
                       className="size-4 shrink-0 object-contain"
                     />
                   ) : (
-                    <CircleIcon className="size-3 shrink-0 text-muted-foreground/50" />
+                    <CircleIcon className="size-3 shrink-0 text-muted-foreground" />
                   )}
                   <div className="min-w-0 flex-1">
                     <div className="flex min-w-0 items-center gap-2">

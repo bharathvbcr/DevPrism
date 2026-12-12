@@ -98,7 +98,7 @@ const StreamingIndicator: FC<{
       <span className="text-sm">
         {statusLabel}
         {elapsed >= 1 && (
-          <span className="ml-1 text-muted-foreground/60 text-xs tabular-nums">
+          <span className="ml-1 text-muted-foreground text-xs tabular-nums">
             {elapsed}s
           </span>
         )}
@@ -164,11 +164,11 @@ function ContextTruncationNotice({
       >
         <AlertTriangleIcon className="mt-0.5 size-3.5 shrink-0 text-warning-text" />
         <div className="min-w-0">
-          <p className="font-medium text-foreground">{title}</p>
-          <p className="mt-0.5 text-muted-foreground leading-snug">
-            Dropped from context:{" "}
-            <span className="text-foreground/90">{detail}</span>. Ask the agent
-            to re-read files or earlier turns if answers seem incomplete.
+          <p className="font-medium">{title}</p>
+          <p className="mt-0.5 leading-snug">
+            Dropped from context: <span className="font-medium">{detail}</span>.
+            Ask the agent to re-read files or earlier turns if answers seem
+            incomplete.
           </p>
         </div>
       </div>
@@ -322,7 +322,7 @@ const SummaryCallout: FC<{ summary: string; onDismiss: () => void }> = ({
       <button
         type="button"
         onClick={onDismiss}
-        className="rounded text-muted-foreground/70 hover:text-foreground"
+        className="rounded text-muted-foreground hover:text-foreground"
         aria-label="Dismiss summary"
       >
         <XIcon className="size-3.5" />
@@ -851,7 +851,7 @@ const PendingGuidanceMessage: FC<{ guidance: QueuedGuidance }> = ({
           )}
           {contextLabel && guidance.prompt && <br />}
           <div className="flex min-w-0 items-start gap-2">
-            <CornerDownRightIcon className="mt-0.5 size-3.5 shrink-0 text-muted-foreground/70" />
+            <CornerDownRightIcon className="mt-0.5 size-3.5 shrink-0 text-muted-foreground" />
             <MarkdownRenderer
               content={guidance.prompt}
               className="prose prose-sm dark:prose-invert min-w-0 max-w-none flex-1 break-words [&>*:first-child]:mt-0 [&>*:last-child]:mb-0"

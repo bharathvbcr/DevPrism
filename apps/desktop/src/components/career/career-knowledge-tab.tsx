@@ -531,7 +531,7 @@ export function CareerKnowledgeTab() {
           <p className="text-muted-foreground text-xs">Loading…</p>
         ) : sources.length === 0 ? (
           <div className="flex flex-1 flex-col items-center justify-center gap-2 rounded-lg border border-border/60 border-dashed bg-muted/20 px-4 py-8 text-center">
-            <BookOpenIcon className="size-6 text-muted-foreground/40" />
+            <BookOpenIcon className="size-6 text-muted-foreground" />
             <p className="text-muted-foreground text-xs leading-relaxed">
               No sources yet. Ingest markdown, PDFs, mind maps, or BibTeX to
               ground synthesis rewrites.

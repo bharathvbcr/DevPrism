@@ -78,14 +78,14 @@ const OutlineNodeItem: React.FC<OutlineNodeItemProps> = ({
           </button>
         ) : (
           <span className="flex size-4 shrink-0 items-center justify-center">
-            <HashIcon className="size-2.5 opacity-40" />
+            <HashIcon className="size-2.5 text-muted-foreground" />
           </span>
         )}
 
         <span className="flex-1 truncate" title={node.title}>
           {node.title}
         </span>
-        <span className="shrink-0 text-[10px] text-muted-foreground/60 tabular-nums">
+        <span className="shrink-0 text-[10px] text-muted-foreground tabular-nums">
           L{node.line}
         </span>
       </div>

@@ -109,7 +109,7 @@ export function ChatFollowUpSuggestions({
     <div
       className={cn("mx-1 mb-1 flex items-center gap-1.5 px-1.5", className)}
     >
-      <span className="flex shrink-0 items-center gap-1 px-0.5 font-medium text-[10px] text-muted-foreground/80 uppercase tracking-wider">
+      <span className="flex shrink-0 items-center gap-1 px-0.5 font-medium text-[10px] text-muted-foreground uppercase tracking-wider">
         {loading ? (
           <Loader2Icon className="size-3 animate-spin" />
         ) : (

@@ -259,8 +259,6 @@ interface PdfViewerProps {
   onFirstPageSize?: (width: number, height: number) => void;
   onContainerResize?: (width: number, height: number) => void;
   onCurrentPageChange?: (page: number) => void;
-  /** Fired when the user scrolls or zooms inside the viewer. */
-  onViewerActivity?: () => void;
   scrollToPageRef?: React.RefObject<((page: number) => void) | null>;
   captureMode?: boolean;
   onCapture?: (result: CaptureResult) => void;
@@ -284,7 +282,6 @@ export function PdfViewer({
   onFirstPageSize,
   onContainerResize,
   onCurrentPageChange,
-  onViewerActivity,
   scrollToPageRef,
   captureMode = false,
   onCapture,
@@ -1141,8 +1138,6 @@ export function PdfViewer({
   // Track current visible page on scroll
   const currentPageChangeRef = useRef(onCurrentPageChange);
   currentPageChangeRef.current = onCurrentPageChange;
-  const viewerActivityRef = useRef(onViewerActivity);
-  viewerActivityRef.current = onViewerActivity;
   useEffect(() => {
     const container = containerRef.current;
     if (!container || !isActive) return;
@@ -1156,16 +1151,10 @@ export function PdfViewer({
       });
     };
 
-    const handleScroll = () => {
-      viewerActivityRef.current?.();
-      updateVisiblePage();
-    };
-
-    container.addEventListener("scroll", handleScroll, { passive: true });
-    // Fire initial value without treating mount as user activity.
+    container.addEventListener("scroll", updateVisiblePage, { passive: true });
     updateVisiblePage();
     return () => {
-      container.removeEventListener("scroll", handleScroll);
+      container.removeEventListener("scroll", updateVisiblePage);
       cancelAnimationFrame(rafId);
     };
   }, [pageSizes, isActive]);
@@ -1242,7 +1231,6 @@ export function PdfViewer({
 
       scaleRef.current = nextScale;
       onScaleChange(nextScale);
-      viewerActivityRef.current?.();
     },
     [onScaleChange],
   );

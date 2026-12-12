@@ -36,7 +36,11 @@ export function texliveYearOptions(
  * Compiler picker for the PDF toolbar, modelled on Overleaf's
  * compiler and TeX Live version settings.
  */
-export function CompilerSelect() {
+export function CompilerSelect({
+  fullWidth = false,
+}: {
+  fullWidth?: boolean;
+} = {}) {
   const compilerBackend = useSettingsStore((s) => s.compilerBackend);
   const texEngine = useSettingsStore((s) => s.texEngine);
   const texliveYear = useSettingsStore((s) => s.texliveYear);
@@ -82,14 +86,21 @@ export function CompilerSelect() {
     years.length > 1 || (years.length === 1 && years[0] !== status?.year);
 
   return (
-    <>
+    <div
+      className={fullWidth ? "flex flex-col gap-2" : "flex items-center gap-1"}
+    >
       <Select
         value={isTexlive ? texEngine : TECTONIC}
         onValueChange={handleCompilerChange}
       >
         <SelectTrigger
           size="sm"
-          className="h-7! @[44rem]/pv:w-[8rem] w-[6.25rem] border-0 bg-muted/40 text-xs shadow-none hover:bg-accent"
+          aria-label="Compiler engine"
+          className={
+            fullWidth
+              ? "h-8! w-full border border-border bg-muted/40 text-xs shadow-none hover:bg-accent"
+              : "h-7! @[44rem]/pv:w-[8rem] w-[6.25rem] border-0 bg-muted/40 text-xs shadow-none hover:bg-accent"
+          }
         >
           <SelectValue />
         </SelectTrigger>
@@ -125,7 +136,12 @@ export function CompilerSelect() {
         >
           <SelectTrigger
             size="sm"
-            className="h-7! w-auto border-0 bg-muted/40 text-xs shadow-none hover:bg-accent"
+            aria-label="TeX Live version"
+            className={
+              fullWidth
+                ? "h-8! w-full border border-border bg-muted/40 text-xs shadow-none hover:bg-accent"
+                : "h-7! w-auto border-0 bg-muted/40 text-xs shadow-none hover:bg-accent"
+            }
             title={status?.version ?? undefined}
           >
             <SelectValue />
@@ -150,12 +166,16 @@ export function CompilerSelect() {
 
       {isTexlive && !notFound && !canPickYear && activeYear && (
         <span
-          className="@[38rem]/pv:inline hidden whitespace-nowrap px-1 text-muted-foreground text-xs"
+          className={
+            fullWidth
+              ? "whitespace-nowrap px-1 text-muted-foreground text-xs"
+              : "@[38rem]/pv:inline hidden whitespace-nowrap px-1 text-muted-foreground text-xs"
+          }
           title={status?.version ?? undefined}
         >
           TeX Live {activeYear}
         </span>
       )}
-    </>
+    </div>
   );
 }

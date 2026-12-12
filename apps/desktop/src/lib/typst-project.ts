@@ -9,7 +9,6 @@
 
 import { invoke } from "@tauri-apps/api/core";
 import type { ProjectFile } from "@/stores/document-store";
-import type { TypstCompileResult } from "@/lib/resume-synthesis/typst-compile";
 
 /** Well-known entry-point names, preferred when several roots exist. */
 const PREFERRED_ROOT_NAMES = ["main.typ", "resume.typ", "document.typ"];
@@ -159,15 +158,22 @@ export function resolveTypstRoot(fileId: string, files: ProjectFile[]): string {
 /**
  * Compile a Typst document inside a project directory (resolves `#import`
  * against the project root, unlike the hermetic resume compiler).
+ *
+ * Uses the binary `typst_compile_document` IPC command and wraps the returned
+ * `ArrayBuffer` in a zero-copy `Uint8Array`. Rejects with a structured
+ * `TypstCompileErrorResponse` on compilation failure.
  */
 export async function compileTypstProject(
   projectDir: string,
   mainFile: string,
-): Promise<TypstCompileResult> {
-  return invoke<TypstCompileResult>("career_typst_compile_project", {
-    projectDir,
-    mainFile,
-  });
+  overlay?: Record<string, string>,
+): Promise<Uint8Array> {
+  const args =
+    overlay !== undefined
+      ? { projectDir, mainFile, overlay }
+      : { projectDir, mainFile };
+  const buffer = await invoke<ArrayBuffer>("typst_compile_document", args);
+  return new Uint8Array(buffer);
 }
 
 /** Headings for the document outline: `= Title`, `== Section`, … */

@@ -2,12 +2,10 @@ import type { CompileEngineKind } from "@/lib/compile-targets";
 import { compileLatex } from "@/lib/latex-compiler";
 import type { CompileOptions } from "@/stores/settings-store";
 import {
-  summarizeTypstResult,
-  typstPdfBytes,
-} from "@/lib/resume-synthesis/typst-compile";
-import {
   clearTypstDiagnostics,
+  isTypstCompileErrorResponse,
   setTypstDiagnostics,
+  type TypstCompileErrorResponse,
   type TypstDiagnostic,
 } from "@/lib/typst-diagnostics";
 import { compileTypstProject } from "@/lib/typst-project";
@@ -16,11 +14,9 @@ import { compileTypstProject } from "@/lib/typst-project";
  * Format Typst diagnostics the way the error banner and the AI "fix this"
  * prompt expect: `file:line — message`, most important first.
  */
-export function formatTypstErrors(
-  result: Awaited<ReturnType<typeof compileTypstProject>>,
-): string {
-  if (result.errors.length === 0) return summarizeTypstResult(result);
-  return result.errors
+export function formatTypstErrors(error: TypstCompileErrorResponse): string {
+  if (error.errors.length === 0) return error.message || "Compile failed";
+  return error.errors
     .map((e) => {
       const where = e.file
         ? e.line != null
@@ -49,28 +45,37 @@ export async function compileTargetToPdf(
   backend: boolean | CompileOptions,
 ): Promise<Uint8Array> {
   if (engine === "typst") {
-    const result = await compileTypstProject(projectRoot, targetPath);
     clearTypstDiagnostics();
-    const byFile = new Map<string, TypstDiagnostic[]>();
-    for (const diag of [...(result.errors ?? []), ...(result.warnings ?? [])]) {
-      const fileKey = (diag.file || targetPath)
-        .replace(/\\/g, "/")
-        .replace(/^\/+/, "");
-      const list = byFile.get(fileKey);
-      if (list) {
-        list.push(diag);
-      } else {
-        byFile.set(fileKey, [diag]);
+    try {
+      const bytes = await compileTypstProject(projectRoot, targetPath);
+      if (bytes.byteLength === 0) {
+        throw new Error("Typst compilation returned empty PDF");
       }
+      return bytes;
+    } catch (error) {
+      if (isTypstCompileErrorResponse(error)) {
+        const byFile = new Map<string, TypstDiagnostic[]>();
+        for (const diag of [
+          ...(error.errors ?? []),
+          ...(error.warnings ?? []),
+        ]) {
+          const fileKey = (diag.file || targetPath)
+            .replace(/\\/g, "/")
+            .replace(/^\/+/, "");
+          const list = byFile.get(fileKey);
+          if (list) {
+            list.push(diag);
+          } else {
+            byFile.set(fileKey, [diag]);
+          }
+        }
+        for (const [file, diags] of byFile) {
+          setTypstDiagnostics(file, diags);
+        }
+        throw new Error(formatTypstErrors(error));
+      }
+      throw error;
     }
-    for (const [file, diags] of byFile) {
-      setTypstDiagnostics(file, diags);
-    }
-    const bytes = typstPdfBytes(result);
-    if (!result.success || !bytes) {
-      throw new Error(formatTypstErrors(result));
-    }
-    return bytes;
   }
   clearTypstDiagnostics();
   return compileLatex(projectRoot, targetPath, backend);

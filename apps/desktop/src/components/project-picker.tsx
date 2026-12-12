@@ -84,10 +84,6 @@ import {
   type HomepageDateField,
 } from "@/stores/settings-store";
 import { compileTypstProject } from "@/lib/typst-project";
-import {
-  summarizeTypstResult,
-  typstPdfBytes,
-} from "@/lib/resume-synthesis/typst-compile";
 import { compileLatex } from "@/lib/latex-compiler";
 import { getMupdfClient } from "@/lib/mupdf/mupdf-client";
 import { FSA_SCHEME } from "@/lib/browser-project/constants";
@@ -2163,12 +2159,13 @@ async function loadProjectPreview(
         const isTypst = texFile.relativePath.toLowerCase().endsWith(".typ");
         const pdfBytes = await enqueueProjectPreviewCompile(async () => {
           if (isTypst) {
-            const result = await compileTypstProject(
+            const bytes = await compileTypstProject(
               project.path,
               texFile.relativePath,
             );
-            const bytes = typstPdfBytes(result);
-            if (!bytes) throw new Error(summarizeTypstResult(result));
+            if (bytes.byteLength === 0) {
+              throw new Error("Typst compilation returned empty PDF");
+            }
             return bytes;
           }
           return compileLatex(

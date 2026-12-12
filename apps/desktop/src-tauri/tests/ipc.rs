@@ -121,7 +121,7 @@ fn career_typst_compile_round_trips_through_ipc() {
     let wv = webview(&app);
 
     // Exactly what `typstCompile()` sends.
-    let res = invoke(
+    let res = invoke_raw(
         &wv,
         "career_typst_compile",
         json!({
@@ -130,21 +130,69 @@ fn career_typst_compile_round_trips_through_ipc() {
     )
     .expect("command should succeed");
 
-    assert_eq!(res["success"], json!(true), "got {res}");
-    assert_eq!(res["page_count"], json!(1));
-    assert!(res["duration_ms"].is_number());
-    assert!(res["errors"].is_array());
-    assert!(res["warnings"].is_array());
+    let bytes = match res {
+        tauri::ipc::InvokeResponseBody::Raw(bytes) => bytes,
+        other => panic!("expected raw binary response, got {other:?}"),
+    };
 
-    // The frontend reads `pdf_bytes` as number[] and rebuilds a Uint8Array.
-    let bytes = res["pdf_bytes"].as_array().expect("pdf_bytes array");
-    assert!(bytes.len() > 1000, "suspiciously small pdf");
-    let header: Vec<u8> = bytes
-        .iter()
-        .take(5)
-        .map(|v| v.as_u64().unwrap() as u8)
-        .collect();
-    assert_eq!(&header, b"%PDF-", "pdf_bytes is not a PDF");
+    assert!(
+        bytes.len() > 4,
+        "frame missing 4-byte metadata length header"
+    );
+    let meta_len = u32::from_le_bytes([bytes[0], bytes[1], bytes[2], bytes[3]]) as usize;
+    assert!(
+        4 + meta_len < bytes.len(),
+        "metadata length {meta_len} exceeds frame size {}",
+        bytes.len()
+    );
+
+    let meta: Value =
+        serde_json::from_slice(&bytes[4..4 + meta_len]).expect("metadata header must be JSON");
+    assert_eq!(meta["page_count"], json!(1));
+    assert!(meta["duration_ms"].is_number());
+    assert!(meta["warnings"].is_array());
+
+    let pdf_bytes = &bytes[4 + meta_len..];
+    assert!(pdf_bytes.len() > 1000, "suspiciously small pdf");
+    assert!(
+        pdf_bytes.starts_with(b"%PDF-"),
+        "framed payload does not start with %PDF-"
+    );
+}
+
+#[test]
+fn career_typst_compile_uses_binary_frame_not_json_number_array() {
+    let app = app();
+    let wv = webview(&app);
+
+    let res = invoke_raw(
+        &wv,
+        "career_typst_compile",
+        json!({
+            "source": "#set page(paper: \"us-letter\")\n= Regression Guard\nBody.\n"
+        }),
+    )
+    .expect("command should succeed");
+
+    let bytes = match res {
+        tauri::ipc::InvokeResponseBody::Raw(bytes) => bytes,
+        tauri::ipc::InvokeResponseBody::Json(_) => {
+            panic!("career_typst_compile regressed to JSON encoding instead of binary IPC")
+        }
+    };
+
+    assert!(
+        !bytes.starts_with(b"{") && !bytes.starts_with(b"["),
+        "raw response must begin with little-endian u32 length prefix, not JSON"
+    );
+    let meta_len = u32::from_le_bytes([bytes[0], bytes[1], bytes[2], bytes[3]]) as usize;
+    let pdf_len = bytes.len() - 4 - meta_len;
+    assert!(pdf_len > 1000, "expected non-trivial PDF payload");
+    let ratio = (bytes.len() as f64) / (pdf_len as f64);
+    assert!(
+        ratio < 1.10,
+        "framed binary IPC ratio {ratio:.3}x indicates JSON array inflation"
+    );
 }
 
 #[test]
@@ -152,15 +200,17 @@ fn career_typst_compile_reports_errors_in_the_shape_the_ui_reads() {
     let app = app();
     let wv = webview(&app);
 
-    let res = invoke(
+    let err = invoke_raw(
         &wv,
         "career_typst_compile",
         json!({ "source": "#set page(paper: \"us-letter\")\n#strong(\n" }),
     )
-    .expect("command itself should not fail");
+    .expect_err("compile failure must reject with TypstCompileErrorResponse");
 
-    assert_eq!(res["success"], json!(false));
-    let errors = res["errors"].as_array().expect("errors array");
+    assert!(err["message"].is_string(), "missing `message` key: {err}");
+    assert!(err["duration_ms"].is_number(), "missing `duration_ms` key");
+    assert!(err["warnings"].is_array(), "missing `warnings` key");
+    let errors = err["errors"].as_array().expect("errors array");
     assert!(!errors.is_empty(), "expected a diagnostic");
     // `TypstDiagnostic` in typst-compile.ts.
     let first = &errors[0];
@@ -169,7 +219,6 @@ fn career_typst_compile_reports_errors_in_the_shape_the_ui_reads() {
     assert!(first.get("file").is_some(), "missing `file` key");
     assert!(first.get("line").is_some(), "missing `line` key");
     assert!(first["hints"].is_array());
-    assert!(res["pdf_bytes"].is_null(), "no PDF on failure");
 }
 
 #[test]

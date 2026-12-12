@@ -13,6 +13,7 @@ use std::path::PathBuf;
 use std::process::ExitCode;
 use std::time::{Duration, Instant};
 
+use claude_prism_desktop_lib::career_typst::encode_framed_compile_response;
 use claude_prism_desktop_lib::career_typst::engine::{compile_resume_pdf, TypstCompileResult};
 
 const THIRTY_PAGE: &str = include_str!("fixtures/thirty-page.typ");
@@ -214,25 +215,37 @@ fn ipc_shape(result: &TypstCompileResult) -> Result<serde_json::Value, String> {
         .pdf_bytes
         .as_ref()
         .ok_or_else(|| "no pdf bytes to encode".to_string())?;
-    let field = serde_json::to_vec(pdf).map_err(|err| format!("serde_json of pdf bytes: {err}"))?;
-    let full = serde_json::to_vec(result).map_err(|err| format!("serde_json of result: {err}"))?;
-    // serde_json encodes Vec<u8> as a JSON array of numbers. The first PDF
-    // byte is '%' (37), so the array opens with `[37,` or `[37]`.
-    let looks_like_number_array = field.starts_with(b"[37,") || field.starts_with(b"[37]");
-    if !looks_like_number_array {
+    let frame = encode_framed_compile_response(result)
+        .map_err(|err| format!("framed binary IPC encoding failed: {err}"))?;
+    if frame.len() < 4 {
         return Err(format!(
-            "pdf bytes did not serialize as a JSON number array (prefix {:?})",
-            String::from_utf8_lossy(&field[..field.len().min(16)])
+            "framed binary IPC payload too short ({} bytes)",
+            frame.len()
+        ));
+    }
+    let meta_len = u32::from_le_bytes([frame[0], frame[1], frame[2], frame[3]]) as usize;
+    if meta_len > frame.len() - 4 {
+        return Err(format!(
+            "framed binary IPC metadata length {meta_len} exceeds payload size {}",
+            frame.len()
+        ));
+    }
+    let pdf_slice = &frame[4 + meta_len..];
+    if !pdf_slice.starts_with(b"%PDF-") || pdf_slice.len() != pdf.len() {
+        return Err(format!(
+            "framed binary IPC payload mismatch (slice len {}, expected {})",
+            pdf_slice.len(),
+            pdf.len()
         ));
     }
     Ok(serde_json::json!({
         "status": "measured",
-        "shape": "json_number_array",
-        "api": "career_typst_compile returns TypstCompileResult. pdf_bytes is Option<Vec<u8>>. This commit also has typst_compile_document, which returns tauri::ipc::Response. That Response path was not measured.",
+        "shape": "framed_binary",
+        "api": "career_typst_compile returns tauri::ipc::Response with [4-byte LE meta len][UTF-8 JSON meta][raw PDF bytes]. typst_compile_document returns raw PDF bytes via tauri::ipc::Response.",
         "pdf_byte_length": pdf.len(),
-        "json_number_array_byte_length": field.len(),
-        "result_json_byte_length": full.len(),
-        "ratio_array_over_pdf": (field.len() as f64) / (pdf.len() as f64),
+        "metadata_byte_length": meta_len,
+        "framed_byte_length": frame.len(),
+        "ratio_framed_over_pdf": (frame.len() as f64) / (pdf.len() as f64),
     }))
 }
 

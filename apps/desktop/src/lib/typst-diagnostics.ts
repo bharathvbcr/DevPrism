@@ -14,6 +14,20 @@ export interface TypstCompileErrorResponse {
   duration_ms: number;
 }
 
+/** Type guard for structured `TypstCompileErrorResponse` rejections from Tauri IPC. */
+export function isTypstCompileErrorResponse(
+  value: unknown,
+): value is TypstCompileErrorResponse {
+  if (typeof value !== "object" || value === null) return false;
+  const v = value as Record<string, unknown>;
+  return (
+    typeof v.message === "string" &&
+    Array.isArray(v.errors) &&
+    Array.isArray(v.warnings) &&
+    typeof v.duration_ms === "number"
+  );
+}
+
 type DiagnosticsListener = (file: string) => void;
 
 class TypstDiagnosticsRegistry {

@@ -27,24 +27,26 @@ vi.mock("@/lib/personalization", () => ({
 }));
 
 import { compileTargetToPdf, formatTypstErrors } from "@/lib/project-compile";
-import type { TypstCompileResult } from "@/lib/resume-synthesis/typst-compile";
 import {
   clearTypstDiagnostics,
   getAllTypstDiagnostics,
   getTypstDiagnostics,
   setTypstDiagnostics,
+  type TypstCompileErrorResponse,
 } from "@/lib/typst-diagnostics";
 
-function typstResult(
-  over: Partial<TypstCompileResult> = {},
-): TypstCompileResult {
+function pdfBuffer(bytes: number[] = [0x25, 0x50, 0x44, 0x46]): ArrayBuffer {
+  return new Uint8Array(bytes).buffer;
+}
+
+function typstError(
+  over: Partial<TypstCompileErrorResponse> = {},
+): TypstCompileErrorResponse {
   return {
-    success: true,
-    page_count: 1,
+    message: "Typst compilation failed",
     errors: [],
     warnings: [],
     duration_ms: 1,
-    pdf_bytes: [0x25, 0x50, 0x44, 0x46],
     ...over,
   };
 }
@@ -57,9 +59,7 @@ beforeEach(() => {
 describe("formatTypstErrors", () => {
   it("renders file:line — message, one per line", () => {
     const out = formatTypstErrors(
-      typstResult({
-        success: false,
-        pdf_bytes: null,
+      typstError({
         errors: [
           {
             severity: "error",
@@ -88,9 +88,7 @@ describe("formatTypstErrors", () => {
 
   it("degrades gracefully when a diagnostic has no location", () => {
     const out = formatTypstErrors(
-      typstResult({
-        success: false,
-        pdf_bytes: null,
+      typstError({
         errors: [
           {
             severity: "error",
@@ -108,9 +106,7 @@ describe("formatTypstErrors", () => {
 
   it("uses a bare line number when the file is unknown", () => {
     const out = formatTypstErrors(
-      typstResult({
-        success: false,
-        pdf_bytes: null,
+      typstError({
         errors: [
           {
             severity: "error",
@@ -126,24 +122,27 @@ describe("formatTypstErrors", () => {
     expect(out).toBe("line 7 — boom");
   });
 
-  it("falls back to the summary when there are no error diagnostics", () => {
+  it("falls back to the error message when there are no error diagnostics", () => {
     // A failed compile with no diagnostics must still say something useful.
     const out = formatTypstErrors(
-      typstResult({ success: false, pdf_bytes: null, errors: [] }),
+      typstError({ message: "Typst compilation failed", errors: [] }),
     );
-    expect(out.length).toBeGreaterThan(0);
+    expect(out).toBe("Typst compilation failed");
   });
 });
 
 describe("compileTargetToPdf routing", () => {
-  it("sends a typst target to career_typst_compile_project", async () => {
-    invoke.mockResolvedValueOnce(typstResult());
+  it("sends a typst target to typst_compile_document and wraps ArrayBuffer with zero copy", async () => {
+    const buf = pdfBuffer();
+    invoke.mockResolvedValueOnce(buf);
     const bytes = await compileTargetToPdf("/proj", "main.typ", "typst", false);
 
-    expect(invoke).toHaveBeenCalledWith("career_typst_compile_project", {
+    expect(invoke).toHaveBeenCalledWith("typst_compile_document", {
       projectDir: "/proj",
       mainFile: "main.typ",
     });
+    expect(bytes).toBeInstanceOf(Uint8Array);
+    expect(bytes.buffer).toBe(buf);
     expect(Array.from(bytes)).toEqual([0x25, 0x50, 0x44, 0x46]);
   });
 
@@ -160,10 +159,9 @@ describe("compileTargetToPdf routing", () => {
   });
 
   it("throws formatted diagnostics when a typst compile fails", async () => {
-    invoke.mockResolvedValueOnce(
-      typstResult({
-        success: false,
-        pdf_bytes: null,
+    invoke.mockRejectedValueOnce(
+      typstError({
+        message: "main.typ:9: unclosed delimiter",
         errors: [
           {
             severity: "error",
@@ -181,20 +179,11 @@ describe("compileTargetToPdf routing", () => {
     ).rejects.toThrow("main.typ:9 — unclosed delimiter");
   });
 
-  it("treats a success flag with no PDF bytes as a failure", async () => {
-    // Defensive: success without bytes would otherwise hand the preview an
-    // empty buffer and render a blank page.
-    invoke.mockResolvedValueOnce(typstResult({ pdf_bytes: null }));
+  it("treats an empty PDF ArrayBuffer as a failure", async () => {
+    invoke.mockResolvedValueOnce(new ArrayBuffer(0));
     await expect(
       compileTargetToPdf("/proj", "main.typ", "typst", false),
-    ).rejects.toThrow();
-  });
-
-  it("treats an empty PDF byte array as a failure", async () => {
-    invoke.mockResolvedValueOnce(typstResult({ pdf_bytes: [] }));
-    await expect(
-      compileTargetToPdf("/proj", "main.typ", "typst", false),
-    ).rejects.toThrow();
+    ).rejects.toThrow("Typst compilation returned empty PDF");
   });
 
   it("propagates a host-side error (timeout, missing engine)", async () => {
@@ -210,22 +199,22 @@ describe("compileTargetToPdf routing", () => {
     invoke.mockResolvedValueOnce(new Uint8Array([1]).buffer);
     await compileTargetToPdf("/proj", "main.tex", "latex", false);
     const commands = invoke.mock.calls.map((c) => c[0]);
+    expect(commands).not.toContain("typst_compile_document");
     expect(commands).not.toContain("career_typst_compile_project");
     expect(commands).not.toContain("career_typst_compile");
   });
 
   it("never routes a typst target to the latex command", async () => {
-    invoke.mockResolvedValueOnce(typstResult());
+    invoke.mockResolvedValueOnce(pdfBuffer());
     await compileTargetToPdf("/proj", "main.typ", "typst", true);
     const commands = invoke.mock.calls.map((c) => c[0]);
     expect(commands).not.toContain("compile_latex");
   });
 
   it("populates typstDiagnosticsRegistry grouped by file on failing typst compile", async () => {
-    invoke.mockResolvedValueOnce(
-      typstResult({
-        success: false,
-        pdf_bytes: null,
+    invoke.mockRejectedValueOnce(
+      typstError({
+        message: "main.typ:9: unclosed delimiter",
         errors: [
           {
             severity: "error",
@@ -280,7 +269,7 @@ describe("compileTargetToPdf routing", () => {
     expect(getAllTypstDiagnostics()).toHaveLength(1);
 
     // Clean Typst build clears stale diagnostics
-    invoke.mockResolvedValueOnce(typstResult());
+    invoke.mockResolvedValueOnce(pdfBuffer());
     await compileTargetToPdf("/proj", "main.typ", "typst", false);
     expect(getAllTypstDiagnostics()).toHaveLength(0);
 

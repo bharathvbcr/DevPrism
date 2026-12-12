@@ -23,8 +23,9 @@
     "map:if-stale": "dev map --if-stale",
     "agents:verify": "node scripts/verify-agent-instructions.js",
     "docs:verify": "node scripts/verify-docs-contract.js",
+    "contrast:verify": "node scripts/verify-contrast-contract.js",
     "agents:verify:all": "node scripts/verify-agent-instructions.js --all",
-    "ci:local": "bun run lint && bun run fmt:rust:check && bun run lint:rust && bun run docs:verify && bun run agents:verify:all && bun run --filter=@devprism/desktop build && bun run --filter=@devprism/desktop test",
+    "ci:local": "bun run lint && bun run fmt:rust:check && bun run lint:rust && bun run docs:verify && bun run contrast:verify && bun run agents:verify:all && bun run --filter=@devprism/desktop build && bun run --filter=@devprism/desktop test",
     "release": "echo 'To release: git tag v<version> && git push origin v<version>'",
     "prepare": "husky"
   },

@@ -1,4 +1,4 @@
-import { type FC, useState } from "react";
+import { type FC, useId, useState } from "react";
 import {
   DownloadIcon,
   Loader2Icon,
@@ -34,6 +34,7 @@ export const OllamaSetupHints: FC<OllamaSetupHintsProps> = ({
     onModelsChanged,
   );
   const [copyError, setCopyError] = useState<string | null>(null);
+  const actionDescBaseId = useId();
 
   if (connected && chatModels > 0) return null;
 
@@ -83,7 +84,7 @@ export const OllamaSetupHints: FC<OllamaSetupHintsProps> = ({
       </div>
 
       {copyError && (
-        <p className="mt-2 rounded-md border border-destructive/30 bg-destructive/10 px-2.5 py-1.5 text-[11px] text-destructive">
+        <p className="mt-2 rounded-md border border-destructive/30 bg-destructive/10 px-2.5 py-1.5 text-[11px] text-destructive-tint-foreground">
           {copyError}
         </p>
       )}
@@ -102,11 +103,15 @@ export const OllamaSetupHints: FC<OllamaSetupHintsProps> = ({
       />
 
       <div className={cn("space-y-1.5", compact ? "mt-2" : "mt-3")}>
-        {RECOMMENDED_OLLAMA_MODELS.map((model) => {
+        {RECOMMENDED_OLLAMA_MODELS.map((model, idx) => {
           const isPulling = pulling && progress?.model === model.id;
           // Primary action installs when we can reach Ollama; otherwise it
           // copies the terminal command so the user can run it themselves.
           const primaryDisabled = connected && pulling;
+          const actionDescId = `${actionDescBaseId}-${idx}`;
+          const actionHint = connected
+            ? `Install ${model.label}`
+            : `Copy install command for ${model.label}`;
           return (
             <div
               key={model.id}
@@ -115,11 +120,7 @@ export const OllamaSetupHints: FC<OllamaSetupHintsProps> = ({
               <button
                 type="button"
                 disabled={primaryDisabled}
-                aria-label={
-                  connected
-                    ? `Install ${model.label}`
-                    : `Copy install command for ${model.label}`
-                }
+                aria-describedby={actionDescId}
                 className={cn(
                   "flex min-w-0 flex-1 items-center gap-2 rounded px-2 py-1.5 text-left transition-colors",
                   primaryDisabled ? "opacity-60" : "hover:bg-muted/60",
@@ -148,6 +149,9 @@ export const OllamaSetupHints: FC<OllamaSetupHintsProps> = ({
                   <CopyIcon className="size-3.5 shrink-0 text-muted-foreground" />
                 )}
               </button>
+              <span id={actionDescId} className="sr-only">
+                {actionHint}
+              </span>
               {connected && (
                 <button
                   type="button"

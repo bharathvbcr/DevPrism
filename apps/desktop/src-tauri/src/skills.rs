@@ -1013,13 +1013,32 @@ fn extract_archive_capped<R: std::io::Read>(
     Ok(())
 }
 
+async fn run_blocking<T, F>(task_name: &'static str, f: F) -> Result<T, String>
+where
+    T: Send + 'static,
+    F: FnOnce() -> Result<T, String> + Send + 'static,
+{
+    tokio::task::spawn_blocking(f)
+        .await
+        .map_err(|e| format!("{task_name} task failed: {e}"))?
+}
+
+async fn unpack_tarball_async(bytes: Vec<u8>, tmp_dir: PathBuf) -> Result<(), String> {
+    run_blocking("unpack_tarball", move || unpack_tarball(&bytes, &tmp_dir)).await
+}
+
 async fn download_tarball_once(
     client: &reqwest::Client,
     window: &WebviewWindow,
     tmp_dir: &Path,
     url: &str,
 ) -> Result<(), String> {
-    reset_download_workspace(tmp_dir);
+    let reset_dir = tmp_dir.to_path_buf();
+    run_blocking("reset_download_workspace", move || {
+        reset_download_workspace(&reset_dir);
+        Ok(())
+    })
+    .await?;
 
     let source_label = tarball_source_label(url);
     emit_log(window, &format!("Downloading from {}...", source_label));
@@ -1079,7 +1098,7 @@ async fn download_tarball_once(
         }
     }
 
-    unpack_tarball(&bytes, tmp_dir)
+    unpack_tarball_async(bytes, tmp_dir.to_path_buf()).await
 }
 
 /// Download and extract tarball.
@@ -1104,7 +1123,12 @@ async fn download_tarball(window: &WebviewWindow, tmp_dir: &Path) -> Result<(), 
                     let message = format!("{} failed: {}", label, e);
                     emit_log(window, &message);
                     last_error = Some(message);
-                    reset_download_workspace(tmp_dir);
+                    let reset_dir = tmp_dir.to_path_buf();
+                    let _ = run_blocking("reset_download_workspace", move || {
+                        reset_download_workspace(&reset_dir);
+                        Ok(())
+                    })
+                    .await;
                 }
             }
         }
@@ -1506,6 +1530,13 @@ pub async fn install_scientific_skills_global(
 
 #[tauri::command]
 pub async fn import_skill_from_folder(source_path: String) -> Result<Vec<SkillInfo>, String> {
+    run_blocking("import_skill_from_folder", move || {
+        import_skill_from_folder_blocking(source_path)
+    })
+    .await
+}
+
+fn import_skill_from_folder_blocking(source_path: String) -> Result<Vec<SkillInfo>, String> {
     let source = PathBuf::from(&source_path);
     if !source.is_dir() {
         return Err("Selected path is not a folder".into());
@@ -1577,10 +1608,10 @@ pub async fn import_skill_from_folder(source_path: String) -> Result<Vec<SkillIn
     Ok(imported)
 }
 
-/// Resolve the directory containing DevPrism's bundled custom skill packages.
+/// Collect candidate directories containing DevPrism's bundled custom skill packages.
 /// Tries the packaged app resource locations first, then falls back to the
 /// in-repo path so it also works in `tauri dev` / `cargo` runs.
-fn bundled_skills_dir(app: &tauri::AppHandle) -> Option<PathBuf> {
+fn bundled_skills_candidates(app: &tauri::AppHandle) -> Vec<PathBuf> {
     let mut candidates: Vec<PathBuf> = Vec::new();
     if let Ok(resource_dir) = app.path().resource_dir() {
         candidates.push(resource_dir.join("devprism-skills"));
@@ -1592,7 +1623,7 @@ fn bundled_skills_dir(app: &tauri::AppHandle) -> Option<PathBuf> {
             .join("resources")
             .join("devprism-skills"),
     );
-    candidates.into_iter().find(|p| p.is_dir())
+    candidates
 }
 
 /// Install DevPrism's bundled, offline custom skill packages (resume-cv,
@@ -1604,7 +1635,19 @@ pub async fn install_bundled_skills(
     project_path: String,
     only: Option<Vec<String>>,
 ) -> Result<Vec<SkillInfo>, String> {
-    let source_root = bundled_skills_dir(&app).ok_or_else(|| {
+    let candidates = bundled_skills_candidates(&app);
+    run_blocking("install_bundled_skills", move || {
+        install_bundled_skills_blocking(candidates, project_path, only)
+    })
+    .await
+}
+
+fn install_bundled_skills_blocking(
+    candidates: Vec<PathBuf>,
+    project_path: String,
+    only: Option<Vec<String>>,
+) -> Result<Vec<SkillInfo>, String> {
+    let source_root = candidates.into_iter().find(|p| p.is_dir()).ok_or_else(|| {
         "Bundled DevPrism skills were not found in the app resources.".to_string()
     })?;
 
@@ -1675,6 +1718,18 @@ pub async fn install_bundled_skills(
 /// SKILL.md (YAML frontmatter + body) so the agent can use it immediately.
 #[tauri::command]
 pub async fn create_custom_skill(
+    project_path: String,
+    name: String,
+    description: String,
+    instructions: String,
+) -> Result<SkillInfo, String> {
+    run_blocking("create_custom_skill", move || {
+        create_custom_skill_blocking(project_path, name, description, instructions)
+    })
+    .await
+}
+
+fn create_custom_skill_blocking(
     project_path: String,
     name: String,
     description: String,
@@ -1791,6 +1846,18 @@ pub async fn create_skill_from_markdown(
     description: String,
     content: String,
 ) -> Result<SkillInfo, String> {
+    run_blocking("create_skill_from_markdown", move || {
+        create_skill_from_markdown_blocking(project_path, name, description, content)
+    })
+    .await
+}
+
+fn create_skill_from_markdown_blocking(
+    project_path: String,
+    name: String,
+    description: String,
+    content: String,
+) -> Result<SkillInfo, String> {
     let folder = sanitize_skill_folder_name(name.trim());
     if folder.is_empty() {
         return Err("Skill name must contain letters or numbers.".into());
@@ -1852,7 +1919,12 @@ pub async fn create_skill_from_markdown(
 /// If creation fails (e.g. ~/.claude is owned by root), prompt for admin password via osascript.
 async fn ensure_target_writable(target: &Path) -> Result<(), String> {
     // Try without elevation first
-    if std::fs::create_dir_all(target).is_ok() {
+    let target_dir = target.to_path_buf();
+    let created = run_blocking("ensure_target_writable", move || {
+        Ok(std::fs::create_dir_all(&target_dir).is_ok())
+    })
+    .await?;
+    if created {
         return Ok(());
     }
 
@@ -1884,16 +1956,20 @@ async fn ensure_target_writable(target: &Path) -> Result<(), String> {
             })?;
 
         // Verify writable
-        let test_file = target.join(".prism_write_test");
-        std::fs::write(&test_file, "test").map_err(|e| {
-            format!(
-                "Directory {} still not writable after elevation: {}",
-                target.display(),
-                e
-            )
-        })?;
-        let _ = std::fs::remove_file(&test_file);
-        Ok(())
+        let target_dir = target.to_path_buf();
+        run_blocking("ensure_target_writable", move || {
+            let test_file = target_dir.join(".prism_write_test");
+            std::fs::write(&test_file, "test").map_err(|e| {
+                format!(
+                    "Directory {} still not writable after elevation: {}",
+                    target_dir.display(),
+                    e
+                )
+            })?;
+            let _ = std::fs::remove_file(&test_file);
+            Ok(())
+        })
+        .await
     }
 
     #[cfg(target_os = "windows")]
@@ -1960,10 +2036,14 @@ async fn install_skills_to(
             .unwrap_or_default()
             .as_millis()
     ));
-    std::fs::create_dir_all(&tmp_dir).map_err(|e| {
-        let msg = format!("Failed to create temp dir: {}", e);
-        emit_log(window, &msg);
-        msg
+    let tmp_dir_for_create = tmp_dir.clone();
+    run_blocking("create_temp_dir", move || {
+        std::fs::create_dir_all(&tmp_dir_for_create)
+            .map_err(|e| format!("Failed to create temp dir: {}", e))
+    })
+    .await
+    .inspect_err(|msg| {
+        emit_log(window, msg);
     })?;
 
     let result = async {
@@ -1979,10 +2059,13 @@ async fn install_skills_to(
 
         // Copy skills to target directory
         emit_log(window, "Copying skills...");
-        let count = copy_skills(&repo_dir, target).map_err(|e| {
-            emit_log(window, &format!("Copy failed: {}", e));
-            e
-        })?;
+        let target_buf = target.to_path_buf();
+        let count = run_blocking("copy_skills", move || copy_skills(&repo_dir, &target_buf))
+            .await
+            .map_err(|e| {
+                emit_log(window, &format!("Copy failed: {}", e));
+                e
+            })?;
         emit_log(window, &format!("Copied {} skills", count));
 
         let target_str = target.to_string_lossy().to_string();
@@ -1996,10 +2079,17 @@ async fn install_skills_to(
     }
     .await;
 
-    match std::fs::remove_dir_all(&tmp_dir) {
-        Ok(_) => emit_log(window, "Cleanup complete"),
-        Err(e) if tmp_dir.exists() => emit_log(window, &format!("Cleanup failed: {}", e)),
-        Err(_) => {}
+    let cleanup_dir = tmp_dir.clone();
+    match tokio::task::spawn_blocking(move || match std::fs::remove_dir_all(&cleanup_dir) {
+        Ok(()) => Some("Cleanup complete".to_string()),
+        Err(e) if cleanup_dir.exists() => Some(format!("Cleanup failed: {}", e)),
+        Err(_) => None,
+    })
+    .await
+    {
+        Ok(Some(msg)) => emit_log(window, &msg),
+        Ok(None) => {}
+        Err(e) => emit_log(window, &format!("Cleanup task failed: {}", e)),
     }
 
     result
@@ -2007,6 +2097,13 @@ async fn install_skills_to(
 
 #[tauri::command]
 pub async fn check_skills_installed(project_path: Option<String>) -> Result<SkillsStatus, String> {
+    run_blocking("check_skills_installed", move || {
+        check_skills_installed_blocking(project_path)
+    })
+    .await
+}
+
+fn check_skills_installed_blocking(project_path: Option<String>) -> Result<SkillsStatus, String> {
     let target = skills_dir(project_path.as_deref());
 
     if !target.exists() {
@@ -2030,6 +2127,13 @@ pub async fn check_skills_installed(project_path: Option<String>) -> Result<Skil
 
 #[tauri::command]
 pub async fn list_installed_skills(project_path: Option<String>) -> Result<Vec<SkillInfo>, String> {
+    run_blocking("list_installed_skills", move || {
+        list_installed_skills_blocking(project_path)
+    })
+    .await
+}
+
+fn list_installed_skills_blocking(project_path: Option<String>) -> Result<Vec<SkillInfo>, String> {
     let target = skills_dir(project_path.as_deref());
 
     if !target.exists() {
@@ -2053,6 +2157,13 @@ pub async fn list_installed_skills(project_path: Option<String>) -> Result<Vec<S
 
 #[tauri::command]
 pub async fn delete_installed_skill(skill_folder: String) -> Result<(), String> {
+    run_blocking("delete_installed_skill", move || {
+        delete_installed_skill_blocking(skill_folder)
+    })
+    .await
+}
+
+fn delete_installed_skill_blocking(skill_folder: String) -> Result<(), String> {
     if skill_folder.trim().is_empty() {
         return Err("Skill folder cannot be empty".into());
     }
@@ -2092,6 +2203,13 @@ pub async fn delete_installed_skill(skill_folder: String) -> Result<(), String> 
 
 #[tauri::command]
 pub async fn uninstall_scientific_skills(project_path: Option<String>) -> Result<(), String> {
+    run_blocking("uninstall_scientific_skills", move || {
+        uninstall_scientific_skills_blocking(project_path)
+    })
+    .await
+}
+
+fn uninstall_scientific_skills_blocking(project_path: Option<String>) -> Result<(), String> {
     let target = skills_dir(project_path.as_deref());
 
     if target.exists() {
@@ -2106,27 +2224,21 @@ pub fn get_skill_categories() -> Vec<SkillCategory> {
     skill_categories()
 }
 
-/// Read the raw SKILL.md content for a specific skill folder.
-/// Tries local install first, then fetches from GitHub.
-#[tauri::command]
-pub async fn get_skill_content(
-    skill_folder: String,
-    project_path: Option<String>,
-) -> Result<String, String> {
-    // Reject traversal/separators before the name is joined onto a skills dir
-    // or interpolated into a GitHub raw URL.
-    let skill_folder = validated_skill_folder(&skill_folder)?;
-
+fn read_local_skill_content_blocking(
+    skill_folder: &str,
+    project_path: Option<&str>,
+) -> Result<Option<String>, String> {
     // Try local (project-level first, then global)
-    let locations: Vec<PathBuf> = match project_path.as_deref() {
+    let locations: Vec<PathBuf> = match project_path {
         Some(pp) => vec![skills_dir(Some(pp)), skills_dir(None)],
         None => vec![skills_dir(None)],
     };
 
     for base in &locations {
-        let skill_dir = base.join(&skill_folder);
+        let skill_dir = base.join(skill_folder);
         if let Some(skill_md) = find_skill_md(&skill_dir) {
             return std::fs::read_to_string(&skill_md)
+                .map(Some)
                 .map_err(|e| format!("Failed to read SKILL.md: {}", e));
         }
 
@@ -2140,10 +2252,34 @@ pub async fn get_skill_content(
             {
                 if let Some(skill_md) = find_skill_md(&skill_dir) {
                     return std::fs::read_to_string(&skill_md)
+                        .map(Some)
                         .map_err(|e| format!("Failed to read SKILL.md: {}", e));
                 }
             }
         }
+    }
+
+    Ok(None)
+}
+
+/// Read the raw SKILL.md content for a specific skill folder.
+/// Tries local install first, then fetches from GitHub.
+#[tauri::command]
+pub async fn get_skill_content(
+    skill_folder: String,
+    project_path: Option<String>,
+) -> Result<String, String> {
+    // Reject traversal/separators before the name is joined onto a skills dir
+    // or interpolated into a GitHub raw URL.
+    let skill_folder = validated_skill_folder(&skill_folder)?;
+
+    let lookup_folder = skill_folder.clone();
+    if let Some(content) = run_blocking("get_skill_content", move || {
+        read_local_skill_content_blocking(&lookup_folder, project_path.as_deref())
+    })
+    .await?
+    {
+        return Ok(content);
     }
 
     // Fallback: fetch SKILL.md from the pinned scientific-agent-skills commit.
@@ -3213,5 +3349,224 @@ mod tests {
             let got = std::fs::read(tmp.path().join("repo").join("after-global.bin")).unwrap();
             assert_eq!(got, payload);
         }
+    }
+
+    /// Populate a representative multi-level skills fixture directory with `categories * per_cat`
+    /// skills plus sibling non-skill directories so directory traversal performs realistic I/O.
+    fn populate_skills_fixture(project_root: &Path, categories: usize, per_cat: usize) -> usize {
+        let skills_root = skills_dir(Some(&project_root.to_string_lossy()));
+        let body = "Detailed scientific workflow instructions.\n".repeat(48);
+        let mut total = 0;
+        for c in 0..categories {
+            let cat_dir = skills_root.join(format!("category-{c:02}"));
+            // Non-skill helper directories that collect_skill_dirs still walks.
+            let notes_dir = cat_dir.join("shared-notes").join("archive");
+            std::fs::create_dir_all(&notes_dir).unwrap();
+            std::fs::write(notes_dir.join("README.md"), "Shared category notes\n").unwrap();
+
+            for i in 0..per_cat {
+                let dir = cat_dir.join(format!("skill-{c:02}-{i:03}"));
+                std::fs::create_dir_all(&dir).unwrap();
+                std::fs::write(
+                    dir.join("SKILL.md"),
+                    format!(
+                        "---\nname: skill-{c:02}-{i:03}\ndescription: \"Benchmark skill {c}-{i}\"\n---\n\n# Skill {c}-{i}\n\n{body}"
+                    ),
+                )
+                .unwrap();
+                total += 1;
+            }
+        }
+        total
+    }
+
+    /// Build a gzipped tarball containing `count` skill directories with `SKILL.md` files.
+    fn build_skills_fixture_tarball(count: usize) -> Vec<u8> {
+        let body = "Detailed scientific workflow instructions.\n".repeat(64);
+        gzip_tar_with(|builder| {
+            for i in 0..count {
+                let content = format!(
+                    "---\nname: tar-skill-{i:04}\ndescription: \"Tarball skill {i}\"\n---\n\n# Tar Skill {i}\n\n{body}"
+                );
+                append_bytes(
+                    builder,
+                    &format!("scientific-agent-skills/skills/tar-skill-{i:04}/SKILL.md"),
+                    content.as_bytes(),
+                );
+            }
+        })
+    }
+
+    /// Measure how responsive a single-worker Tokio runtime stays while `op` runs.
+    /// Returns `(result, heartbeat_ticks_during_op, max_heartbeat_gap, op_elapsed)`.
+    async fn measure_worker_responsiveness<F, Fut, T>(op: F) -> (T, usize, Duration, Duration)
+    where
+        F: FnOnce() -> Fut,
+        Fut: std::future::Future<Output = T>,
+    {
+        use std::sync::atomic::{AtomicBool, AtomicU64, AtomicUsize, Ordering};
+        use std::sync::Arc;
+        use std::time::Instant;
+
+        let ready = Arc::new(AtomicBool::new(false));
+        let measuring_ticks = Arc::new(AtomicBool::new(false));
+        let recording_gap = Arc::new(AtomicBool::new(false));
+        let stop = Arc::new(AtomicBool::new(false));
+        let ticks_during = Arc::new(AtomicUsize::new(0));
+        let max_gap_us = Arc::new(AtomicU64::new(0));
+
+        let h_ready = Arc::clone(&ready);
+        let h_measuring_ticks = Arc::clone(&measuring_ticks);
+        let h_recording_gap = Arc::clone(&recording_gap);
+        let h_stop = Arc::clone(&stop);
+        let h_ticks = Arc::clone(&ticks_during);
+        let h_max_gap = Arc::clone(&max_gap_us);
+
+        let heartbeat = tokio::spawn(async move {
+            h_ready.store(true, Ordering::Release);
+            let mut last = Instant::now();
+            while !h_stop.load(Ordering::Acquire) {
+                tokio::time::sleep(Duration::from_millis(1)).await;
+                let now = Instant::now();
+                let gap_us = now.duration_since(last).as_micros() as u64;
+                last = now;
+                if h_measuring_ticks.load(Ordering::Acquire) {
+                    h_ticks.fetch_add(1, Ordering::Relaxed);
+                }
+                if h_recording_gap.load(Ordering::Acquire) {
+                    h_max_gap.fetch_max(gap_us, Ordering::Relaxed);
+                }
+            }
+        });
+
+        while !ready.load(Ordering::Acquire) {
+            tokio::task::yield_now().await;
+        }
+        tokio::time::sleep(Duration::from_millis(5)).await;
+
+        recording_gap.store(true, Ordering::Release);
+        measuring_ticks.store(true, Ordering::Release);
+        let started = Instant::now();
+        let result = op().await;
+        let op_elapsed = started.elapsed();
+        measuring_ticks.store(false, Ordering::Release);
+
+        // Allow one heartbeat tick after completion so an inline stall is still captured.
+        tokio::time::sleep(Duration::from_millis(5)).await;
+        recording_gap.store(false, Ordering::Release);
+        stop.store(true, Ordering::Release);
+        heartbeat.await.unwrap();
+
+        (
+            result,
+            ticks_during.load(Ordering::Relaxed),
+            Duration::from_micros(max_gap_us.load(Ordering::Relaxed)),
+            op_elapsed,
+        )
+    }
+
+    #[test]
+    fn skills_async_commands_do_not_starve_single_worker_tokio_runtime() {
+        let project_tmp = tempfile::tempdir().unwrap();
+        let skill_count = populate_skills_fixture(project_tmp.path(), 40, 40);
+        let project_path = project_tmp.path().to_string_lossy().to_string();
+
+        let tarball_bytes = build_skills_fixture_tarball(600);
+        let unpack_inline_tmp = tempfile::tempdir().unwrap();
+        let unpack_async_tmp = tempfile::tempdir().unwrap();
+
+        let rt = tokio::runtime::Builder::new_multi_thread()
+            .worker_threads(1)
+            .enable_time()
+            .build()
+            .unwrap();
+
+        rt.block_on(async {
+            // Spawn the measurement driver onto the runtime so both the skills command
+            // and the heartbeat task execute on the single Tokio worker thread (rather
+            // than running the command on the external `block_on` caller thread).
+            tokio::spawn(async move {
+                // Baseline (before offload): synchronous *_blocking / unpack_tarball called
+                // inline on the single worker thread starves the heartbeat completely (0 ticks).
+                let pp_inline = project_path.clone();
+                let (inline_check, inline_check_ticks, inline_check_gap, inline_check_elapsed) =
+                    measure_worker_responsiveness(|| async move {
+                        check_skills_installed_blocking(Some(pp_inline))
+                    })
+                    .await;
+                assert_eq!(inline_check.unwrap().skill_count, skill_count);
+                assert_eq!(inline_check_ticks, 0);
+
+                let pp_inline = project_path.clone();
+                let (inline_list, inline_list_ticks, inline_list_gap, inline_list_elapsed) =
+                    measure_worker_responsiveness(|| async move {
+                        list_installed_skills_blocking(Some(pp_inline))
+                    })
+                    .await;
+                assert_eq!(inline_list.unwrap().len(), skill_count);
+                assert_eq!(inline_list_ticks, 0);
+
+                let inline_tar = tarball_bytes.clone();
+                let inline_unpack_dir = unpack_inline_tmp.path().to_path_buf();
+                let (inline_unpack, inline_unpack_ticks, inline_unpack_gap, inline_unpack_elapsed) =
+                    measure_worker_responsiveness(|| async move {
+                        unpack_tarball(&inline_tar, &inline_unpack_dir)
+                    })
+                    .await;
+                inline_unpack.unwrap();
+                assert_eq!(inline_unpack_ticks, 0);
+
+                // Offloaded (after): async commands run blocking work on Tokio's blocking pool,
+                // so the 1-worker runtime keeps ticking while each operation executes.
+                let pp = project_path.clone();
+                let (status, check_ticks, check_max_gap, check_elapsed) =
+                    measure_worker_responsiveness(|| async move {
+                        check_skills_installed(Some(pp)).await
+                    })
+                    .await;
+                let status = status.unwrap();
+                assert!(status.installed);
+                assert_eq!(status.skill_count, skill_count);
+                assert!(
+                    check_ticks > 0,
+                    "check_skills_installed starved the 1-worker Tokio runtime (ticks={check_ticks}, max_gap={check_max_gap:?}, elapsed={check_elapsed:?})"
+                );
+
+                let pp = project_path.clone();
+                let (skills, list_ticks, list_max_gap, list_elapsed) =
+                    measure_worker_responsiveness(|| async move {
+                        list_installed_skills(Some(pp)).await
+                    })
+                    .await;
+                let skills = skills.unwrap();
+                assert_eq!(skills.len(), skill_count);
+                assert!(
+                    list_ticks > 0,
+                    "list_installed_skills starved the 1-worker Tokio runtime (ticks={list_ticks}, max_gap={list_max_gap:?}, elapsed={list_elapsed:?})"
+                );
+
+                let unpack_dir = unpack_async_tmp.path().to_path_buf();
+                let (unpack_res, unpack_ticks, unpack_max_gap, unpack_elapsed) =
+                    measure_worker_responsiveness(|| async move {
+                        unpack_tarball_async(tarball_bytes, unpack_dir).await
+                    })
+                    .await;
+                unpack_res.unwrap();
+                assert!(unpack_async_tmp.path().join("repo").is_dir());
+                assert!(
+                    unpack_ticks > 0,
+                    "unpack_tarball_async starved the 1-worker Tokio runtime (ticks={unpack_ticks}, max_gap={unpack_max_gap:?}, elapsed={unpack_elapsed:?})"
+                );
+
+                eprintln!(
+                    "[skills_worker_stall_bench]\n\
+                     check_skills_installed: before(inline) ticks={inline_check_ticks} max_gap={inline_check_gap:?} elapsed={inline_check_elapsed:?} | after(offloaded) ticks={check_ticks} max_gap={check_max_gap:?} elapsed={check_elapsed:?}\n\
+                     list_installed_skills:  before(inline) ticks={inline_list_ticks} max_gap={inline_list_gap:?} elapsed={inline_list_elapsed:?} | after(offloaded) ticks={list_ticks} max_gap={list_max_gap:?} elapsed={list_elapsed:?}\n\
+                     unpack_tarball:         before(inline) ticks={inline_unpack_ticks} max_gap={inline_unpack_gap:?} elapsed={inline_unpack_elapsed:?} | after(offloaded) ticks={unpack_ticks} max_gap={unpack_max_gap:?} elapsed={unpack_elapsed:?}"
+                );
+            })
+            .await
+            .unwrap();
+        });
     }
 }

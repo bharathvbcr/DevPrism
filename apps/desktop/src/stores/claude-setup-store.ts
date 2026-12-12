@@ -1,5 +1,7 @@
 import { create } from "zustand";
 import { invoke } from "@tauri-apps/api/core";
+import { createLogger } from "@/lib/debug/logger";
+import { formatSetupError } from "@/lib/setup-error";
 import {
   isChatModelOption,
   modelInfoId,
@@ -7,6 +9,7 @@ import {
   rememberModelListCapabilityMetadata,
 } from "@/lib/model-capabilities";
 
+const log = createLogger("claude-setup");
 const MOONSHOT_OFFICIAL_ORIGIN = "https://api.moonshot.ai";
 
 // ─── Types ───
@@ -295,10 +298,14 @@ export const useClaudeSetupStore = create<ClaudeSetupState>((set, get) => ({
         openAiCredentials,
         activeOpenAiCredentialId,
       });
-    } catch (err: any) {
+    } catch (err: unknown) {
       set({
         status: "error",
-        error: err?.message || String(err),
+        error: formatSetupError(err, {
+          toolName: "Claude Code",
+          action: "check",
+          logger: log,
+        }),
       });
     }
   },
@@ -323,11 +330,15 @@ export const useClaudeSetupStore = create<ClaudeSetupState>((set, get) => ({
       if (get().isInstalling) {
         get()._finishInstall(success);
       }
-    } catch (err: any) {
+    } catch (err: unknown) {
       set({
         isInstalling: false,
         status: "error",
-        error: err?.message || String(err),
+        error: formatSetupError(err, {
+          toolName: "Claude Code",
+          action: "install",
+          logger: log,
+        }),
       });
     }
   },
@@ -346,11 +357,15 @@ export const useClaudeSetupStore = create<ClaudeSetupState>((set, get) => ({
 
     try {
       await invoke("login_claude");
-    } catch (err: any) {
+    } catch (err: unknown) {
       set({
         isLoggingIn: false,
         status: "error",
-        error: err?.message || String(err),
+        error: formatSetupError(err, {
+          toolName: "Claude Code",
+          action: "login",
+          logger: log,
+        }),
       });
     }
   },

@@ -4,9 +4,12 @@ import type {
   ContentBlock,
 } from "@/stores/claude-chat-store";
 import {
+  type ChatDisplayState,
   buildDisplayEntries,
   buildToolResultMap,
+  deriveChatDisplayState,
   isToolResultOnlyUserMessage,
+  markStreamingDeltaMessages,
   stabilizeToolResultMap,
 } from "@/lib/chat-message-display";
 
@@ -530,5 +533,249 @@ describe("stress/scale: 2000-message transcript", () => {
     // Generous CI-safe budget: the derivation is O(n); a quadratic blow-up
     // would exceed this by orders of magnitude.
     expect(elapsedMs).toBeLessThan(250);
+  });
+});
+
+// ─── Incremental streaming_delta fast path: equivalence & O(1) scaling ───
+
+describe("incremental deriveChatDisplayState equivalence & benchmark", () => {
+  function build200MessageTranscript(): ClaudeStreamMessage[] {
+    const messages: ClaudeStreamMessage[] = [];
+    for (let turn = 0; turn < 40; turn++) {
+      messages.push({
+        type: "user",
+        message: { content: [{ type: "text", text: `User turn ${turn}` }] },
+      });
+      messages.push({
+        type: "assistant",
+        message: {
+          content: [
+            { type: "text", text: `Running tool ${turn}` },
+            {
+              type: "tool_use",
+              id: `tool-${turn}`,
+              name: "Read",
+              input: { file_path: `sec${turn}.tex` },
+            },
+          ],
+        },
+      });
+      messages.push({
+        type: "user",
+        message: {
+          content: [
+            {
+              type: "tool_result",
+              tool_use_id: `tool-${turn}`,
+              content: `Result payload ${turn}`,
+            },
+          ],
+        },
+      });
+      messages.push({
+        type: "assistant",
+        subtype: "streaming_final",
+        message: {
+          content: [{ type: "text", text: `Completed turn ${turn}` }],
+        },
+      });
+      messages.push({
+        type: "result",
+        result:
+          turn % 5 === 0 ? `Unique summary ${turn}` : `Completed turn ${turn}`,
+      });
+    }
+    return messages;
+  }
+
+  function assertMatchesFullScan(
+    state: ChatDisplayState,
+    messages: ClaudeStreamMessage[],
+  ) {
+    const fullEntries = buildDisplayEntries(messages);
+    const fullMap = buildToolResultMap(messages);
+
+    expect(state.displayEntries.length).toBe(fullEntries.length);
+    for (let i = 0; i < fullEntries.length; i++) {
+      expect(state.displayEntries[i].msg).toBe(fullEntries[i].msg);
+      expect(state.displayEntries[i].rawIndex).toBe(fullEntries[i].rawIndex);
+      expect(state.displayEntries[i].precedingUserIndex).toBe(
+        fullEntries[i].precedingUserIndex,
+      );
+    }
+
+    expect(state.toolResultMap.size).toBe(fullMap.size);
+    for (const [k, v] of fullMap) {
+      expect(state.toolResultMap.get(k)).toBe(v);
+    }
+  }
+
+  it("matches full scan across 200-message transcripts with streaming_delta, streaming_final, tool_use, tool_result, and result", () => {
+    const base = build200MessageTranscript();
+    expect(base.length).toBe(200);
+
+    // Start a new streaming_delta tail.
+    let messages: ClaudeStreamMessage[] = [
+      ...base,
+      {
+        type: "assistant",
+        subtype: "streaming_delta",
+        message: { content: [{ type: "text", text: "Stream start" }] },
+      },
+    ];
+    let state = deriveChatDisplayState(null, messages);
+    assertMatchesFullScan(state, messages);
+
+    const stableMapRef = state.toolResultMap;
+
+    // 50 streaming_delta tail updates (mix of marked and unmarked arrays).
+    let accumulated = "Stream start";
+    for (let i = 0; i < 50; i++) {
+      accumulated += ` token_${i}`;
+      const next: ClaudeStreamMessage[] = [
+        ...messages.slice(0, -1),
+        {
+          type: "assistant",
+          subtype: "streaming_delta",
+          message: { content: [{ type: "text", text: accumulated }] },
+        },
+      ];
+      if (i % 2 === 0) {
+        markStreamingDeltaMessages(messages, next);
+      }
+      state = deriveChatDisplayState(state, next);
+      messages = next;
+      // Fast path reuses exact toolResultMap object reference.
+      expect(state.toolResultMap).toBe(stableMapRef);
+      assertMatchesFullScan(state, messages);
+    }
+
+    // Fallback on streaming_final replacement.
+    messages = [
+      ...messages.slice(0, -1),
+      {
+        type: "assistant",
+        subtype: "streaming_final",
+        message: {
+          content: [
+            { type: "text", text: accumulated },
+            { type: "tool_use", id: "tool-final", name: "Edit", input: {} },
+          ],
+        },
+      },
+    ];
+    state = deriveChatDisplayState(state, messages);
+    assertMatchesFullScan(state, messages);
+
+    // Fallback when tool_result arrives (toolResultMap must update).
+    messages = [
+      ...messages,
+      {
+        type: "user",
+        message: {
+          content: [
+            {
+              type: "tool_result",
+              tool_use_id: "tool-final",
+              content: "edited",
+            },
+          ],
+        },
+      },
+    ];
+    state = deriveChatDisplayState(state, messages);
+    expect(state.toolResultMap).not.toBe(stableMapRef);
+    expect(state.toolResultMap.get("tool-final")?.content).toBe("edited");
+    assertMatchesFullScan(state, messages);
+
+    // Fallback when a result message arrives.
+    messages = [...messages, { type: "result", result: accumulated }];
+    state = deriveChatDisplayState(state, messages);
+    assertMatchesFullScan(state, messages);
+  });
+
+  it("falls back safely if a streaming_delta text collides with an earlier result message", () => {
+    const base: ClaudeStreamMessage[] = [
+      { type: "user", message: { content: [{ type: "text", text: "Hi" }] } },
+      { type: "result", result: "Exact match" },
+      {
+        type: "assistant",
+        subtype: "streaming_delta",
+        message: { content: [{ type: "text", text: "Exact" }] },
+      },
+    ];
+    let state = deriveChatDisplayState(null, base);
+    assertMatchesFullScan(state, base);
+    expect(state.displayEntries.some((e) => e.msg.type === "result")).toBe(
+      true,
+    );
+
+    const next: ClaudeStreamMessage[] = [
+      ...base.slice(0, -1),
+      {
+        type: "assistant",
+        subtype: "streaming_delta",
+        message: { content: [{ type: "text", text: "Exact match" }] },
+      },
+    ];
+    markStreamingDeltaMessages(base, next);
+    state = deriveChatDisplayState(state, next);
+    assertMatchesFullScan(state, next);
+    expect(state.displayEntries.some((e) => e.msg.type === "result")).toBe(
+      false,
+    );
+  });
+
+  it("benchmark: incremental delta updates outperform full scan on a 200-message transcript", () => {
+    const base = build200MessageTranscript();
+    const initial: ClaudeStreamMessage[] = [
+      ...base,
+      {
+        type: "assistant",
+        subtype: "streaming_delta",
+        message: { content: [{ type: "text", text: "Start" }] },
+      },
+    ];
+
+    // Pre-build 200 streaming delta frames linked via markStreamingDeltaMessages.
+    const frames: ClaudeStreamMessage[][] = [initial];
+    let text = "Start";
+    for (let i = 0; i < 200; i++) {
+      text += ` w${i}`;
+      const prev = frames[frames.length - 1];
+      const next: ClaudeStreamMessage[] = [
+        ...prev.slice(0, -1),
+        {
+          type: "assistant",
+          subtype: "streaming_delta",
+          message: { content: [{ type: "text", text }] },
+        },
+      ];
+      markStreamingDeltaMessages(prev, next);
+      frames.push(next);
+    }
+
+    // Measure full scan across 200 deltas.
+    const fullStart = performance.now();
+    let fullMap = buildToolResultMap(frames[0]);
+    for (let i = 1; i < frames.length; i++) {
+      fullMap = stabilizeToolResultMap(fullMap, buildToolResultMap(frames[i]));
+      buildDisplayEntries(frames[i]);
+    }
+    const fullMs = performance.now() - fullStart;
+
+    // Measure incremental fast path across the same 200 deltas.
+    let incState = deriveChatDisplayState(null, frames[0]);
+    const incStart = performance.now();
+    for (let i = 1; i < frames.length; i++) {
+      incState = deriveChatDisplayState(incState, frames[i]);
+    }
+    const incMs = performance.now() - incStart;
+
+    expect(incState.displayEntries.length).toBe(
+      buildDisplayEntries(frames[frames.length - 1]).length,
+    );
+    // Incremental path should be faster than full scan.
+    expect(incMs).toBeLessThan(fullMs);
   });
 });

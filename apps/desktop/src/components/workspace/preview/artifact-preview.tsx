@@ -68,7 +68,7 @@ function ArtifactSummarize({ content }: { content: string }) {
         Summarize
       </button>
       {summaryError && (
-        <p className="absolute top-full right-0 z-20 mt-2 w-80 max-w-[80vw] rounded-md border border-destructive/30 bg-destructive/10 px-3 py-2 text-destructive text-xs">
+        <p className="absolute top-full right-0 z-20 mt-2 w-80 max-w-[80vw] rounded-md border border-destructive/30 bg-destructive/10 px-3 py-2 text-destructive-tint-foreground text-xs">
           {summaryError}
         </p>
       )}

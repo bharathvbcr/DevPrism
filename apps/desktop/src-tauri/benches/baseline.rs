@@ -210,29 +210,44 @@ fn compile_once(
 }
 
 fn ipc_shape(result: &TypstCompileResult) -> Result<serde_json::Value, String> {
+    use base64::Engine as _;
+
     let pdf = result
         .pdf_bytes
         .as_ref()
         .ok_or_else(|| "no pdf bytes to encode".to_string())?;
-    let field = serde_json::to_vec(pdf).map_err(|err| format!("serde_json of pdf bytes: {err}"))?;
     let full = serde_json::to_vec(result).map_err(|err| format!("serde_json of result: {err}"))?;
-    // serde_json encodes Vec<u8> as a JSON array of numbers. The first PDF
-    // byte is '%' (37), so the array opens with `[37,` or `[37]`.
-    let looks_like_number_array = field.starts_with(b"[37,") || field.starts_with(b"[37]");
-    if !looks_like_number_array {
+    let parsed: serde_json::Value = serde_json::from_slice(&full)
+        .map_err(|err| format!("serde_json parse of result: {err}"))?;
+    let pdf_field = parsed
+        .get("pdf_bytes")
+        .ok_or_else(|| "serialized result is missing pdf_bytes".to_string())?;
+    let encoded = pdf_field.as_str().ok_or_else(|| {
+        format!(
+            "pdf_bytes did not serialize as a Base64 string (got {:?})",
+            pdf_field
+        )
+    })?;
+    let decoded = base64::engine::general_purpose::STANDARD
+        .decode(encoded)
+        .map_err(|err| format!("pdf_bytes was not valid Base64: {err}"))?;
+    if decoded != *pdf {
         return Err(format!(
-            "pdf bytes did not serialize as a JSON number array (prefix {:?})",
-            String::from_utf8_lossy(&field[..field.len().min(16)])
+            "decoded Base64 pdf_bytes length {} did not match raw PDF length {}",
+            decoded.len(),
+            pdf.len()
         ));
     }
+    let field = serde_json::to_vec(pdf_field)
+        .map_err(|err| format!("serde_json of pdf_bytes field: {err}"))?;
     Ok(serde_json::json!({
         "status": "measured",
-        "shape": "json_number_array",
-        "api": "career_typst_compile returns TypstCompileResult. pdf_bytes is Option<Vec<u8>>. This commit also has typst_compile_document, which returns tauri::ipc::Response. That Response path was not measured.",
+        "shape": "json_base64_string",
+        "api": "career_typst_compile returns TypstCompileResult with pdf_bytes serialized as a Base64 string. This commit also has typst_compile_document, which returns tauri::ipc::Response. That Response path was not measured.",
         "pdf_byte_length": pdf.len(),
-        "json_number_array_byte_length": field.len(),
+        "json_base64_byte_length": field.len(),
         "result_json_byte_length": full.len(),
-        "ratio_array_over_pdf": (field.len() as f64) / (pdf.len() as f64),
+        "ratio_base64_over_pdf": (field.len() as f64) / (pdf.len() as f64),
     }))
 }
 

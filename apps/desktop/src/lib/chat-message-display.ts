@@ -144,3 +144,149 @@ export function buildDisplayEntries(
 
   return entries;
 }
+
+export interface ChatDisplayState {
+  messages: ClaudeStreamMessage[];
+  toolResultMap: Map<string, ContentBlock>;
+  displayEntries: DisplayEntry[];
+  /** Trimmed non-empty `result` texts present in `messages`, used to verify
+   * that updating a tail `streaming_delta` cannot alter result deduplication. */
+  allResultTexts: Set<string>;
+}
+
+/**
+ * Links a tail-updated `streaming_delta` messages array to the exact previous
+ * array it was derived from so `deriveChatDisplayState` can confirm prefix
+ * identity in O(1) without scanning `0..len-2`.
+ */
+const streamingDeltaPrevMessages = new WeakMap<
+  ClaudeStreamMessage[],
+  ClaudeStreamMessage[]
+>();
+
+export function markStreamingDeltaMessages(
+  prevMessages: ClaudeStreamMessage[],
+  nextMessages: ClaudeStreamMessage[],
+): void {
+  streamingDeltaPrevMessages.set(nextMessages, prevMessages);
+}
+
+function collectResultTexts(messages: ClaudeStreamMessage[]): Set<string> {
+  const texts = new Set<string>();
+  for (const msg of messages) {
+    if (msg.type === "result" && typeof msg.result === "string" && msg.result) {
+      texts.add(msg.result.trim());
+    }
+  }
+  return texts;
+}
+
+function messageTouchesResultText(
+  msg: ClaudeStreamMessage,
+  resultTexts: Set<string>,
+): boolean {
+  if (resultTexts.size === 0) return false;
+  const content = msg.message?.content;
+  if (!Array.isArray(content)) return false;
+  for (const block of content) {
+    if (block.type === "text" && block.text) {
+      if (resultTexts.has(block.text.trim())) {
+        return true;
+      }
+    }
+  }
+  return false;
+}
+
+function hasIdenticalPrefix(
+  prevMessages: ClaudeStreamMessage[],
+  nextMessages: ClaudeStreamMessage[],
+): boolean {
+  if (streamingDeltaPrevMessages.get(nextMessages) === prevMessages) {
+    return true;
+  }
+  const prefixLen = nextMessages.length - 1;
+  for (let i = 0; i < prefixLen; i++) {
+    if (prevMessages[i] !== nextMessages[i]) return false;
+  }
+  return true;
+}
+
+/**
+ * Derive `toolResultMap` and `displayEntries` with an O(1) incremental fast
+ * path for `streaming_delta` tail updates.
+ *
+ * When `messages` changes only by replacing the trailing `streaming_delta`
+ * element (same length, identical prefix, and no result-deduplication
+ * interaction), reuses `prevState.toolResultMap` and updates only the tail
+ * `DisplayEntry`. Falls back to full `buildToolResultMap` +
+ * `buildDisplayEntries` on any other change.
+ */
+export function deriveChatDisplayState(
+  prevState: ChatDisplayState | null,
+  messages: ClaudeStreamMessage[],
+): ChatDisplayState {
+  if (prevState && prevState.messages === messages) {
+    return prevState;
+  }
+
+  if (
+    prevState &&
+    messages.length > 0 &&
+    messages.length === prevState.messages.length
+  ) {
+    const lastIdx = messages.length - 1;
+    const prevLast = prevState.messages[lastIdx];
+    const nextLast = messages[lastIdx];
+    if (
+      prevLast?.type === "assistant" &&
+      prevLast.subtype === "streaming_delta" &&
+      nextLast?.type === "assistant" &&
+      nextLast.subtype === "streaming_delta"
+    ) {
+      const prevEntries = prevState.displayEntries;
+      const prevTail = prevEntries[prevEntries.length - 1];
+      if (
+        prevTail &&
+        prevTail.rawIndex === lastIdx &&
+        prevTail.msg === prevLast &&
+        hasIdenticalPrefix(prevState.messages, messages) &&
+        !messageTouchesResultText(prevLast, prevState.allResultTexts) &&
+        !messageTouchesResultText(nextLast, prevState.allResultTexts)
+      ) {
+        if (prevLast === nextLast) {
+          return {
+            ...prevState,
+            messages,
+          };
+        }
+        const nextEntries = prevEntries.slice();
+        nextEntries[nextEntries.length - 1] = {
+          msg: nextLast,
+          rawIndex: lastIdx,
+          precedingUserIndex: prevTail.precedingUserIndex,
+        };
+        return {
+          messages,
+          toolResultMap: prevState.toolResultMap,
+          displayEntries: nextEntries,
+          allResultTexts: prevState.allResultTexts,
+        };
+      }
+    }
+  }
+
+  const rawToolResultMap = buildToolResultMap(messages);
+  const toolResultMap = prevState
+    ? stabilizeToolResultMap(prevState.toolResultMap, rawToolResultMap)
+    : rawToolResultMap;
+  const displayEntries = buildDisplayEntries(messages);
+  const allResultTexts = collectResultTexts(messages);
+
+  return {
+    messages,
+    toolResultMap,
+    displayEntries,
+    allResultTexts,
+  };
+}

@@ -34,6 +34,7 @@ import { buildCompileStateContext } from "@/lib/latex-compiler";
 import { buildBibliographyContext } from "@/lib/bibliography-context";
 import { resolveNativeChatOnlyFlag } from "@/lib/native-chat-mode";
 import { openChatDrawer } from "@/lib/chat-drawer-events";
+import { markStreamingDeltaMessages } from "@/lib/chat-message-display";
 import { usePersonalizationStore } from "./personalization-store";
 
 const log = createLogger("claude");
@@ -980,9 +981,19 @@ const STREAM_BOOTSTRAP_MS = 300_000;
 const STREAM_IDLE_MS = 180_000;
 /** Longer idle budget while tool_use blocks await results (CLI path has no heartbeats). */
 export const STREAM_TOOL_IDLE_MS = 600_000;
-const streamWatchdogs = new Map<string, ReturnType<typeof setTimeout>>();
+
+interface StreamWatchdogEntry {
+  handle: ReturnType<typeof setTimeout>;
+  mode: "bootstrap" | "idle";
+  scheduledFor: number;
+}
+
+const streamWatchdogs = new Map<string, StreamWatchdogEntry>();
 const streamHasActivity = new Set<string>();
 const streamLastActivityAt = new Map<string, number>();
+const streamBootstrapStartedAt = new Map<string, number>();
+const pendingToolUseIdsByTab = new Map<string, Set<string>>();
+const pendingToolUseTrackedMessages = new Map<string, ClaudeStreamMessage[]>();
 const PREP_HEARTBEAT_MS = 30_000;
 
 /** Recover the raw user prompt from a displayed user message (strip context label). */
@@ -1042,6 +1053,58 @@ function findPendingToolUseIds(messages: ClaudeStreamMessage[]): string[] {
     }
   }
   return toolUseIds.filter((id) => !resultIds.has(id));
+}
+
+function updatePendingToolUseIdsForMessage(
+  pending: Set<string>,
+  msg: ClaudeStreamMessage,
+): void {
+  const content = msg.message?.content;
+  if (!Array.isArray(content)) return;
+  if (msg.type === "assistant") {
+    for (const block of content) {
+      if (block.type === "tool_use" && block.id) {
+        pending.add(block.id);
+      }
+    }
+  } else if (msg.type === "user") {
+    for (const block of content) {
+      if (block.type === "tool_result" && block.tool_use_id) {
+        pending.delete(block.tool_use_id);
+      }
+    }
+  }
+}
+
+function rebuildPendingToolUseIds(
+  tabId: string,
+  messages: ClaudeStreamMessage[],
+): Set<string> {
+  const pending = new Set(findPendingToolUseIds(messages));
+  pendingToolUseIdsByTab.set(tabId, pending);
+  pendingToolUseTrackedMessages.set(tabId, messages);
+  return pending;
+}
+
+function clearPendingToolUseIds(tabId: string): void {
+  pendingToolUseIdsByTab.delete(tabId);
+  pendingToolUseTrackedMessages.delete(tabId);
+}
+
+function getPendingToolUseIdsForTab(tab: TabState | undefined): Set<string> {
+  if (!tab) return new Set();
+  if (pendingToolUseTrackedMessages.get(tab.id) === tab.messages) {
+    return pendingToolUseIdsByTab.get(tab.id) ?? new Set();
+  }
+  return rebuildPendingToolUseIds(tab.id, tab.messages);
+}
+
+function getPendingToolUseCount(tab: TabState | undefined): number {
+  if (!tab) return 0;
+  if (pendingToolUseTrackedMessages.get(tab.id) === tab.messages) {
+    return pendingToolUseIdsByTab.get(tab.id)?.size ?? 0;
+  }
+  return rebuildPendingToolUseIds(tab.id, tab.messages).size;
 }
 
 function tabUsesClaudeCli(tabId: string, backend: AgentBackend): boolean {
@@ -1336,8 +1399,16 @@ export const useClaudeChatStore = create<ClaudeChatState>()((set, get) => ({
           ...(contextOverride?.temporaryFilePaths ?? []),
         ]),
       );
+      const prevMessages = currentTab?.messages ?? [];
+      const nextMessages = [...prevMessages, userMessage];
+      if (
+        currentTab &&
+        pendingToolUseTrackedMessages.get(activeTabId) === prevMessages
+      ) {
+        pendingToolUseTrackedMessages.set(activeTabId, nextMessages);
+      }
       const tabUpdates: Partial<TabState> = {
-        messages: [...(currentTab?.messages ?? []), userMessage],
+        messages: nextMessages,
         projectPath,
         sessionId: resumeSessionId,
         providerKey: requestProviderKey,
@@ -2052,6 +2123,7 @@ export const useClaudeChatStore = create<ClaudeChatState>()((set, get) => ({
 
     // Drop the target user message and everything after it, then resend.
     const truncated = tab.messages.slice(0, messageIndex);
+    rebuildPendingToolUseIds(tabId, truncated);
     set((s) => applyTabUpdate(s, tabId, { messages: truncated, error: null }));
     await get().sendPrompt(text, undefined, {
       tabId,
@@ -2090,6 +2162,7 @@ export const useClaudeChatStore = create<ClaudeChatState>()((set, get) => ({
     nativeSeededTabs.delete(activeTabId);
     // Allow a fresh AI title for the next conversation in this reused tab.
     aiTitleRefinedTabs.delete(activeTabId);
+    clearPendingToolUseIds(activeTabId);
     void Promise.resolve(
       invoke("clear_native_session", { tabId: activeTabId }),
     ).catch(() => {});
@@ -2129,6 +2202,8 @@ export const useClaudeChatStore = create<ClaudeChatState>()((set, get) => ({
     }
 
     const id = nextTabId();
+    pendingToolUseIdsByTab.clear();
+    pendingToolUseTrackedMessages.clear();
     const tab = makeDefaultTab(id, projectPath);
     const nextSelectedProviderCredentialId =
       selectedCredentialForProviderKey(tab.providerKey) ??
@@ -2194,6 +2269,7 @@ export const useClaudeChatStore = create<ClaudeChatState>()((set, get) => ({
     // new conversation (mirrors clearMessages / closeTab).
     nativeSeededTabs.delete(activeTabId);
     aiTitleRefinedTabs.delete(activeTabId);
+    clearPendingToolUseIds(activeTabId);
     suppressManviResume.add(activeTabId);
     clearManviResume(projectPath);
     get()._clearStreamWatchdog(activeTabId);
@@ -2293,6 +2369,7 @@ export const useClaudeChatStore = create<ClaudeChatState>()((set, get) => ({
     }
 
     // Reset state with new session ID
+    clearPendingToolUseIds(activeTabId);
     set((s) => ({
       ...applyTabUpdate(s, activeTabId, {
         messages: [],
@@ -2335,6 +2412,7 @@ export const useClaudeChatStore = create<ClaudeChatState>()((set, get) => ({
         }
 
         const messages = rawMessages.map(sanitizeStoredUserMessageForDisplay);
+        rebuildPendingToolUseIds(activeTabId, messages);
         const totals = usageTotalsForMessages(messages);
         const providerKey = inferProviderKeyFromHistory(history);
         const selectedProviderCredentialId =
@@ -2434,6 +2512,7 @@ export const useClaudeChatStore = create<ClaudeChatState>()((set, get) => ({
     // Free the native runtime's conversation memory for this tab.
     nativeSeededTabs.delete(tabId);
     aiTitleRefinedTabs.delete(tabId);
+    clearPendingToolUseIds(tabId);
     void Promise.resolve(invoke("clear_native_session", { tabId })).catch(
       () => {},
     );
@@ -2513,12 +2592,19 @@ export const useClaudeChatStore = create<ClaudeChatState>()((set, get) => ({
       const tab = state.tabs.find((t) => t.id === tabId);
       if (!tab) return {};
 
+      const pending = getPendingToolUseIdsForTab(tab);
+
       if (msg.type === "assistant" && msg.subtype === "streaming_delta") {
         const last = tab.messages[tab.messages.length - 1];
         if (last?.type === "assistant" && last.subtype === "streaming_delta") {
           const existing = last.message?.content ?? [];
           const incoming = msg.message?.content ?? [];
           if (incoming.length > 0) {
+            for (const block of incoming) {
+              if (block.type === "tool_use" && block.id) {
+                pending.add(block.id);
+              }
+            }
             const merged: ClaudeStreamMessage = {
               ...last,
               message: {
@@ -2526,8 +2612,11 @@ export const useClaudeChatStore = create<ClaudeChatState>()((set, get) => ({
                 content: mergeStreamingContent(existing, incoming),
               },
             };
+            const nextMessages = [...tab.messages.slice(0, -1), merged];
+            markStreamingDeltaMessages(tab.messages, nextMessages);
+            pendingToolUseTrackedMessages.set(tabId, nextMessages);
             return applyTabUpdate(state, tabId, {
-              messages: [...tab.messages.slice(0, -1), merged],
+              messages: nextMessages,
               totalInputTokens: tab.totalInputTokens + inputDelta,
               totalOutputTokens: tab.totalOutputTokens + outputDelta,
             });
@@ -2538,16 +2627,30 @@ export const useClaudeChatStore = create<ClaudeChatState>()((set, get) => ({
       if (msg.type === "assistant" && msg.subtype === "streaming_final") {
         const last = tab.messages[tab.messages.length - 1];
         if (last?.type === "assistant" && last.subtype === "streaming_delta") {
+          const lastContent = last.message?.content;
+          if (Array.isArray(lastContent)) {
+            for (const block of lastContent) {
+              if (block.type === "tool_use" && block.id) {
+                pending.delete(block.id);
+              }
+            }
+          }
+          updatePendingToolUseIdsForMessage(pending, msg);
+          const nextMessages = [...tab.messages.slice(0, -1), msg];
+          pendingToolUseTrackedMessages.set(tabId, nextMessages);
           return applyTabUpdate(state, tabId, {
-            messages: [...tab.messages.slice(0, -1), msg],
+            messages: nextMessages,
             totalInputTokens: tab.totalInputTokens + inputDelta,
             totalOutputTokens: tab.totalOutputTokens + outputDelta,
           });
         }
       }
 
+      updatePendingToolUseIdsForMessage(pending, msg);
+      const nextMessages = [...tab.messages, msg];
+      pendingToolUseTrackedMessages.set(tabId, nextMessages);
       return applyTabUpdate(state, tabId, {
-        messages: [...tab.messages, msg],
+        messages: nextMessages,
         totalInputTokens: tab.totalInputTokens + inputDelta,
         totalOutputTokens: tab.totalOutputTokens + outputDelta,
       });
@@ -2606,6 +2709,8 @@ export const useClaudeChatStore = create<ClaudeChatState>()((set, get) => ({
 
   _beginStreamWatchdog: (tabId) => {
     streamHasActivity.delete(tabId);
+    streamLastActivityAt.delete(tabId);
+    streamBootstrapStartedAt.set(tabId, Date.now());
     get()._armStreamWatchdogInternal(tabId, "bootstrap");
   },
 
@@ -2616,7 +2721,7 @@ export const useClaudeChatStore = create<ClaudeChatState>()((set, get) => ({
     const now = Date.now();
     const prevAt = streamLastActivityAt.get(tabId);
     streamLastActivityAt.set(tabId, now);
-    if (phase) {
+    if (phase && phase !== tab.streamingPhase) {
       set((state) => applyTabUpdate(state, tabId, { streamingPhase: phase }));
     }
     const elapsedMs = tab.streamingStartedAt ? now - tab.streamingStartedAt : 0;
@@ -2624,53 +2729,102 @@ export const useClaudeChatStore = create<ClaudeChatState>()((set, get) => ({
       tab: tabId,
       phase: phase ?? tab.streamingPhase ?? "event",
       elapsedMs,
-      sinceLastMs: prevAt ? now - prevAt : null,
+      sinceLastMs: prevAt !== undefined ? now - prevAt : null,
     });
     get()._armStreamWatchdogInternal(tabId, "idle");
   },
 
   _armStreamWatchdogInternal: (tabId: string, mode: "bootstrap" | "idle") => {
-    get()._clearStreamWatchdog(tabId);
+    const now = Date.now();
     const tab = get().tabs.find((t) => t.id === tabId);
-    const hasPendingTools = tab
-      ? findPendingToolUseIds(tab.messages).length > 0
-      : false;
+    const hasPendingTools = getPendingToolUseCount(tab) > 0;
     const delay =
       mode === "bootstrap"
         ? STREAM_BOOTSTRAP_MS
         : hasPendingTools
           ? STREAM_TOOL_IDLE_MS
           : STREAM_IDLE_MS;
-    const handle = setTimeout(() => {
+    const desiredDeadline = now + delay;
+
+    const existing = streamWatchdogs.get(tabId);
+    if (existing) {
+      if (mode === "idle" && existing.scheduledFor <= desiredDeadline) {
+        // Keep the existing timer alive and let its deadline check reschedule
+        // if activity occurred in the meantime.
+        existing.mode = "idle";
+        return;
+      }
+      clearTimeout(existing.handle);
       streamWatchdogs.delete(tabId);
-      streamHasActivity.delete(tabId);
-      const currentTab = get().tabs.find((t) => t.id === tabId);
-      if (!currentTab?.isStreaming) return;
-      const lastAt = streamLastActivityAt.get(tabId);
-      log.warn(`stream watchdog tripped for tab ${tabId} (${mode})`, {
-        pendingTools: hasPendingTools,
-        elapsedMs: currentTab.streamingStartedAt
-          ? Date.now() - currentTab.streamingStartedAt
-          : null,
-        lastActivityMs: lastAt ? Date.now() - lastAt : null,
-      });
-      streamLastActivityAt.delete(tabId);
-      get()._stopStreaming(tabId, {
-        error: STREAM_STALLED_ERROR,
-        stopBackend: true,
-        reconcileTools: true,
-      });
-    }, delay);
-    streamWatchdogs.set(tabId, handle);
+    }
+
+    const scheduleCheck = (waitMs: number, checkMode: "bootstrap" | "idle") => {
+      const scheduledFor = Date.now() + waitMs;
+      const entry: StreamWatchdogEntry = {
+        handle: setTimeout(() => {
+          streamWatchdogs.delete(tabId);
+          const currentTab = get().tabs.find((t) => t.id === tabId);
+          if (!currentTab?.isStreaming) {
+            streamHasActivity.delete(tabId);
+            streamBootstrapStartedAt.delete(tabId);
+            return;
+          }
+          const activeMode = entry.mode;
+          const currentHasPendingTools = getPendingToolUseCount(currentTab) > 0;
+          const activeDelay =
+            activeMode === "bootstrap"
+              ? STREAM_BOOTSTRAP_MS
+              : currentHasPendingTools
+                ? STREAM_TOOL_IDLE_MS
+                : STREAM_IDLE_MS;
+          const lastAt = streamLastActivityAt.get(tabId);
+          const referenceAt =
+            activeMode === "bootstrap"
+              ? (streamBootstrapStartedAt.get(tabId) ??
+                currentTab.streamingStartedAt ??
+                undefined)
+              : lastAt;
+          const elapsedSinceActivity =
+            referenceAt !== undefined ? Date.now() - referenceAt : activeDelay;
+          const remaining = activeDelay - elapsedSinceActivity;
+          if (remaining > 0) {
+            scheduleCheck(remaining, activeMode);
+            return;
+          }
+
+          streamHasActivity.delete(tabId);
+          streamBootstrapStartedAt.delete(tabId);
+          log.warn(`stream watchdog tripped for tab ${tabId} (${activeMode})`, {
+            pendingTools: currentHasPendingTools,
+            elapsedMs: currentTab.streamingStartedAt
+              ? Date.now() - currentTab.streamingStartedAt
+              : null,
+            lastActivityMs: lastAt !== undefined ? Date.now() - lastAt : null,
+          });
+          streamLastActivityAt.delete(tabId);
+          get()._stopStreaming(tabId, {
+            error: STREAM_STALLED_ERROR,
+            stopBackend: true,
+            reconcileTools: true,
+          });
+        }, waitMs),
+        mode: checkMode,
+        scheduledFor,
+      };
+      streamWatchdogs.set(tabId, entry);
+    };
+
+    scheduleCheck(delay, mode);
   },
 
   _clearStreamWatchdog: (tabId) => {
-    const handle = streamWatchdogs.get(tabId);
-    if (handle !== undefined) {
-      clearTimeout(handle);
+    const existing = streamWatchdogs.get(tabId);
+    if (existing !== undefined) {
+      clearTimeout(existing.handle);
       streamWatchdogs.delete(tabId);
     }
     streamHasActivity.delete(tabId);
+    streamBootstrapStartedAt.delete(tabId);
   },
 
   _stopStreaming: (tabId, options = {}) => {
@@ -2685,7 +2839,7 @@ export const useClaudeChatStore = create<ClaudeChatState>()((set, get) => ({
 
     if (reconcileTools) {
       const tab = get().tabs.find((t) => t.id === tabId);
-      const pending = tab ? findPendingToolUseIds(tab.messages) : [];
+      const pending = Array.from(getPendingToolUseIdsForTab(tab));
       for (const toolUseId of pending) {
         get()._appendMessage(tabId, {
           type: "user",

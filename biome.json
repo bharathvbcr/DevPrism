@@ -86,11 +86,11 @@
         "noSvgWithoutTitle": "off",
         "noStaticElementInteractions": "off",
         "useFocusableInteractive": "off",
-        "useButtonType": "off",
+        "useButtonType": "warn",
         "useSemanticElements": "off",
         "noRedundantAlt": "off",
         "noRedundantRoles": "off",
-        "useAriaPropsForRole": "off"
+        "useAriaPropsForRole": "warn"
       },
       "security": {
         "noDangerouslySetInnerHtml": "off"

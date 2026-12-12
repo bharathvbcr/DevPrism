@@ -246,6 +246,29 @@
   }
 }
 
+/* Shared focus-indicator utilities backed by the --ring design token.
+   Eliminates bare outline-none suppression (WCAG 2.4.7 / F78) on floating
+   inputs and programmatically focusable containers. */
+@utility focus-within-ring {
+  &:focus-within {
+    border-color: var(--ring);
+    box-shadow: 0 0 0 3px color-mix(in oklab, var(--ring) 50%, transparent);
+  }
+}
+
+@utility focus-within-ring-inset {
+  &:focus-within {
+    box-shadow: inset 0 0 0 2px var(--ring);
+  }
+}
+
+@utility focus-visible-ring-inset {
+  &:focus-visible {
+    outline: none;
+    box-shadow: inset 0 0 0 2px var(--ring);
+  }
+}
+
 /* Sidebar scrollbar styling */
 .bg-sidebar ::-webkit-scrollbar {
   width: 6px;

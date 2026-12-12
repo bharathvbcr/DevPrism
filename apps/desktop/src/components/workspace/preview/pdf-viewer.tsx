@@ -1639,10 +1639,11 @@ export function PdfViewer({
   return (
     <div ref={pdfRootRef} className="relative flex min-h-0 flex-1 flex-col">
       {searchOpen && (
-        <div className="absolute top-3 right-3 z-30 flex items-center gap-1 rounded-lg border border-border bg-background/95 px-2 py-1 shadow-lg backdrop-blur">
+        <div className="focus-within-ring absolute top-3 right-3 z-30 flex items-center gap-1 rounded-lg border border-border bg-background/95 px-2 py-1 shadow-lg backdrop-blur">
           <SearchIcon className="size-3.5 shrink-0 text-muted-foreground" />
           <input
             ref={searchInputRef}
+            aria-label="Find in document"
             value={searchQuery}
             onChange={(e) => setSearchQuery(e.target.value)}
             onKeyDown={(e) => {

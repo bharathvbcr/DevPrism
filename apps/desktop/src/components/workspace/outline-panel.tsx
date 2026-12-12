@@ -10,7 +10,7 @@ import {
 } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { Input } from "@/components/ui/input";
-import { Button } from "@/components/ui/button";
+import { IconButton } from "@/components/ui/icon-button";
 import { useDocumentStore } from "@/stores/document-store";
 import {
   parseDocumentOutline,
@@ -228,17 +228,17 @@ export const OutlinePanel: React.FC<{ className?: string }> = ({
           </div>
 
           <div className="flex items-center gap-0.5">
-            <Button
+            <IconButton
+              label={collapsedIds.size === 0 ? "Collapse All" : "Expand All"}
               variant="ghost"
-              size="sm"
+              size="icon-xs"
               onClick={
                 collapsedIds.size === 0 ? handleCollapseAll : handleExpandAll
               }
-              className="size-6 p-0 text-muted-foreground hover:text-foreground"
-              title={collapsedIds.size === 0 ? "Collapse All" : "Expand All"}
+              className="text-muted-foreground hover:text-foreground"
             >
               <ChevronsUpDownIcon className="size-3.5" />
-            </Button>
+            </IconButton>
           </div>
         </div>
 
@@ -246,19 +246,22 @@ export const OutlinePanel: React.FC<{ className?: string }> = ({
         <div className="relative flex items-center">
           <SearchIcon className="pointer-events-none absolute left-2 size-3 text-muted-foreground" />
           <Input
+            aria-label="Filter headings"
             value={search}
             onChange={(e) => setSearch(e.target.value)}
             placeholder="Filter headings..."
-            className="h-6 w-full bg-muted/30 pl-6 text-xs"
+            className="h-6 w-full bg-muted/30 pr-6 pl-6 text-xs"
           />
           {search && (
-            <button
-              type="button"
+            <IconButton
+              label="Clear heading filter"
+              variant="ghost"
+              size="icon-xs"
               onClick={() => setSearch("")}
-              className="absolute right-1 text-muted-foreground hover:text-foreground"
+              className="absolute right-0.5 size-5 text-muted-foreground hover:text-foreground"
             >
               <XIcon className="size-3" />
-            </button>
+            </IconButton>
           )}
         </div>
       </div>

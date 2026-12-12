@@ -645,13 +645,14 @@ export function CommandPalette() {
         >
           {statusAnnouncement}
         </div>
-        <div className="flex items-center gap-2 border-border border-b px-3">
+        <div className="focus-within-ring-inset flex items-center gap-2 border-border border-b px-3">
           <Sparkles
             aria-hidden="true"
             className="size-4 shrink-0 text-muted-foreground"
           />
           <Command.Input
             autoFocus
+            aria-label="Command palette search"
             value={query}
             onValueChange={setQuery}
             placeholder="Type a command or ask about this project…"

@@ -10,6 +10,8 @@ import {
   type SystemInfo,
 } from "@/lib/debug/log-store";
 import { generateBugReport } from "@/lib/debug/bug-report";
+import { IconButton } from "@/components/ui/icon-button";
+import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 
 const LEVEL_COLORS: Record<LogLevel, string> = {
   debug: "text-muted-foreground",
@@ -119,108 +121,114 @@ export function DebugPage() {
         </button>
       </div>
 
-      {/* Tab bar */}
-      <div className="flex gap-1 border-b px-4">
-        {(["logs", "system", "visibility"] as Tab[]).map((t) => (
-          <button
-            key={t}
-            type="button"
-            onClick={() => setTab(t)}
-            className={`border-b-2 px-3 py-1.5 font-medium text-xs capitalize transition-colors ${
-              tab === t
-                ? "border-primary text-foreground"
-                : "border-transparent text-muted-foreground hover:text-foreground"
-            }`}
-          >
-            {t}
-          </button>
-        ))}
-      </div>
-
-      {/* Tab content */}
-      <div className="flex-1 overflow-hidden px-4 py-2">
-        {tab === "logs" && (
-          <div className="flex h-full flex-col gap-2">
-            <div className="flex gap-2">
-              <select
-                value={levelFilter}
-                onChange={(e) =>
-                  setLevelFilter(e.target.value as LogLevel | "all")
-                }
-                className="rounded border bg-background px-2 py-1 text-xs"
-              >
-                <option value="all">All levels</option>
-                <option value="debug">Debug</option>
-                <option value="info">Info</option>
-                <option value="warn">Warn</option>
-                <option value="error">Error</option>
-              </select>
-              <select
-                value={sourceFilter}
-                onChange={(e) => setSourceFilter(e.target.value)}
-                className="rounded border bg-background px-2 py-1 text-xs"
-              >
-                <option value="">All sources</option>
-                {sources.map((s) => (
-                  <option key={s} value={s}>
-                    {s}
-                  </option>
-                ))}
-              </select>
-              <input
-                type="text"
-                placeholder="Search..."
-                value={search}
-                onChange={(e) => setSearch(e.target.value)}
-                className="flex-1 rounded border bg-background px-2 py-1 text-xs"
-              />
-              <button
-                type="button"
-                onClick={store.clear}
-                title="Clear logs"
-                className="rounded border p-1 text-muted-foreground hover:text-foreground"
-              >
-                <TrashIcon className="size-3.5" />
-              </button>
-            </div>
-
-            <div
-              ref={logContainerRef}
-              className="flex-1 overflow-auto rounded border bg-muted/30 p-2 font-mono text-[11px]"
+      {/* Tabs */}
+      <Tabs
+        value={tab}
+        onValueChange={(value) => setTab(value as Tab)}
+        className="flex min-h-0 flex-1 flex-col gap-0"
+      >
+        <TabsList className="h-auto w-full justify-start gap-1 rounded-none border-b bg-transparent px-4 py-0">
+          {(["logs", "system", "visibility"] as Tab[]).map((t) => (
+            <TabsTrigger
+              key={t}
+              value={t}
+              className="rounded-none border-transparent border-b-2 bg-transparent px-3 py-1.5 font-medium text-muted-foreground text-xs capitalize shadow-none transition-colors hover:text-foreground data-[state=active]:border-primary data-[state=active]:bg-transparent data-[state=active]:text-foreground data-[state=active]:shadow-none"
             >
-              {filteredEntries.length === 0 && (
-                <p className="py-4 text-center text-muted-foreground">
-                  No log entries
-                </p>
-              )}
-              {filteredEntries.map((entry, i) => (
-                <div key={i} className="flex gap-2 py-0.5 hover:bg-muted/50">
-                  <span className="shrink-0 text-muted-foreground">
-                    {formatTime(entry.timestamp)}
-                  </span>
-                  <span
-                    className={`w-10 shrink-0 font-semibold uppercase ${LEVEL_COLORS[entry.level]}`}
-                  >
-                    {entry.level}
-                  </span>
-                  <span className="shrink-0 text-muted-foreground">
-                    [{entry.source}]
-                  </span>
-                  <span className="break-all text-foreground">
-                    {entry.message}
-                  </span>
-                </div>
+              {t}
+            </TabsTrigger>
+          ))}
+        </TabsList>
+
+        <TabsContent
+          value="logs"
+          className="mt-0 flex min-h-0 flex-1 flex-col gap-2 overflow-hidden px-4 py-2"
+        >
+          <div className="flex items-center gap-2">
+            <select
+              aria-label="Filter logs by level"
+              value={levelFilter}
+              onChange={(e) =>
+                setLevelFilter(e.target.value as LogLevel | "all")
+              }
+              className="rounded border bg-background px-2 py-1 text-xs outline-none focus-visible:border-ring focus-visible:ring-[3px] focus-visible:ring-ring/50"
+            >
+              <option value="all">All levels</option>
+              <option value="debug">Debug</option>
+              <option value="info">Info</option>
+              <option value="warn">Warn</option>
+              <option value="error">Error</option>
+            </select>
+            <select
+              aria-label="Filter logs by source"
+              value={sourceFilter}
+              onChange={(e) => setSourceFilter(e.target.value)}
+              className="rounded border bg-background px-2 py-1 text-xs outline-none focus-visible:border-ring focus-visible:ring-[3px] focus-visible:ring-ring/50"
+            >
+              <option value="">All sources</option>
+              {sources.map((s) => (
+                <option key={s} value={s}>
+                  {s}
+                </option>
               ))}
-              <div ref={logEndRef} />
-            </div>
-
-            <p className="text-[10px] text-muted-foreground">
-              {entries.length} entries ({filteredEntries.length} shown)
-            </p>
+            </select>
+            <input
+              type="text"
+              aria-label="Search logs"
+              placeholder="Search..."
+              value={search}
+              onChange={(e) => setSearch(e.target.value)}
+              className="flex-1 rounded border bg-background px-2 py-1 text-xs outline-none focus-visible:border-ring focus-visible:ring-[3px] focus-visible:ring-ring/50"
+            />
+            <IconButton
+              label="Clear logs"
+              variant="outline"
+              size="icon-xs"
+              onClick={store.clear}
+              className="size-7 text-muted-foreground hover:text-foreground"
+            >
+              <TrashIcon className="size-3.5" />
+            </IconButton>
           </div>
-        )}
 
-        {tab === "system" && (
+          <div
+            ref={logContainerRef}
+            className="flex-1 overflow-auto rounded border bg-muted/30 p-2 font-mono text-[11px]"
+          >
+            {filteredEntries.length === 0 && (
+              <p className="py-4 text-center text-muted-foreground">
+                No log entries
+              </p>
+            )}
+            {filteredEntries.map((entry, i) => (
+              <div key={i} className="flex gap-2 py-0.5 hover:bg-muted/50">
+                <span className="shrink-0 text-muted-foreground">
+                  {formatTime(entry.timestamp)}
+                </span>
+                <span
+                  className={`w-10 shrink-0 font-semibold uppercase ${LEVEL_COLORS[entry.level]}`}
+                >
+                  {entry.level}
+                </span>
+                <span className="shrink-0 text-muted-foreground">
+                  [{entry.source}]
+                </span>
+                <span className="break-all text-foreground">
+                  {entry.message}
+                </span>
+              </div>
+            ))}
+            <div ref={logEndRef} />
+          </div>
+
+          <p className="text-[10px] text-muted-foreground">
+            {entries.length} entries ({filteredEntries.length} shown)
+          </p>
+        </TabsContent>
+
+        <TabsContent
+          value="system"
+          className="mt-0 flex-1 overflow-auto px-4 py-2"
+        >
           <div className="space-y-3">
             <h3 className="font-semibold text-muted-foreground text-xs uppercase">
               System Information
@@ -248,9 +256,12 @@ export function DebugPage() {
               <Row label="GPU Renderer" value={getGpuRenderer()} />
             </div>
           </div>
-        )}
+        </TabsContent>
 
-        {tab === "visibility" && (
+        <TabsContent
+          value="visibility"
+          className="mt-0 flex-1 overflow-auto px-4 py-2"
+        >
           <div className="space-y-3">
             <h3 className="font-semibold text-muted-foreground text-xs uppercase">
               Visibility State
@@ -286,8 +297,8 @@ export function DebugPage() {
               ))}
             </div>
           </div>
-        )}
-      </div>
+        </TabsContent>
+      </Tabs>
     </div>
   );
 }

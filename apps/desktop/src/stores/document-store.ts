@@ -1345,9 +1345,9 @@ export const useDocumentStore = create<DocumentState>()((set, get) => ({
   },
 
   refreshFiles: async () => {
-    const startOpenSeq = openSeq;
     const { projectRoot } = get();
     if (!projectRoot) return;
+    const startOpenSeq = openSeq;
 
     const { files: fsFiles, folders: fsFolders } =
       await scanProjectFolder(projectRoot);

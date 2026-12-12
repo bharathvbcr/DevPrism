@@ -116,12 +116,12 @@ export function MatchReportPanel({
             </Badge>
           )}
           {compileOk ? (
-            <Badge className="gap-1 bg-emerald-600/90 text-white">
+            <Badge className="gap-1 bg-success text-success-foreground">
               <CheckCircle2Icon className="size-3" />
               Compile verified
             </Badge>
           ) : (
-            <Badge variant="outline" className="gap-1 text-amber-600">
+            <Badge variant="outline" className="gap-1 text-warning">
               <AlertTriangleIcon className="size-3" />
               Compile needs review
             </Badge>
@@ -235,7 +235,7 @@ export function MatchReportPanel({
             )}
           </p>
           {report.critique.programmaticFlags.length > 0 && (
-            <ul className="space-y-1 text-amber-700 text-xs dark:text-amber-400">
+            <ul className="space-y-1 text-warning text-xs">
               {report.critique.programmaticFlags.map((f) => (
                 <li key={f}>• {f}</li>
               ))}
@@ -476,12 +476,9 @@ function CoverageHeatmap({ report }: { report: MatchReport }) {
               title={coverageHeatLabel(level)}
               className={cn(
                 "inline-flex items-center rounded-md px-2 py-0.5 font-medium text-[10px]",
-                level === "selection" &&
-                  "bg-emerald-600/15 text-emerald-800 dark:text-emerald-300",
-                level === "rewrite" &&
-                  "bg-sky-600/15 text-sky-800 dark:text-sky-300",
-                level === "uncovered" &&
-                  "bg-amber-600/15 text-amber-800 dark:text-amber-300",
+                level === "selection" && "bg-success/15 text-success",
+                level === "rewrite" && "bg-info/15 text-info",
+                level === "uncovered" && "bg-warning/15 text-warning",
               )}
             >
               {row.skill}
@@ -491,15 +488,15 @@ function CoverageHeatmap({ report }: { report: MatchReport }) {
       </div>
       <div className="flex flex-wrap gap-3 text-[10px] text-muted-foreground">
         <span className="inline-flex items-center gap-1">
-          <span className="size-2 rounded-sm bg-emerald-600/50" />
+          <span className="size-2 rounded-sm bg-success/50" />
           Selection
         </span>
         <span className="inline-flex items-center gap-1">
-          <span className="size-2 rounded-sm bg-sky-600/50" />
+          <span className="size-2 rounded-sm bg-info/50" />
           After rewrite
         </span>
         <span className="inline-flex items-center gap-1">
-          <span className="size-2 rounded-sm bg-amber-600/50" />
+          <span className="size-2 rounded-sm bg-warning/50" />
           Uncovered
         </span>
       </div>
@@ -720,9 +717,9 @@ export function GapAnalysisPanel({
 function gapStatusClass(status: GapCoverageStatus): string {
   switch (status) {
     case "covered":
-      return "border-emerald-600/30 bg-emerald-600/5";
+      return "border-success/30 bg-success/5";
     case "weak":
-      return "border-amber-600/30 bg-amber-600/5";
+      return "border-warning/30 bg-warning/5";
     case "missing":
       return "border-destructive/30 bg-destructive/5";
   }
@@ -730,11 +727,11 @@ function gapStatusClass(status: GapCoverageStatus): string {
 
 const HEAT_CLASS: Record<number, string> = {
   0: "bg-muted text-muted-foreground",
-  1: "bg-sky-600/10 border-sky-600/30",
-  2: "bg-emerald-600/10 border-emerald-600/30",
-  3: "bg-emerald-500/15 border-emerald-500/40",
-  4: "bg-orange-500/15 border-orange-500/40",
-  5: "bg-red-500/15 border-red-500/40",
+  1: "bg-info/10 border-info/30",
+  2: "bg-success/10 border-success/30",
+  3: "bg-success/15 border-success/40",
+  4: "bg-warning/15 border-warning/40",
+  5: "bg-destructive/15 border-destructive/40",
 };
 
 /**
@@ -774,7 +771,7 @@ export function AtsParsePanel({
         {warnings.length > 0 && (
           <Badge
             variant="outline"
-            className="border-amber-600/40 text-[9px] text-amber-700 dark:text-amber-300"
+            className="border-warning/40 text-[9px] text-warning"
           >
             {warnings.length} warning{warnings.length === 1 ? "" : "s"}
           </Badge>
@@ -811,10 +808,7 @@ export function AtsParsePanel({
           ]
             .map(([label, ok]) =>
               ok ? (
-                <span
-                  key={String(label)}
-                  className="text-emerald-700 dark:text-emerald-300"
-                >
+                <span key={String(label)} className="text-success">
                   ✓ {label}{" "}
                 </span>
               ) : (
@@ -826,10 +820,7 @@ export function AtsParsePanel({
             .concat(
               contact.linkCount > 0
                 ? [
-                    <span
-                      key="links"
-                      className="text-emerald-700 dark:text-emerald-300"
-                    >
+                    <span key="links" className="text-success">
                       ✓ {contact.linkCount} link
                       {contact.linkCount === 1 ? "" : "s"}
                     </span>,
@@ -907,10 +898,8 @@ function GapStatusBadge({ status }: { status: GapCoverageStatus }) {
       variant="outline"
       className={cn(
         "text-[9px]",
-        status === "covered" &&
-          "border-emerald-600/40 text-emerald-800 dark:text-emerald-300",
-        status === "weak" &&
-          "border-amber-600/40 text-amber-800 dark:text-amber-300",
+        status === "covered" && "border-success/40 text-success",
+        status === "weak" && "border-warning/40 text-warning",
         status === "missing" && "border-destructive/40 text-destructive",
       )}
     >
@@ -990,8 +979,8 @@ function BlockDiffCard({ block }: { block: BlockBulletDiff }) {
                     {b.canonical}
                   </p>
                 </div>
-                <div className="rounded-md border border-sky-600/30 bg-sky-600/5 px-2 py-1.5">
-                  <p className="mb-0.5 font-medium text-[10px] text-sky-800 uppercase tracking-wide dark:text-sky-300">
+                <div className="rounded-md border border-info/30 bg-info/5 px-2 py-1.5">
+                  <p className="mb-0.5 font-medium text-[10px] text-info uppercase tracking-wide">
                     Tailored
                   </p>
                   <p className="whitespace-pre-wrap leading-relaxed">

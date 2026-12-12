@@ -15,6 +15,7 @@ import {
   type ProjectFile,
 } from "@/stores/document-store";
 import { setCompileRootPreference } from "@/lib/compile-root-preference";
+import { LARGE_FILE_THRESHOLD } from "@/lib/tauri/fs";
 import { useClaudeChatStore } from "@/stores/claude-chat-store";
 import { useProjectStore } from "@/stores/project-store";
 
@@ -985,6 +986,437 @@ describe("useDocumentStore", () => {
       const state = useDocumentStore.getState();
       expect(state.folders).toContain("chapters");
       expect(state.files.map((f) => f.id)).toContain("chapters/intro.tex");
+    });
+  });
+
+  describe("refreshFiles", () => {
+    it("keeps files array reference and contentGeneration unchanged when disk matches store", async () => {
+      const mainFile = makeFile({
+        content: "Hello World",
+        fileSize: 11,
+      });
+      const imgFile = makeFile({
+        id: "fig.png",
+        name: "fig.png",
+        relativePath: "fig.png",
+        absolutePath: "/project/fig.png",
+        type: "image",
+        content: undefined,
+        fileSize: 2048,
+      });
+      useDocumentStore.setState({
+        projectRoot: "/project",
+        files: [mainFile, imgFile],
+        folders: ["chapters"],
+        activeFileId: "main.tex",
+        contentGeneration: 7,
+      });
+
+      vi.mocked(invoke).mockImplementation(async (cmd: string) => {
+        if (cmd === "scan_project_folder") {
+          return {
+            files: [
+              {
+                relativePath: "main.tex",
+                absolutePath: "/project/main.tex",
+                type: "tex",
+                fileSize: 11,
+              },
+              {
+                relativePath: "fig.png",
+                absolutePath: "/project/fig.png",
+                type: "image",
+                fileSize: 2048,
+              },
+            ],
+            folders: ["chapters"],
+          };
+        }
+        return undefined as never;
+      });
+      vi.mocked(readTextFile).mockResolvedValue("Hello World");
+
+      const filesBefore = useDocumentStore.getState().files;
+      const foldersBefore = useDocumentStore.getState().folders;
+      const subscriber = vi.fn();
+      const unsub = useDocumentStore.subscribe(subscriber);
+
+      await useDocumentStore.getState().refreshFiles();
+      unsub();
+
+      const after = useDocumentStore.getState();
+      expect(after.files).toBe(filesBefore);
+      expect(after.files[0]).toBe(mainFile);
+      expect(after.files[1]).toBe(imgFile);
+      expect(after.folders).toBe(foldersBefore);
+      expect(after.contentGeneration).toBe(7);
+      expect(subscriber).not.toHaveBeenCalled();
+    });
+
+    it("reads multiple non-dirty text files concurrently up to the concurrency-8 bound", async () => {
+      const totalFiles = 20;
+      const scannedFiles = Array.from({ length: totalFiles }, (_, i) => ({
+        relativePath: `ch-${i}.tex`,
+        absolutePath: `/project/ch-${i}.tex`,
+        type: "tex" as const,
+        fileSize: 10,
+      }));
+      useDocumentStore.setState({
+        projectRoot: "/project",
+        files: scannedFiles.map((f) =>
+          makeFile({
+            id: f.relativePath,
+            name: f.relativePath,
+            relativePath: f.relativePath,
+            absolutePath: f.absolutePath,
+            content: "old",
+            fileSize: f.fileSize,
+          }),
+        ),
+        folders: [],
+        activeFileId: "ch-0.tex",
+        contentGeneration: 1,
+      });
+
+      vi.mocked(invoke).mockImplementation(async (cmd: string) => {
+        if (cmd === "scan_project_folder") {
+          return { files: scannedFiles, folders: [] };
+        }
+        return undefined as never;
+      });
+
+      let inFlight = 0;
+      let maxInFlight = 0;
+      const pendingResolvers: Array<() => void> = [];
+
+      vi.mocked(readTextFile).mockImplementation(async () => {
+        inFlight += 1;
+        maxInFlight = Math.max(maxInFlight, inFlight);
+        await new Promise<void>((resolve) => {
+          pendingResolvers.push(() => {
+            inFlight -= 1;
+            resolve();
+          });
+        });
+        return "old";
+      });
+
+      const refreshPromise = useDocumentStore.getState().refreshFiles();
+
+      // Wait until the first wave of workers is in flight
+      await vi.waitFor(() => {
+        expect(pendingResolvers.length).toBe(8);
+      });
+      // Must not exceed the concurrency-8 bound
+      expect(inFlight).toBe(8);
+      expect(maxInFlight).toBe(8);
+
+      // Drain remaining waves until refreshFiles settles
+      while (pendingResolvers.length > 0) {
+        const batch = pendingResolvers.splice(0, pendingResolvers.length);
+        for (const release of batch) release();
+        await new Promise((r) => setTimeout(r, 0));
+      }
+
+      await refreshPromise;
+
+      expect(readTextFile).toHaveBeenCalledTimes(totalFiles);
+      expect(maxInFlight).toBe(8);
+      // Contents matched store, so no commit occurred
+      expect(useDocumentStore.getState().contentGeneration).toBe(1);
+    });
+
+    it("commits once and increments contentGeneration by 1 on a single text edit, file addition, file deletion, or folder change", async () => {
+      const fileA = makeFile({
+        id: "a.tex",
+        name: "a.tex",
+        relativePath: "a.tex",
+        absolutePath: "/project/a.tex",
+        content: "alpha",
+        fileSize: 5,
+      });
+      const fileB = makeFile({
+        id: "b.tex",
+        name: "b.tex",
+        relativePath: "b.tex",
+        absolutePath: "/project/b.tex",
+        content: "beta",
+        fileSize: 4,
+      });
+      useDocumentStore.setState({
+        projectRoot: "/project",
+        files: [fileA, fileB],
+        folders: ["sec"],
+        activeFileId: "a.tex",
+        contentGeneration: 10,
+      });
+
+      let scanFiles = [
+        {
+          relativePath: "a.tex",
+          absolutePath: "/project/a.tex",
+          type: "tex",
+          fileSize: 5,
+        },
+        {
+          relativePath: "b.tex",
+          absolutePath: "/project/b.tex",
+          type: "tex",
+          fileSize: 4,
+        },
+      ];
+      let scanFolders = ["sec"];
+      const diskContents = new Map<string, string>([
+        ["/project/a.tex", "alpha"],
+        ["/project/b.tex", "beta"],
+      ]);
+
+      vi.mocked(invoke).mockImplementation(async (cmd: string) => {
+        if (cmd === "scan_project_folder") {
+          return { files: [...scanFiles], folders: [...scanFolders] };
+        }
+        return undefined as never;
+      });
+      vi.mocked(readTextFile).mockImplementation(
+        async (path) => diskContents.get(String(path)) ?? "",
+      );
+
+      const subscriber = vi.fn();
+      const unsub = useDocumentStore.subscribe(subscriber);
+
+      // 1. Single text edit (same byte length to ensure content diffing, not just size)
+      diskContents.set("/project/a.tex", "ALPHA");
+      await useDocumentStore.getState().refreshFiles();
+      expect(subscriber).toHaveBeenCalledTimes(1);
+      expect(useDocumentStore.getState().contentGeneration).toBe(11);
+      expect(useDocumentStore.getState().files[0]?.content).toBe("ALPHA");
+      // Unchanged sibling keeps exact object reference
+      expect(useDocumentStore.getState().files[1]).toBe(fileB);
+
+      // 2. File addition
+      scanFiles.push({
+        relativePath: "c.tex",
+        absolutePath: "/project/c.tex",
+        type: "tex",
+        fileSize: 5,
+      });
+      diskContents.set("/project/c.tex", "gamma");
+      await useDocumentStore.getState().refreshFiles();
+      expect(subscriber).toHaveBeenCalledTimes(2);
+      expect(useDocumentStore.getState().contentGeneration).toBe(12);
+      expect(useDocumentStore.getState().files.map((f) => f.id)).toEqual([
+        "a.tex",
+        "b.tex",
+        "c.tex",
+      ]);
+      expect(useDocumentStore.getState().files[2]?.content).toBe("gamma");
+
+      // 3. File deletion
+      scanFiles = scanFiles.filter((f) => f.relativePath !== "c.tex");
+      await useDocumentStore.getState().refreshFiles();
+      expect(subscriber).toHaveBeenCalledTimes(3);
+      expect(useDocumentStore.getState().contentGeneration).toBe(13);
+      expect(useDocumentStore.getState().files.map((f) => f.id)).toEqual([
+        "a.tex",
+        "b.tex",
+      ]);
+
+      // 4. Folder change only
+      scanFolders = ["sec", "appendix"];
+      const filesBeforeFolderChange = useDocumentStore.getState().files;
+      await useDocumentStore.getState().refreshFiles();
+      expect(subscriber).toHaveBeenCalledTimes(4);
+      expect(useDocumentStore.getState().contentGeneration).toBe(14);
+      expect(useDocumentStore.getState().folders).toEqual(["sec", "appendix"]);
+      expect(useDocumentStore.getState().files).toBe(filesBeforeFolderChange);
+
+      unsub();
+    });
+
+    it("preserves dirty files, deleted dirty files, skipped large non-essential files, and read error fallbacks", async () => {
+      const dirtyExisting = makeFile({
+        id: "dirty.tex",
+        name: "dirty.tex",
+        relativePath: "dirty.tex",
+        absolutePath: "/project/dirty.tex",
+        content: "unsaved edit",
+        isDirty: true,
+        fileSize: 12,
+      });
+      const deletedDirty = makeFile({
+        id: "deleted-dirty.tex",
+        name: "deleted-dirty.tex",
+        relativePath: "deleted-dirty.tex",
+        absolutePath: "/project/deleted-dirty.tex",
+        content: "local only",
+        isDirty: true,
+        fileSize: 10,
+      });
+      const largeOther = makeFile({
+        id: "data.txt",
+        name: "data.txt",
+        relativePath: "data.txt",
+        absolutePath: "/project/data.txt",
+        type: "other",
+        content: undefined,
+        isDirty: false,
+        fileSize: LARGE_FILE_THRESHOLD + 1024,
+      });
+      const unreadableExisting = makeFile({
+        id: "locked.tex",
+        name: "locked.tex",
+        relativePath: "locked.tex",
+        absolutePath: "/project/locked.tex",
+        content: "previous content",
+        isDirty: false,
+        fileSize: 16,
+      });
+
+      useDocumentStore.setState({
+        projectRoot: "/project",
+        files: [dirtyExisting, largeOther, unreadableExisting, deletedDirty],
+        folders: [],
+        activeFileId: "dirty.tex",
+        contentGeneration: 3,
+      });
+
+      vi.mocked(invoke).mockImplementation(async (cmd: string) => {
+        if (cmd === "scan_project_folder") {
+          return {
+            files: [
+              {
+                relativePath: "dirty.tex",
+                absolutePath: "/project/dirty.tex",
+                type: "tex",
+                fileSize: 99,
+              },
+              {
+                relativePath: "data.txt",
+                absolutePath: "/project/data.txt",
+                type: "other",
+                fileSize: LARGE_FILE_THRESHOLD + 1024,
+              },
+              {
+                relativePath: "locked.tex",
+                absolutePath: "/project/locked.tex",
+                type: "tex",
+                fileSize: 16,
+              },
+            ],
+            folders: [],
+          };
+        }
+        return undefined as never;
+      });
+
+      vi.mocked(readTextFile).mockImplementation(async (path) => {
+        if (String(path) === "/project/locked.tex") {
+          throw new Error("EACCES");
+        }
+        return "from disk";
+      });
+
+      await useDocumentStore.getState().refreshFiles();
+
+      // Only locked.tex should have been read; dirty.tex and large data.txt skipped
+      expect(readTextFile).toHaveBeenCalledTimes(1);
+      expect(readTextFile).toHaveBeenCalledWith("/project/locked.tex");
+
+      const state = useDocumentStore.getState();
+      expect(state.files.map((f) => f.id)).toEqual([
+        "dirty.tex",
+        "data.txt",
+        "locked.tex",
+        "deleted-dirty.tex",
+      ]);
+      expect(state.files[0]).toBe(dirtyExisting);
+      expect(state.files[1]).toBe(largeOther);
+      expect(state.files[2]).toBe(unreadableExisting);
+      expect(state.files[3]).toBe(deletedDirty);
+      // Everything reused its existing reference -> no commit
+      expect(state.contentGeneration).toBe(3);
+    });
+
+    it("ignores stale refreshFiles commit when projectRoot or openSeq changes mid-flight", async () => {
+      let releaseRead!: () => void;
+      const readGate = new Promise<void>((resolve) => {
+        releaseRead = resolve;
+      });
+
+      useDocumentStore.setState({
+        projectRoot: "/proj-a",
+        files: [
+          makeFile({
+            id: "a.tex",
+            name: "a.tex",
+            relativePath: "a.tex",
+            absolutePath: "/proj-a/a.tex",
+            content: "old-a",
+            fileSize: 5,
+          }),
+        ],
+        folders: [],
+        activeFileId: "a.tex",
+        contentGeneration: 4,
+      });
+
+      vi.mocked(invoke).mockImplementation(async (cmd: string, args?: any) => {
+        if (cmd === "allow_project_directory") return undefined;
+        if (cmd === "scan_project_folder") {
+          if (args?.rootPath === "/proj-a") {
+            return {
+              files: [
+                {
+                  relativePath: "a.tex",
+                  absolutePath: "/proj-a/a.tex",
+                  type: "tex",
+                  fileSize: 5,
+                },
+              ],
+              folders: [],
+            };
+          }
+          return {
+            files: [
+              {
+                relativePath: "b.tex",
+                absolutePath: "/proj-b/b.tex",
+                type: "tex",
+                fileSize: 5,
+              },
+            ],
+            folders: [],
+          };
+        }
+        return undefined as never;
+      });
+
+      vi.mocked(readTextFile).mockImplementation(async (path) => {
+        if (String(path) === "/proj-a/a.tex") {
+          await readGate;
+          return "stale-a";
+        }
+        return "fresh-b";
+      });
+
+      const staleRefresh = useDocumentStore.getState().refreshFiles();
+      await vi.waitFor(() => {
+        expect(readTextFile).toHaveBeenCalledWith("/proj-a/a.tex");
+      });
+
+      // Switch project while refreshFiles is awaiting IPC
+      await useDocumentStore.getState().openProject("/proj-b");
+      const genAfterOpen = useDocumentStore.getState().contentGeneration;
+      const filesAfterOpen = useDocumentStore.getState().files;
+
+      releaseRead();
+      await staleRefresh;
+
+      const finalState = useDocumentStore.getState();
+      expect(finalState.projectRoot).toBe("/proj-b");
+      expect(finalState.files).toBe(filesAfterOpen);
+      expect(finalState.files.map((f) => f.relativePath)).toEqual(["b.tex"]);
+      expect(finalState.contentGeneration).toBe(genAfterOpen);
     });
   });
 

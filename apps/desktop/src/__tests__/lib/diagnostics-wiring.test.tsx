@@ -119,7 +119,7 @@ describe("Diagnostics wiring (Typst registry & LaTeX parser)", () => {
       autoCompile: false,
       pdfDarkMode: false,
       aiCompileAssist: false,
-      nativeAgentEnabled: false,
+      agentBackend: "claude-code",
     });
     useDocumentStore.setState({
       projectRoot: "/proj",

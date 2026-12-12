@@ -99,38 +99,6 @@ describe("BrowserPreviewBanner", () => {
   });
 });
 
-describe("SetupReminderBanner", () => {
-  beforeEach(() => {
-    localStorage.clear();
-    useProjectStore.setState({ recentProjects: [] });
-    useSetupFlowStore.setState({
-      onboardingComplete: false,
-      onboardingDeferred: true,
-      wizardActive: false,
-    });
-    useClaudeSetupStore.setState({ status: "not-installed" });
-    useUvSetupStore.setState({ status: "not-installed" });
-    useSettingsStore.setState({ nativeAgentEnabled: false });
-  });
-
-  it("shows only Open Settings and close button when onboarding is deferred with no projects", () => {
-    const onOpenSettings = vi.fn();
-    render(<SetupReminderBanner onOpenSettings={onOpenSettings} />);
-
-    expect(screen.getByText("Finish environment setup")).toBeInTheDocument();
-    expect(
-      screen.getByRole("button", { name: "Open Settings" }),
-    ).toBeInTheDocument();
-    expect(
-      screen.queryByRole("button", { name: /New project/i }),
-    ).not.toBeInTheDocument();
-    expect(screen.getByRole("button", { name: "Dismiss" })).toBeInTheDocument();
-
-    fireEvent.click(screen.getByRole("button", { name: "Open Settings" }));
-    expect(onOpenSettings).toHaveBeenCalledTimes(1);
-  });
-});
-
 describe("ProjectPicker home layout and version footer", () => {
   beforeEach(() => {
     localStorage.clear();

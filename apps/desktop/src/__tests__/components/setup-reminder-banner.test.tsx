@@ -11,7 +11,7 @@ import { useUvSetupStore } from "@/stores/uv-setup-store";
 describe("SetupReminderBanner", () => {
   beforeEach(() => {
     localStorage.clear();
-    useSettingsStore.setState({ nativeAgentEnabled: false });
+    useSettingsStore.setState({ agentBackend: "claude-code" });
     useSetupFlowStore.setState({
       onboardingDeferred: false,
       onboardingComplete: false,

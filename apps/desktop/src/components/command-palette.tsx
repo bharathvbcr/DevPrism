@@ -33,6 +33,8 @@ interface PaletteAction {
   keywords: string[];
   /** Short hint shown on the right of the row. */
   hint?: string;
+  /** True when the action switches views or manages focus itself. */
+  managesFocus?: boolean;
   run: (ctx: { query: string }) => void;
 }
 
@@ -67,6 +69,7 @@ function buildActions(): PaletteAction[] {
         "knowledge base",
       ],
       hint: "Career",
+      managesFocus: true,
       run: () => useCareerStore.getState().openCareer("database"),
     },
     {
@@ -83,6 +86,7 @@ function buildActions(): PaletteAction[] {
         "ats",
       ],
       hint: "Career",
+      managesFocus: true,
       run: () => useCareerStore.getState().openCareer("synthesize"),
     },
     {
@@ -98,6 +102,7 @@ function buildActions(): PaletteAction[] {
         "resume",
       ],
       hint: "Career",
+      managesFocus: true,
       run: () => useCareerStore.getState().openCareer("knowledge"),
     },
     {
@@ -167,6 +172,7 @@ function buildActions(): PaletteAction[] {
         "date",
       ],
       hint: "Home",
+      managesFocus: true,
       run: () => dispatchOpenSettings("appearance"),
     },
     {
@@ -183,6 +189,7 @@ function buildActions(): PaletteAction[] {
         "autocomplete",
       ],
       hint: "Home",
+      managesFocus: true,
       run: () => dispatchOpenSettings("editor"),
     },
     {
@@ -198,6 +205,7 @@ function buildActions(): PaletteAction[] {
         "build",
       ],
       hint: "Home",
+      managesFocus: true,
       run: () => dispatchOpenSettings("compilation"),
     },
     {
@@ -214,6 +222,7 @@ function buildActions(): PaletteAction[] {
         "features",
       ],
       hint: "Home",
+      managesFocus: true,
       run: () => dispatchOpenSettings("ai"),
     },
     {
@@ -229,6 +238,7 @@ function buildActions(): PaletteAction[] {
         "writing style",
       ],
       hint: "Home",
+      managesFocus: true,
       run: () => dispatchOpenSettings("personalization"),
     },
     {
@@ -336,7 +346,8 @@ export function CommandPalette() {
   // The overlay container, used to scope the Tab focus trap.
   const containerRef = useRef<HTMLDivElement | null>(null);
 
-  const close = useCallback(() => {
+  const close = useCallback((options?: { restoreFocus?: boolean }) => {
+    const restoreFocus = options?.restoreFocus ?? true;
     setOpen(false);
     setQuery("");
     setRouting(false);
@@ -347,12 +358,20 @@ export function CommandPalette() {
       routeTimerRef.current = null;
     }
     // Return focus to whatever the user was on before opening the palette.
-    openerRef.current?.focus?.();
+    const opener = openerRef.current;
     openerRef.current = null;
+    if (restoreFocus && opener?.isConnected) {
+      opener.focus?.();
+    }
+    const active = document.activeElement as HTMLElement | null;
+    if (active && containerRef.current?.contains(active)) {
+      active.blur();
+    }
   }, []);
 
   const runAction = useCallback(
     (action: PaletteAction, ctx: { query: string }) => {
+      close({ restoreFocus: !action.managesFocus });
       try {
         action.run(ctx);
       } catch (err) {
@@ -361,7 +380,6 @@ export function CommandPalette() {
           error: String(err),
         });
       }
-      close();
     },
     [close],
   );
@@ -373,18 +391,17 @@ export function CommandPalette() {
       if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === "k") {
         e.preventDefault();
         e.stopPropagation();
-        setOpen((prev) => {
-          // Capture the opener only on the open transition.
-          if (!prev) {
-            openerRef.current = document.activeElement as HTMLElement | null;
-          }
-          return !prev;
-        });
+        if (open) {
+          close();
+        } else {
+          openerRef.current = document.activeElement as HTMLElement | null;
+          setOpen(true);
+        }
       }
     };
     window.addEventListener("keydown", handler);
     return () => window.removeEventListener("keydown", handler);
-  }, []);
+  }, [open, close]);
 
   // Reset transient state whenever we close.
   useEffect(() => {
@@ -460,6 +477,7 @@ export function CommandPalette() {
     }, 450);
 
     return () => {
+      routeRequestRef.current += 1;
       if (routeTimerRef.current) {
         clearTimeout(routeTimerRef.current);
         routeTimerRef.current = null;
@@ -475,6 +493,13 @@ export function CommandPalette() {
   const suggestion = lexicalMatches.length === 0 ? routedAction : null;
   const showAskFallback =
     askAction && trimmed.length > 0 && lexicalMatches.length === 0;
+  const statusAnnouncement = routing
+    ? "Routing your request…"
+    : suggestion
+      ? `AI suggestion: ${suggestion.label}`
+      : trimmed.length > 0 && lexicalMatches.length === 0
+        ? "No matching commands."
+        : "";
 
   return (
     <div
@@ -484,6 +509,12 @@ export function CommandPalette() {
       aria-modal="true"
       aria-label="Command palette"
       onKeyDown={(e) => {
+        if (e.key === "Escape") {
+          e.preventDefault();
+          e.stopPropagation();
+          close();
+          return;
+        }
         if (e.key !== "Tab") return;
         // Trap Tab within the palette so focus can't escape to workspace
         // controls behind the overlay. cmdk handles arrow-key navigation but
@@ -495,18 +526,20 @@ export function CommandPalette() {
             'a[href], button:not([disabled]), input:not([disabled]), textarea:not([disabled]), select:not([disabled]), [tabindex]:not([tabindex="-1"])',
           ),
         ).filter(
-          (el) => el.offsetParent !== null || el === document.activeElement,
+          (el) =>
+            el.tabIndex >= 0 &&
+            (el.offsetParent !== null || el === document.activeElement),
         );
         if (focusable.length === 0) return;
         const first = focusable[0];
         const last = focusable[focusable.length - 1];
         const active = document.activeElement as HTMLElement | null;
         if (e.shiftKey) {
-          if (active === first || !root.contains(active)) {
+          if (active === first || !active || !focusable.includes(active)) {
             e.preventDefault();
             last.focus();
           }
-        } else if (active === last || !root.contains(active)) {
+        } else if (active === last || !active || !focusable.includes(active)) {
           e.preventDefault();
           first.focus();
         }
@@ -514,24 +547,31 @@ export function CommandPalette() {
     >
       <button
         type="button"
+        tabIndex={-1}
+        aria-hidden="true"
         aria-label="Close command palette"
         className="absolute inset-0 cursor-default bg-black/45 backdrop-blur-sm"
-        onClick={close}
+        onClick={() => close()}
       />
       <Command
         label="Command palette"
         shouldFilter={false}
         loop
-        onKeyDown={(e) => {
-          if (e.key === "Escape") {
-            e.preventDefault();
-            close();
-          }
-        }}
         className="relative z-10 w-full max-w-lg overflow-hidden rounded-xl border bg-background shadow-lg outline-none"
       >
+        <div
+          role="status"
+          aria-live="polite"
+          aria-atomic="true"
+          className="sr-only"
+        >
+          {statusAnnouncement}
+        </div>
         <div className="flex items-center gap-2 border-border border-b px-3">
-          <Sparkles className="size-4 shrink-0 text-muted-foreground" />
+          <Sparkles
+            aria-hidden="true"
+            className="size-4 shrink-0 text-muted-foreground"
+          />
           <Command.Input
             autoFocus
             value={query}
@@ -540,11 +580,17 @@ export function CommandPalette() {
             className="flex h-11 w-full bg-transparent py-3 text-sm outline-none placeholder:text-muted-foreground"
           />
           {routing && (
-            <Loader2 className="size-4 shrink-0 animate-spin text-muted-foreground" />
+            <Loader2
+              aria-hidden="true"
+              className="size-4 shrink-0 animate-spin text-muted-foreground"
+            />
           )}
         </div>
 
-        <Command.List className="max-h-[min(60vh,320px)] overflow-y-auto p-1">
+        <Command.List
+          aria-busy={routing}
+          className="max-h-[min(60vh,320px)] overflow-y-auto p-1"
+        >
           <Command.Empty className="py-6 text-center text-muted-foreground text-sm">
             {routing ? "Routing your request…" : "No matching commands."}
           </Command.Empty>
@@ -561,7 +607,10 @@ export function CommandPalette() {
               )}
             >
               <span className="flex min-w-0 items-center gap-2">
-                <Sparkles className="size-3.5 shrink-0 text-primary" />
+                <Sparkles
+                  aria-hidden="true"
+                  className="size-3.5 shrink-0 text-primary"
+                />
                 <span className="truncate">{suggestion.label}</span>
               </span>
               <span className="shrink-0 text-muted-foreground text-xs">

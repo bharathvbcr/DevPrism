@@ -2,6 +2,7 @@ import { useState, useMemo } from "react";
 import { lineDiff, diffStats } from "@/lib/line-diff";
 import { toDisplayDiffRows } from "@/lib/diff-display";
 import { InlineWordDiff } from "@/components/workspace/inline-word-diff";
+import { SplitDiffView } from "@/components/workspace/split-diff-view";
 import { Button } from "@/components/ui/button";
 import { cn } from "@/lib/utils";
 import {
@@ -77,7 +78,7 @@ export function TailoringDiffReview({
             {metricsPreserved ? (
               <>
                 <CheckCircle2Icon className="size-4 text-emerald-600 dark:text-emerald-400" />
-                <span>Metrics Preserved (checkSafe Passed)</span>
+                <span>All Metrics Preserved</span>
               </>
             ) : (
               <>
@@ -169,11 +170,11 @@ export function TailoringDiffReview({
                   return (
                     <tr
                       key={idx}
-                      className={cn(
+                      className={
                         isAdd
                           ? "bg-emerald-500/10 text-emerald-950 hover:bg-emerald-500/15 dark:text-emerald-100"
-                          : "bg-rose-500/10 text-rose-950 line-through hover:bg-rose-500/15 dark:text-rose-100",
-                      )}
+                          : "bg-rose-500/10 text-rose-950 line-through hover:bg-rose-500/15 dark:text-rose-100"
+                      }
                     >
                       <td className="w-10 select-none border-border/50 border-r px-2 py-0.5 text-right text-[10px] text-muted-foreground">
                         {isAdd ? "+" : "-"}
@@ -189,31 +190,12 @@ export function TailoringDiffReview({
           </div>
         ) : (
           /* Side-by-Side Split View */
-          <div className="grid h-full grid-cols-2 divide-x divide-border font-mono text-xs">
-            {/* Master Original */}
-            <div className="flex flex-col overflow-hidden">
-              <div className="border-b bg-muted/40 px-3 py-1.5 font-sans font-semibold text-[11px] text-muted-foreground">
-                Canonical Master Document
-              </div>
-              <div className="min-h-0 flex-1 overflow-y-auto p-3">
-                <pre className="whitespace-pre-wrap break-words text-muted-foreground leading-relaxed">
-                  {masterContent}
-                </pre>
-              </div>
-            </div>
-
-            {/* Tailored Output */}
-            <div className="flex flex-col overflow-hidden bg-primary/2">
-              <div className="border-b bg-primary/10 px-3 py-1.5 font-sans font-semibold text-[11px] text-primary">
-                Tailored Variant Output ({atsScore}% ATS)
-              </div>
-              <div className="min-h-0 flex-1 overflow-y-auto p-3">
-                <pre className="whitespace-pre-wrap break-words text-foreground leading-relaxed">
-                  {tailoredContent}
-                </pre>
-              </div>
-            </div>
-          </div>
+          <SplitDiffView
+            rows={displayRows}
+            leftLabel="Canonical Master Document"
+            rightLabel={`Tailored Variant Output (${atsScore}% ATS)`}
+            className="h-full"
+          />
         )}
       </div>
 

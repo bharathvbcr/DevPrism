@@ -14,6 +14,7 @@ import {
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
+import { ConfirmDialog } from "@/components/ui/confirm-dialog";
 import { ScrollArea } from "@/components/ui/scroll-area";
 import { cn } from "@/lib/utils";
 import {
@@ -58,6 +59,14 @@ export function CareerDatabaseTab() {
   const [importOpen, setImportOpen] = useState(false);
   const [embeddingBusy, setEmbeddingBusy] = useState(false);
   const [embedProgress, setEmbedProgress] = useState<IngestProgressItem[]>([]);
+  const [pendingDeleteBlock, setPendingDeleteBlock] = useState<{
+    id: string;
+    title: string;
+  } | null>(null);
+  const [pendingDeletePersona, setPendingDeletePersona] = useState<{
+    id: string;
+    label: string;
+  } | null>(null);
 
   useEffect(() => {
     if (!resumeImportRequested) return;
@@ -91,6 +100,7 @@ export function CareerDatabaseTab() {
   const handleDeleteBlock = async (id: string) => {
     try {
       await removeBlock(id);
+      setPendingDeleteBlock(null);
       toast.success("Block deleted");
     } catch {
       toast.error("Failed to delete block");
@@ -192,6 +202,7 @@ export function CareerDatabaseTab() {
     }
     try {
       await removePersona(id);
+      setPendingDeletePersona(null);
       toast.success("Persona deleted");
     } catch (err) {
       toast.error(err instanceof Error ? err.message : String(err));
@@ -354,7 +365,12 @@ export function CareerDatabaseTab() {
                   size="sm"
                   variant="ghost"
                   className="gap-1 text-destructive hover:text-destructive"
-                  onClick={() => void handleDeleteBlock(selectedBlock.id)}
+                  onClick={() =>
+                    setPendingDeleteBlock({
+                      id: selectedBlock.id,
+                      title: selectedBlock.title || "Untitled",
+                    })
+                  }
                   disabled={saving}
                 >
                   <Trash2Icon className="size-3.5" />
@@ -394,7 +410,12 @@ export function CareerDatabaseTab() {
                   size="sm"
                   variant="ghost"
                   className="gap-1 text-destructive hover:text-destructive"
-                  onClick={() => void handleDeletePersona(selectedPersona.id)}
+                  onClick={() =>
+                    setPendingDeletePersona({
+                      id: selectedPersona.id,
+                      label: selectedPersona.label || selectedPersona.id,
+                    })
+                  }
                   disabled={saving}
                 >
                   <Trash2Icon className="size-3.5" />
@@ -422,6 +443,44 @@ export function CareerDatabaseTab() {
       </div>
 
       <ResumeImportWizard open={importOpen} onOpenChange={setImportOpen} />
+
+      <ConfirmDialog
+        open={pendingDeleteBlock != null}
+        onOpenChange={(next) => {
+          if (!next) setPendingDeleteBlock(null);
+        }}
+        title="Delete Experience Block?"
+        description="This permanently removes this experience block and its associated embeddings from your career database."
+        targetName={pendingDeleteBlock?.title}
+        confirmLabel="Delete Block"
+        cancelLabel="Cancel"
+        destructive
+        loading={saving}
+        onConfirm={() => {
+          if (pendingDeleteBlock) {
+            return handleDeleteBlock(pendingDeleteBlock.id);
+          }
+        }}
+      />
+
+      <ConfirmDialog
+        open={pendingDeletePersona != null}
+        onOpenChange={(next) => {
+          if (!next) setPendingDeletePersona(null);
+        }}
+        title="Delete Persona?"
+        description="This permanently removes this custom persona from your career database."
+        targetName={pendingDeletePersona?.label}
+        confirmLabel="Delete Persona"
+        cancelLabel="Cancel"
+        destructive
+        loading={saving}
+        onConfirm={() => {
+          if (pendingDeletePersona) {
+            return handleDeletePersona(pendingDeletePersona.id);
+          }
+        }}
+      />
     </div>
   );
 }

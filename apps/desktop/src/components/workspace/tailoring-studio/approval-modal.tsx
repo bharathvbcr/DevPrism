@@ -91,7 +91,7 @@ export function ApprovalModal({
         <DialogHeader>
           <DialogTitle className="flex items-center gap-2 text-amber-600 dark:text-amber-400">
             <ShieldAlertIcon className="size-5 shrink-0" />
-            Human Decision Required (fd 3)
+            Review Required
           </DialogTitle>
           <DialogDescription className="text-foreground">
             {approval.prompt}

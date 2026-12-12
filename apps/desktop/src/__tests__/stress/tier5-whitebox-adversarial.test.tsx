@@ -866,7 +866,7 @@ Title after comment}
       );
 
       expect(getByText("96% ATS Match")).toBeDefined();
-      expect(getByText("Metrics Preserved (checkSafe Passed)")).toBeDefined();
+      expect(getByText("All Metrics Preserved")).toBeDefined();
 
       // Toggle to Side-by-Side
       const sideBySideBtn = screen.getByRole("button", {

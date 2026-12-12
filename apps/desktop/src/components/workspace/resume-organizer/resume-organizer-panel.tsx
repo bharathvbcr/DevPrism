@@ -214,7 +214,7 @@ export function ResumeOrganizerPanel() {
                   }}
                 >
                   <SparklesIcon className="mr-1 size-3" />
-                  Tailor with Manvi
+                  Tailor Resume
                 </Button>
               </div>
             </div>

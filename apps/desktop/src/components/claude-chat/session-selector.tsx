@@ -1,4 +1,4 @@
-import { useState, useCallback, useMemo } from "react";
+import { memo, useState, useCallback, useMemo } from "react";
 import { invoke } from "@tauri-apps/api/core";
 import {
   HistoryIcon,
@@ -53,7 +53,11 @@ function formatRelativeTime(unixSeconds: number): string {
   return date.toLocaleDateString(undefined, { month: "short", day: "numeric" });
 }
 
-export function SessionSelector({ hidden = false }: { hidden?: boolean }) {
+export const SessionSelector = memo(function SessionSelector({
+  hidden = false,
+}: {
+  hidden?: boolean;
+}) {
   const [sessions, setSessions] = useState<ClaudeSessionInfo[]>([]);
   const [isLoading, setIsLoading] = useState(false);
   const [deletingId, setDeletingId] = useState<string | null>(null);
@@ -62,24 +66,29 @@ export function SessionSelector({ hidden = false }: { hidden?: boolean }) {
   );
   const [deleteError, setDeleteError] = useState<string | null>(null);
   const sessionId = useClaudeChatStore((s) => s.sessionId);
-  const tabs = useClaudeChatStore((s) => s.tabs);
   const newSession = useClaudeChatStore((s) => s.newSession);
   const resumeSession = useClaudeChatStore((s) => s.resumeSession);
   const setSessionTitle = useClaudeChatStore((s) => s._setSessionTitle);
   const projectRoot = useDocumentStore((s) => s.projectRoot);
+  const streamingSessionIdsKey = useClaudeChatStore((s) => {
+    let ids: string[] | null = null;
+    for (const tab of s.tabs) {
+      if (tab.projectPath === projectRoot && tab.isStreaming && tab.sessionId) {
+        if (!ids) ids = [];
+        if (!ids.includes(tab.sessionId)) ids.push(tab.sessionId);
+      }
+    }
+    if (!ids) return "";
+    if (ids.length === 1) return ids[0];
+    ids.sort();
+    return ids.join("\0");
+  });
   const streamingSessionIds = useMemo(
     () =>
-      new Set(
-        tabs
-          .filter(
-            (tab) =>
-              tab.projectPath === projectRoot &&
-              tab.isStreaming &&
-              tab.sessionId,
-          )
-          .map((tab) => tab.sessionId as string),
-      ),
-    [projectRoot, tabs],
+      streamingSessionIdsKey
+        ? new Set(streamingSessionIdsKey.split("\0"))
+        : new Set<string>(),
+    [streamingSessionIdsKey],
   );
 
   const loadSessions = useCallback(async () => {
@@ -323,4 +332,4 @@ export function SessionSelector({ hidden = false }: { hidden?: boolean }) {
       </Dialog>
     </>
   );
-}
+});

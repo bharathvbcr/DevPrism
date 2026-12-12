@@ -43,21 +43,45 @@ function Button({
   variant = "default",
   size = "default",
   asChild = false,
+  description,
+  "aria-describedby": ariaDescribedBy,
   ...props
 }: React.ComponentProps<"button"> &
   VariantProps<typeof buttonVariants> & {
     asChild?: boolean;
+    /** Optional supplemental screen-reader description linked via aria-describedby (WCAG ARIA1). */
+    description?: string;
   }) {
+  const descriptionId = React.useId();
   const Comp = asChild ? SlotPrimitive.Slot : "button";
+  const hasDescription = Boolean(description);
+  const describedBy =
+    [ariaDescribedBy, hasDescription ? descriptionId : undefined]
+      .filter(Boolean)
+      .join(" ") || undefined;
 
-  return (
+  const buttonElement = (
     <Comp
       data-slot="button"
       data-variant={variant}
       data-size={size}
+      aria-describedby={describedBy}
       className={cn(buttonVariants({ variant, size, className }))}
       {...props}
     />
+  );
+
+  if (!hasDescription) {
+    return buttonElement;
+  }
+
+  return (
+    <>
+      {buttonElement}
+      <span id={descriptionId} className="sr-only">
+        {description}
+      </span>
+    </>
   );
 }
 

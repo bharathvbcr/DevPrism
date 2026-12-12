@@ -1,4 +1,4 @@
-import { type FC, useState } from "react";
+import { type FC, useId, useState } from "react";
 import {
   DownloadIcon,
   Loader2Icon,
@@ -34,6 +34,7 @@ export const OllamaSetupHints: FC<OllamaSetupHintsProps> = ({
     onModelsChanged,
   );
   const [copyError, setCopyError] = useState<string | null>(null);
+  const actionDescBaseId = useId();
 
   if (connected && chatModels > 0) return null;
 
@@ -107,6 +108,10 @@ export const OllamaSetupHints: FC<OllamaSetupHintsProps> = ({
           // Primary action installs when we can reach Ollama; otherwise it
           // copies the terminal command so the user can run it themselves.
           const primaryDisabled = connected && pulling;
+          const actionDescId = `${actionDescBaseId}-${model.id}`;
+          const actionDescription = connected
+            ? `Install ${model.label}`
+            : `Copy install command for ${model.label}`;
           return (
             <div
               key={model.id}
@@ -115,11 +120,7 @@ export const OllamaSetupHints: FC<OllamaSetupHintsProps> = ({
               <button
                 type="button"
                 disabled={primaryDisabled}
-                aria-label={
-                  connected
-                    ? `Install ${model.label}`
-                    : `Copy install command for ${model.label}`
-                }
+                aria-describedby={actionDescId}
                 className={cn(
                   "flex min-w-0 flex-1 items-center gap-2 rounded px-2 py-1.5 text-left transition-colors",
                   primaryDisabled ? "opacity-60" : "hover:bg-muted/60",
@@ -148,6 +149,9 @@ export const OllamaSetupHints: FC<OllamaSetupHintsProps> = ({
                   <CopyIcon className="size-3.5 shrink-0 text-muted-foreground" />
                 )}
               </button>
+              <span id={actionDescId} className="sr-only">
+                {actionDescription}
+              </span>
               {connected && (
                 <button
                   type="button"

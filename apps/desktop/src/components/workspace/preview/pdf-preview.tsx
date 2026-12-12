@@ -1605,7 +1605,11 @@ export function PdfPreview() {
                 size="sm"
                 className="gap-1.5"
                 title="Copy errors to clipboard"
-                aria-label="Copy errors to clipboard"
+                aria-label={
+                  copiedError
+                    ? "Copied errors to clipboard"
+                    : "Copy errors to clipboard"
+                }
                 onClick={handleCopyErrors}
               >
                 {copiedError ? (
@@ -1790,7 +1794,11 @@ export function PdfPreview() {
                 size="sm"
                 className="h-7 gap-1 px-2 text-xs"
                 title="Copy errors to clipboard"
-                aria-label="Copy errors to clipboard"
+                aria-label={
+                  copiedError
+                    ? "Copied errors to clipboard"
+                    : "Copy errors to clipboard"
+                }
                 onClick={handleCopyErrors}
               >
                 {copiedError ? (
@@ -2389,7 +2397,7 @@ export function PdfPreview() {
                     bumpPreviewPill();
                   }}
                   title="Click to jump to page"
-                  aria-label="Jump to page"
+                  aria-label={`${currentPage} — Jump to page`}
                 >
                   {currentPage}
                 </button>

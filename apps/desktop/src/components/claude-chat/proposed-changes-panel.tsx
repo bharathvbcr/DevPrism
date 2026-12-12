@@ -13,6 +13,7 @@ import { lineDiff, diffStats } from "@/lib/line-diff";
 import { toDisplayDiffRows, type DisplayDiffRow } from "@/lib/diff-display";
 import { InlineWordDiff } from "@/components/workspace/inline-word-diff";
 import { SplitDiffView } from "@/components/workspace/split-diff-view";
+import { KbdHint } from "@/components/ui/kbd-hint";
 import { cn } from "@/lib/utils";
 
 type DiffViewMode = "unified" | "split";
@@ -211,26 +212,26 @@ export const ProposedChangesPanel: FC<ProposedChangesPanelProps> = ({
             onClick={onKeep}
             className="flex items-center justify-center gap-1 rounded-md bg-green-600/20 px-2.5 py-1 text-green-600 text-xs transition-colors hover:bg-green-600/30 dark:text-green-400"
             title={keepLabel}
-            aria-label={keepLabel}
+            aria-keyshortcuts="Meta+Y"
           >
             <Check className="size-3.5" />
             <span className="whitespace-nowrap">{keepLabel}</span>
-            <kbd className="ml-1 rounded bg-green-600/20 px-1 py-0.5 font-mono text-[10px]">
+            <KbdHint className="ml-1 rounded bg-green-600/20 px-1 py-0.5">
               ⌘Y
-            </kbd>
+            </KbdHint>
           </button>
           <button
             type="button"
             onClick={onUndo}
             className="flex items-center justify-center gap-1 rounded-md bg-red-600/20 px-2.5 py-1 text-red-600 text-xs transition-colors hover:bg-red-600/30 dark:text-red-400"
             title={undoLabel}
-            aria-label={undoLabel}
+            aria-keyshortcuts="Meta+N"
           >
             <X className="size-3.5" />
             <span className="whitespace-nowrap">{undoLabel}</span>
-            <kbd className="ml-1 rounded bg-red-600/20 px-1 py-0.5 font-mono text-[10px]">
+            <KbdHint className="ml-1 rounded bg-red-600/20 px-1 py-0.5">
               ⌘N
-            </kbd>
+            </KbdHint>
           </button>
         </div>
       </div>
@@ -280,7 +281,7 @@ export const ProposedChangesPanel: FC<ProposedChangesPanelProps> = ({
                       onUndoAllFiles();
                     }}
                     className="rounded-md px-2 py-1 font-medium text-destructive text-xs transition-colors hover:bg-destructive/10"
-                    aria-label={`Confirm undo all ${totalChanges} files`}
+                    aria-label={`Undo all ${totalChanges} files — confirm`}
                   >
                     Undo all {totalChanges}?
                   </button>

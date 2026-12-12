@@ -1,4 +1,11 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import {
+  useCallback,
+  useEffect,
+  useId,
+  useMemo,
+  useRef,
+  useState,
+} from "react";
 import { AlertCircleIcon, Loader2Icon, SparklesIcon } from "lucide-react";
 import { TrackChangesActions } from "@/components/workspace/track-changes-actions";
 import { Button } from "@/components/ui/button";
@@ -53,6 +60,7 @@ export function VersionCompare({
   const [summarizing, setSummarizing] = useState(false);
   const summaryRequestRef = useRef(0);
   const loadRequestRef = useRef(0);
+  const fileDiffDescBaseId = useId();
 
   const load = useCallback(() => {
     if (!target || !ownerRoot) return;
@@ -215,7 +223,7 @@ export function VersionCompare({
                     type="button"
                     onClick={handleSummarize}
                     disabled={summarizing || combinedDiffText.length === 0}
-                    aria-label="Summarize version changes with AI"
+                    aria-label="Summarize changes with AI"
                     className={cn(
                       "inline-flex items-center gap-1.5 rounded-md border border-border/60 bg-background/80 px-2.5 py-1 text-xs transition-colors",
                       "text-muted-foreground hover:border-primary/40 hover:text-foreground",
@@ -241,43 +249,50 @@ export function VersionCompare({
             <div className="flex min-h-0 flex-1 gap-3">
               {/* Changed-file list */}
               <div className="w-56 shrink-0 overflow-auto border-border border-r pr-2">
-                {diffs.map((d) => {
+                {diffs.map((d, idx) => {
                   const stats = diffStats(
                     lineDiff(d.oldContent ?? "", d.newContent ?? ""),
                   );
+                  const fileDiffDescId = `${fileDiffDescBaseId}-${idx}`;
                   return (
-                    <button
-                      key={d.filePath}
-                      type="button"
-                      onClick={() => setSelected(d.filePath)}
-                      aria-label={`View diff for ${d.filePath}`}
-                      className={cn(
-                        "flex w-full items-center gap-1.5 rounded-md px-2 py-1.5 text-left text-xs transition-colors",
-                        d.filePath === selected
-                          ? "bg-accent"
-                          : "hover:bg-accent/50",
-                      )}
-                    >
-                      <span
-                        className="size-2 shrink-0 rounded-full"
-                        style={{ backgroundColor: STATUS_COLOR[d.status] }}
-                        title={d.status}
-                        aria-hidden
-                      />
-                      <span className="flex-1 truncate font-mono">
-                        {d.filePath}
-                      </span>
-                      <span className="shrink-0 text-[10px] text-muted-foreground">
-                        {stats.added > 0 && (
-                          <span className="text-emerald-400">
-                            +{stats.added}
-                          </span>
-                        )}{" "}
-                        {stats.removed > 0 && (
-                          <span className="text-red-400">−{stats.removed}</span>
+                    <div key={d.filePath}>
+                      <button
+                        type="button"
+                        onClick={() => setSelected(d.filePath)}
+                        aria-describedby={fileDiffDescId}
+                        className={cn(
+                          "flex w-full items-center gap-1.5 rounded-md px-2 py-1.5 text-left text-xs transition-colors",
+                          d.filePath === selected
+                            ? "bg-accent"
+                            : "hover:bg-accent/50",
                         )}
+                      >
+                        <span
+                          className="size-2 shrink-0 rounded-full"
+                          style={{ backgroundColor: STATUS_COLOR[d.status] }}
+                          title={d.status}
+                          aria-hidden
+                        />
+                        <span className="flex-1 truncate font-mono">
+                          {d.filePath}
+                        </span>
+                        <span className="shrink-0 text-[10px] text-muted-foreground">
+                          {stats.added > 0 && (
+                            <span className="text-emerald-400">
+                              +{stats.added}
+                            </span>
+                          )}{" "}
+                          {stats.removed > 0 && (
+                            <span className="text-red-400">
+                              −{stats.removed}
+                            </span>
+                          )}
+                        </span>
+                      </button>
+                      <span id={fileDiffDescId} className="sr-only">
+                        View diff for {d.filePath}
                       </span>
-                    </button>
+                    </div>
                   );
                 })}
               </div>

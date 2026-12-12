@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useId, useState } from "react";
 import {
   ChevronDownIcon,
   ChevronUpIcon,
@@ -77,6 +77,7 @@ export function ResumeBulletControls({
 }: ResumeBulletControlsProps) {
   const [showDiagnostics, setShowDiagnostics] = useState(false);
   const [showAllSuggestions, setShowAllSuggestions] = useState(false);
+  const descBaseId = useId();
 
   const effectiveCount =
     blockItemCount != null && blockItemCount > currentCount
@@ -152,16 +153,17 @@ export function ResumeBulletControls({
 
       {insights.length > 0 && (
         <div className="mb-1.5 flex flex-wrap gap-1">
-          {insights.map((insight) => {
+          {insights.map((insight, idx) => {
             const fixId = insightSuggestionIds[insight];
             const clickable = !!fixId && !!onInsightClick;
+            const insightDescId = `${descBaseId}-insight-${idx}`;
             return (
               <button
                 key={insight}
                 type="button"
                 disabled={pending || !clickable}
                 onClick={() => clickable && onInsightClick?.(insight)}
-                aria-label={clickable ? `Apply fix: ${insight}` : insight}
+                aria-describedby={clickable ? insightDescId : undefined}
                 title={clickable ? "Apply suggested fix" : insight}
                 className={cn(
                   "rounded-full px-2 py-0.5 text-[10px] leading-snug",
@@ -177,6 +179,21 @@ export function ResumeBulletControls({
               </button>
             );
           })}
+          <div className="sr-only">
+            {insights.map((insight, idx) => {
+              const fixId = insightSuggestionIds[insight];
+              const clickable = !!fixId && !!onInsightClick;
+              if (!clickable) return null;
+              return (
+                <span
+                  key={`insight-desc-${insight}`}
+                  id={`${descBaseId}-insight-${idx}`}
+                >
+                  Apply suggested fix
+                </span>
+              );
+            })}
+          </div>
         </div>
       )}
 
@@ -323,7 +340,7 @@ export function ResumeBulletControls({
                 type="button"
                 disabled={pending}
                 title={suggestion.title}
-                aria-label={suggestion.title}
+                aria-describedby={`${descBaseId}-suggestion-${suggestion.id}`}
                 onClick={() => onAiSuggestion(suggestion)}
                 className={cn(
                   "rounded-full border px-2 py-0.5 text-[10px] transition-colors",
@@ -337,6 +354,16 @@ export function ResumeBulletControls({
               >
                 {suggestion.label}
               </button>
+            ))}
+          </div>
+          <div className="sr-only">
+            {visibleSuggestions.map((suggestion) => (
+              <span
+                key={`suggestion-desc-${suggestion.id}`}
+                id={`${descBaseId}-suggestion-${suggestion.id}`}
+              >
+                {suggestion.title}
+              </span>
             ))}
           </div>
           {hiddenSuggestionCount > 0 && !showAllSuggestions && (

@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useId, useRef, useState } from "react";
 import { MessageCircleQuestionIcon, Loader2Icon } from "lucide-react";
 import { useClaudeChatStore } from "@/stores/claude-chat-store";
 import { useSpaceFeatures } from "@/hooks/use-space-features";
@@ -54,6 +54,7 @@ export function ChatFollowUpSuggestions({
   const requestIdRef = useRef(0);
   // Skip re-fetching when the underlying reply hasn't changed.
   const lastKeyRef = useRef<string>("");
+  const suggestionDescBaseId = useId();
 
   useEffect(() => {
     if (!visible || !aiChatFollowUps || !canUseAiAssist()) {
@@ -130,12 +131,12 @@ export function ChatFollowUpSuggestions({
             : undefined
         }
       >
-        {suggestions.map((s) => (
+        {suggestions.map((s, idx) => (
           <button
             key={`followup-${s.label}`}
             type="button"
             title={`${s.prompt} — Right-click to edit before sending`}
-            aria-label={s.prompt}
+            aria-describedby={`${suggestionDescBaseId}-${idx}`}
             onClick={() => runPrompt(s.prompt, s.label)}
             onContextMenu={(e) => {
               e.preventDefault();
@@ -149,6 +150,16 @@ export function ChatFollowUpSuggestions({
           >
             {s.label}
           </button>
+        ))}
+      </div>
+      <div className="sr-only">
+        {suggestions.map((s, idx) => (
+          <span
+            key={`followup-desc-${s.label}`}
+            id={`${suggestionDescBaseId}-${idx}`}
+          >
+            {s.prompt}
+          </span>
         ))}
       </div>
     </div>

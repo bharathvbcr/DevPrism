@@ -1,6 +1,7 @@
 import {
   useState,
   useCallback,
+  useId,
   useMemo,
   useRef,
   useEffect,
@@ -950,6 +951,7 @@ export function Sidebar({
     new Set(),
   );
 
+  const renameProjectDescId = useId();
   const existingItemKeys = useMemo(() => {
     const keys = new Set<string>();
     for (const file of files) {
@@ -1651,10 +1653,13 @@ export function Sidebar({
                     ? "Rename project folder"
                     : undefined
               }
-              aria-label="Rename project folder"
+              aria-describedby={renameProjectDescId}
             >
               <span className="block truncate">{projectName}</span>
             </button>
+            <span id={renameProjectDescId} className="sr-only">
+              Rename project folder
+            </span>
             <div className="flex items-center justify-end">
               <LayoutPaneSwitcher
                 controls={layoutControls}

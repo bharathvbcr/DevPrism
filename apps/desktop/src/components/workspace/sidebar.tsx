@@ -24,7 +24,6 @@ import {
   RefreshCwIcon,
   ListTreeIcon,
   BookOpenIcon,
-  GithubIcon,
   PanelLeftIcon,
   ChevronRightIcon,
   ChevronDownIcon,
@@ -49,6 +48,7 @@ import {
   FilesIcon,
   type LucideIcon,
 } from "lucide-react";
+import { GithubMark } from "@/components/ui/github-mark";
 import { invoke } from "@tauri-apps/api/core";
 import {
   DndContext,
@@ -2020,7 +2020,7 @@ export function Sidebar({
                   title="GitHub"
                   aria-label="Open DevPrism on GitHub"
                 >
-                  <GithubIcon className="size-3.5" />
+                  <GithubMark className="size-3.5" />
                 </a>
               </Button>
             </div>

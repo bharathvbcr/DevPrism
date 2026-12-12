@@ -36,7 +36,6 @@ import {
   PanelLeftIcon,
   PlusIcon,
   SettingsIcon,
-  GithubIcon,
   LayersIcon,
   CheckIcon,
   MoreVerticalIcon,
@@ -54,6 +53,7 @@ import {
   LightbulbIcon,
   WandSparklesIcon,
 } from "lucide-react";
+import { GithubMark } from "@/components/ui/github-mark";
 import type { LucideIcon } from "lucide-react";
 import { useProjectStore } from "@/stores/project-store";
 import { useCareerStore } from "@/stores/career-store";
@@ -1193,7 +1193,7 @@ export function ProjectPicker() {
                     title="GitHub"
                     aria-label="Open GitHub repository"
                   >
-                    <GithubIcon className="size-3.5" />
+                    <GithubMark className="size-3.5" />
                   </a>
                 </Button>
               </div>

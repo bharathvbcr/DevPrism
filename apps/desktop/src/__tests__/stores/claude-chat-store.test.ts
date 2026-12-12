@@ -497,4 +497,143 @@ describe("stream idle watchdog", () => {
     store._noteStreamActivity("tab-wd", "prep");
     expect(tab()?.streamingPhase).toBe("prep");
   });
+
+  it("does not replace state.tabs when _noteStreamActivity receives an unchanged phase", () => {
+    const store = useClaudeChatStore.getState();
+    store._noteStreamActivity("tab-wd", "thinking");
+    expect(tab()?.streamingPhase).toBe("thinking");
+
+    const tabsBefore = useClaudeChatStore.getState().tabs;
+    store._noteStreamActivity("tab-wd", "thinking");
+    expect(useClaudeChatStore.getState().tabs).toBe(tabsBefore);
+
+    // Calling without phase also leaves state.tabs intact.
+    store._noteStreamActivity("tab-wd");
+    expect(useClaudeChatStore.getState().tabs).toBe(tabsBefore);
+
+    // Transitioning to a new phase updates streamingPhase and replaces state.tabs.
+    store._noteStreamActivity("tab-wd", "tool");
+    expect(useClaudeChatStore.getState().tabs).not.toBe(tabsBefore);
+    expect(tab()?.streamingPhase).toBe("tool");
+  });
+
+  it("deadline-based watchdog reuses its timer across streaming chunks and reschedules accurately", () => {
+    const setTimeoutSpy = vi.spyOn(globalThis, "setTimeout");
+    const clearTimeoutSpy = vi.spyOn(globalThis, "clearTimeout");
+    try {
+      const store = useClaudeChatStore.getState();
+      store._beginStreamWatchdog("tab-wd");
+      // First activity transitions bootstrap (300s) -> idle (180s).
+      store._noteStreamActivity("tab-wd", "chat");
+
+      const setsAfterFirstIdle = setTimeoutSpy.mock.calls.length;
+      const clearsAfterFirstIdle = clearTimeoutSpy.mock.calls.length;
+
+      // Dispatch 50 streaming deltas over 50 seconds: timer must NOT be
+      // cancelled and recreated per chunk.
+      for (let i = 0; i < 50; i++) {
+        vi.advanceTimersByTime(1_000);
+        store._noteStreamActivity("tab-wd", "chat");
+        store._appendMessage("tab-wd", {
+          type: "assistant",
+          subtype: "streaming_delta",
+          message: { content: [{ type: "text", text: `chunk-${i} ` }] },
+        });
+      }
+
+      expect(setTimeoutSpy.mock.calls.length).toBe(setsAfterFirstIdle);
+      expect(clearTimeoutSpy.mock.calls.length).toBe(clearsAfterFirstIdle);
+
+      // Last activity was at t = 50_000. Initial idle timer fires at t = 180_000
+      // and must reschedule for the remaining 50_000 ms (until t = 230_000).
+      vi.advanceTimersByTime(STREAM_IDLE_MS - 50_000);
+      expect(tab()?.isStreaming).toBe(true);
+
+      vi.advanceTimersByTime(49_999);
+      expect(tab()?.isStreaming).toBe(true);
+
+      vi.advanceTimersByTime(2);
+      expect(tab()?.isStreaming).toBe(false);
+      expect(tab()?.error).toBe(STREAM_STALLED_ERROR);
+    } finally {
+      setTimeoutSpy.mockRestore();
+      clearTimeoutSpy.mockRestore();
+    }
+  });
+
+  it("tracks pending tool_use blocks incrementally via _appendMessage and reconciles on timeout", () => {
+    const store = useClaudeChatStore.getState();
+    store._beginStreamWatchdog("tab-wd");
+    store._noteStreamActivity("tab-wd", "chat");
+
+    // Append a tool_use block incrementally.
+    store._appendMessage("tab-wd", {
+      type: "assistant",
+      message: {
+        content: [
+          {
+            type: "tool_use",
+            id: "inc-tool-1",
+            name: "Bash",
+            input: { command: "long-job" },
+          },
+        ],
+      },
+    });
+    store._noteStreamActivity("tab-wd", "tool");
+
+    // Past STREAM_IDLE_MS, tab must stay streaming because inc-tool-1 is pending.
+    vi.advanceTimersByTime(STREAM_IDLE_MS + 1);
+    expect(tab()?.isStreaming).toBe(true);
+
+    // Complete inc-tool-1 via tool_result -> pending set drops to 0.
+    store._appendMessage("tab-wd", {
+      type: "user",
+      message: {
+        content: [
+          {
+            type: "tool_result",
+            tool_use_id: "inc-tool-1",
+            content: "ok",
+          },
+        ],
+      },
+    });
+    store._noteStreamActivity("tab-wd", "chat");
+
+    // Now the shorter STREAM_IDLE_MS applies again.
+    vi.advanceTimersByTime(STREAM_IDLE_MS + 1);
+    expect(tab()?.isStreaming).toBe(false);
+    expect(tab()?.error).toBe(STREAM_STALLED_ERROR);
+  });
+
+  it("keeps _noteStreamActivity O(1) as transcript length grows from 20 to 500 messages", () => {
+    const buildTranscript = (count: number) => {
+      const msgs = [];
+      for (let i = 0; i < count; i++) {
+        msgs.push({
+          type: (i % 2 === 0 ? "user" : "assistant") as "user" | "assistant",
+          message: { content: [{ type: "text" as const, text: `msg ${i}` }] },
+        });
+      }
+      return msgs;
+    };
+
+    const measure = (count: number) => {
+      seedStreamingTab(buildTranscript(count));
+      const store = useClaudeChatStore.getState();
+      store._beginStreamWatchdog("tab-wd");
+      store._noteStreamActivity("tab-wd", "chat");
+      const start = performance.now();
+      for (let i = 0; i < 200; i++) {
+        store._noteStreamActivity("tab-wd", "chat");
+      }
+      return performance.now() - start;
+    };
+
+    const smallMs = measure(20);
+    const largeMs = measure(500);
+    // O(1) per-delta activity tracking should remain well within budget even at 500 messages.
+    expect(largeMs).toBeLessThan(Math.max(smallMs * 10, 50));
+  });
 });

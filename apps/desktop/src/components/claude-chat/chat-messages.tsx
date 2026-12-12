@@ -29,9 +29,8 @@ import { cn } from "@/lib/utils";
 import { useChatLabels } from "@/lib/chat-labels";
 import { isNativeOllamaBackend } from "@/lib/agent-backend";
 import {
-  buildDisplayEntries,
-  buildToolResultMap,
-  stabilizeToolResultMap,
+  type ChatDisplayState,
+  deriveChatDisplayState,
 } from "@/lib/chat-message-display";
 import { NativeOllamaEmptyState } from "./native-ollama-empty-state";
 import { ChatStarterChips } from "./chat-starter-chips";
@@ -356,7 +355,7 @@ const SummaryErrorCallout: FC<{ message: string; onDismiss: () => void }> = ({
 
 // ─── Chat Messages (main component) ───
 
-export const ChatMessages: FC = () => {
+export const ChatMessages: FC = memo(function ChatMessages() {
   const messages = useClaudeChatStore((s) => s.messages) ?? [];
   const isStreaming = useClaudeChatStore((s) => s.isStreaming);
   const streamingStartedAt = useClaudeChatStore((s) => s.streamingStartedAt);
@@ -383,27 +382,14 @@ export const ChatMessages: FC = () => {
     saveDraft(activeTabId, { input: prompt, pinnedContexts: [] });
   };
 
-  // Build a map of tool_use_id → tool_result for inline display.
-  // Identity-stabilized so memoized bubbles don't re-render per delta.
-  const rawToolResultMap = useMemo(
-    () => buildToolResultMap(messages),
-    [messages],
-  );
-  const stableToolResultsRef = useRef<Map<string, ContentBlock>>(new Map());
-  const toolResultMap = useMemo(
-    () =>
-      stabilizeToolResultMap(stableToolResultsRef.current, rawToolResultMap),
-    [rawToolResultMap],
-  );
-  stableToolResultsRef.current = toolResultMap;
-
-  // Displayable messages with anchors — single forward pass; `rawIndex` is
-  // the stable React key (append-only streams never shift earlier indices,
-  // unlike positions within this filtered list).
-  const displayMessages = useMemo(
-    () => buildDisplayEntries(messages),
-    [messages],
-  );
+  // Build tool_use_id → tool_result map and displayable entries with an O(1)
+  // incremental fast path for trailing streaming_delta updates.
+  const displayStateRef = useRef<ChatDisplayState | null>(null);
+  const { toolResultMap, displayEntries: displayMessages } = useMemo(() => {
+    const next = deriveChatDisplayState(displayStateRef.current, messages);
+    displayStateRef.current = next;
+    return next;
+  }, [messages]);
 
   // Starter prompts only matter for the empty conversation state. Computing
   // them scans the project (citations, outline); subscribing unconditionally
@@ -558,7 +544,7 @@ export const ChatMessages: FC = () => {
       )}
     </div>
   );
-};
+});
 
 // ─── Message Bubble ───
 

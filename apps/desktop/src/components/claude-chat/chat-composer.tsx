@@ -1,6 +1,7 @@
 import {
   type CSSProperties,
   type FC,
+  memo,
   useCallback,
   useEffect,
   useLayoutEffect,
@@ -309,7 +310,7 @@ function EffortControls({
   );
 }
 
-export const ChatComposer: FC<{ isOpen?: boolean }> = ({ isOpen }) => {
+const ChatComposerInner: FC<{ isOpen?: boolean }> = ({ isOpen }) => {
   const sendPrompt = useClaudeChatStore((s) => s.sendPrompt);
   const setChatError = useClaudeChatStore((s) => s._setError);
   const queueGuidance = useClaudeChatStore((s) => s.queueGuidance);
@@ -3351,3 +3352,5 @@ export const ChatComposer: FC<{ isOpen?: boolean }> = ({ isOpen }) => {
     </div>
   );
 };
+
+export const ChatComposer: FC<{ isOpen?: boolean }> = memo(ChatComposerInner);

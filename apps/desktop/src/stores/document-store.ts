@@ -699,7 +699,7 @@ function syncCompileRootSlices(
 function withDerivedFileSlices(
   config: StateCreator<DocumentState, [], []>,
 ): StateCreator<DocumentState, [], []> {
-  return (set, get, api) => {
+  return (_set, get, api) => {
     const origSetState = api.setState;
     const syncedSetState: typeof api.setState = (partial, replace) => {
       if (replace) {
@@ -741,1096 +741,1115 @@ function withDerivedFileSlices(
       });
     };
     api.setState = syncedSetState;
-    return config(syncedSetState as typeof set, get, api);
+    return config(syncedSetState as typeof _set, get, api);
   };
 }
 
 export const useDocumentStore = create<DocumentState>()(
   withDerivedFileSlices((set, get) => ({
-  projectRoot: null,
-  files: [],
-  fileMetadata: [],
-  fileContents: {},
-  bibFiles: [],
-  compileRoots: [],
-  resolvedRootByFile: {},
-  folders: [],
-  activeFileId: "",
-  cursorPosition: 0,
-  selectionRange: null,
-  jumpToPosition: null,
-  revealRequest: null,
-  isThreadOpen: false,
-  pdfRevision: 0,
-  compileError: null,
-  isCompiling: false,
-  pendingRecompile: false,
-  isSaving: false,
-  initialized: false,
-  contentGeneration: 0,
-  lastEditedFileId: null,
-  compileErrorCache: new Map(),
-  lastCompiledGenerations: new Map(),
-  compiledPageCounts: new Map(),
-  forwardSyncPulse: null,
+    projectRoot: null,
+    files: [],
+    fileMetadata: [],
+    fileContents: {},
+    bibFiles: [],
+    compileRoots: [],
+    resolvedRootByFile: {},
+    folders: [],
+    activeFileId: "",
+    cursorPosition: 0,
+    selectionRange: null,
+    jumpToPosition: null,
+    revealRequest: null,
+    isThreadOpen: false,
+    pdfRevision: 0,
+    compileError: null,
+    isCompiling: false,
+    pendingRecompile: false,
+    isSaving: false,
+    initialized: false,
+    contentGeneration: 0,
+    lastEditedFileId: null,
+    compileErrorCache: new Map(),
+    lastCompiledGenerations: new Map(),
+    compiledPageCounts: new Map(),
+    forwardSyncPulse: null,
 
-  openProject: async (rootPath: string) => {
-    const myRun = ++openSeq;
-    log.info(`Opening project: ${rootPath}`);
-    if (isBrowserProjectPath(rootPath) || !isTauri()) {
-      await ensureBrowserProjectAccessible(rootPath);
-    } else {
-      await invoke("allow_project_directory", { rootPath });
-    }
-    const { files: fsFiles, folders: fsFolders } =
-      await scanProjectFolder(rootPath);
-
-    const projectFiles: ProjectFile[] = fsFiles.map((f) => ({
-      id: f.relativePath,
-      name: f.relativePath.split(/[/\\]/).pop() || f.relativePath,
-      relativePath: f.relativePath,
-      absolutePath: f.absolutePath,
-      type: f.type,
-      isDirty: false,
-      fileSize: f.fileSize,
-    }));
-
-    // Load text content with a bounded worker pool instead of one IPC per
-    // file in sequence — project open was previously O(files) round trips.
-    const loadableTextFiles = projectFiles.filter((pf) => {
-      if (!isTextContent(pf.type)) return false;
-      const isLargeNonEssential =
-        pf.type === "other" && (pf.fileSize ?? 0) > LARGE_FILE_THRESHOLD;
-      return !isLargeNonEssential;
-    });
-    await runWithConcurrency(
-      loadableTextFiles,
-      TEXT_READ_CONCURRENCY,
-      async (pf) => {
-        try {
-          pf.content = await readTexFileContent(pf.absolutePath);
-        } catch {
-          pf.content = "";
-        }
-      },
-    );
-
-    // A newer openProject superseded this run — bail before touching any state.
-    if (myRun !== openSeq) return;
-
-    // Images render through getAssetUrl (convertFileSrc); their bytes are
-    // not embedded into the store at open time. The crop flow reads the
-    // dataUrl on demand when the user enters crop mode.
-
-    // Find the main tex file
-    const mainTex =
-      projectFiles.find(
-        (f) =>
-          f.name === "main.tex" ||
-          f.name === "document.tex" ||
-          f.name === "main.typ" ||
-          f.name === "resume.typ",
-      ) ||
-      projectFiles.find((f) => f.type === "tex") ||
-      projectFiles.find((f) => f.type === "typst");
-
-    // Pinned .tex files open by default: pick the first one (by manual pin
-    // order) as the active file, falling back to main.tex when nothing is pinned.
-    const marks = projectMarks(useFileMarksStore.getState().marks, rootPath);
-    const firstPinnedTex = projectFiles
-      .filter(
-        (f) => isCompilableSource(f.type) && marks.get(f.relativePath)?.pinned,
-      )
-      .sort((a, b) => {
-        const aOrder = marks.get(a.relativePath)?.pinOrder ?? 0;
-        const bOrder = marks.get(b.relativePath)?.pinOrder ?? 0;
-        if (aOrder !== bOrder) return aOrder - bOrder;
-        return a.name.localeCompare(b.name);
-      })[0];
-
-    clearPdfBytesCache();
-    clearScrollPositionCache();
-    clearZoomCache();
-    clearTypstDiagnostics();
-    set({
-      projectRoot: rootPath,
-      files: projectFiles,
-      folders: fsFolders,
-      activeFileId:
-        firstPinnedTex?.id || mainTex?.id || projectFiles[0]?.id || "",
-      pdfRevision: 0,
-      compileError: null,
-      compileErrorCache: new Map(),
-      lastCompiledGenerations: new Map(),
-      compiledPageCounts: new Map(),
-      forwardSyncPulse: null,
-      initialized: true,
-      cursorPosition: 0,
-      selectionRange: null,
-      lastEditedFileId: null,
-    });
-
-    const opened = get();
-    if (hasPinnedCompileRoot(rootPath, projectFiles)) {
-      get().setPreviewRoot(
-        resolvePreviewCompileRoot(rootPath, opened.activeFileId, projectFiles),
-      );
-    }
-
-    // Initialize history system early so snapshots work before the panel is opened
-    const historyStore = useHistoryStore.getState();
-    historyStore
-      .init(rootPath)
-      .then(() => historyStore.loadSnapshots(rootPath))
-      .catch((err) => {
-        log.error("Failed to initialize history", { error: String(err) });
-      });
-
-    // Load saved PDF highlights and begin persisting changes for this project.
-    attachHighlights(rootPath).catch((err) => {
-      log.error("Failed to attach highlights", { error: String(err) });
-    });
-  },
-
-  renameProject: async (newName: string) => {
-    const state = get();
-    if (!state.projectRoot) throw new Error("No project open");
-
-    const oldRoot = state.projectRoot;
-    const newRoot = buildRenamedProjectRoot(oldRoot, newName);
-    if (newRoot === normalizeProjectRoot(oldRoot)) return;
-
-    if (autoSaveTimer) {
-      clearTimeout(autoSaveTimer);
-      autoSaveTimer = null;
-    }
-    await waitForCompileToFinish(get);
-
-    const chatState = useClaudeChatStore.getState();
-    const streamingTabs =
-      "tabs" in chatState && Array.isArray(chatState.tabs)
-        ? chatState.tabs.filter((tab) => tab.isStreaming)
-        : [];
-    if (streamingTabs.length > 0) {
-      await Promise.all(
-        streamingTabs.map((tab) => stopStreamingTab(tab.id).catch(() => {})),
-      );
-      await sleep(250);
-    }
-
-    await state.saveAllFiles();
-    const dirtyFiles = get().files.filter(
-      (f) => f.isDirty && f.content != null,
-    );
-    if (dirtyFiles.length > 0) {
-      throw new Error("Save failed. Please save changes before renaming.");
-    }
-
-    clearPdfBytesCache();
-    clearScrollPositionCache();
-    clearZoomCache();
-    clearEditorStateCache();
-    clearTypstDiagnostics();
-    useHistoryStore.getState().reset();
-    set((s) => ({
-      pdfRevision: s.pdfRevision + 1,
-      compileError: null,
-      compileErrorCache: new Map(),
-      lastCompiledGenerations: new Map(),
-      compiledPageCounts: new Map(),
-      forwardSyncPulse: null,
-    }));
-    await clearDocCache();
-    resetMupdfClient();
-    await sleep(150);
-
-    await renameProjectRootWithRetry(oldRoot, newRoot);
-    try {
-      await invoke("migrate_project_sessions", {
-        oldProjectPath: oldRoot,
-        newProjectPath: newRoot,
-      });
-    } catch (err) {
-      log.warn("Failed to migrate project sessions after rename", {
-        oldRoot,
-        newRoot,
-        error: String(err),
-      });
-    }
-    const projectStore = useProjectStore.getState();
-    projectStore.renameRecentProject(oldRoot, newRoot);
-    projectStore.setLastProjectFolder(splitProjectRoot(newRoot).parentPath);
-
-    await get().openProject(newRoot);
-  },
-
-  closeProject: () => {
-    log.info("Closing project");
-    if (autoSaveTimer) {
-      clearTimeout(autoSaveTimer);
-      autoSaveTimer = null;
-    }
-    void clearDocCache().then(() => resetMupdfClient());
-    clearScrollPositionCache();
-    clearZoomCache();
-    clearEditorStateCache();
-    clearPdfBytesCache();
-    clearTypstDiagnostics();
-    // Flush pending highlight saves and stop persisting before clearing memory,
-    // so the reset below never overwrites the project's highlights.json.
-    detachHighlights();
-    clearAllHighlights();
-    set({
-      projectRoot: null,
-      files: [],
-      folders: [],
-      activeFileId: "",
-      pdfRevision: 0,
-      compileError: null,
-      compileErrorCache: new Map(),
-      lastCompiledGenerations: new Map(),
-      compiledPageCounts: new Map(),
-      forwardSyncPulse: null,
-      initialized: false,
-    });
-    useEditorTabsStore.getState().resetTabs();
-    // Reset chat session so stale messages don't leak into the next project
-    useClaudeChatStore.getState().newSession();
-  },
-
-  setActiveFile: (id) => {
-    const state = get();
-    const file = state.files.find((f) => f.id === id);
-    if (file && !_isSyncingTabs) {
-      const tabsStore = useEditorTabsStore.getState();
-      const isAlreadyActive =
-        tabsStore.activeTabId === file.id ||
-        tabsStore.activeTabId === file.relativePath;
-      if (!isAlreadyActive) {
-        _isSyncingTabs = true;
-        try {
-          tabsStore.openTab({
-            id: file.id,
-            path: file.relativePath,
-            title: file.name,
-          });
-        } finally {
-          _isSyncingTabs = false;
-        }
+    openProject: async (rootPath: string) => {
+      const myRun = ++openSeq;
+      log.info(`Opening project: ${rootPath}`);
+      if (isBrowserProjectPath(rootPath) || !isTauri()) {
+        await ensureBrowserProjectAccessible(rootPath);
+      } else {
+        await invoke("allow_project_directory", { rootPath });
       }
-    }
-    if (!file || file.type !== "tex") {
-      set({
-        activeFileId: id,
-        selectionRange: null,
+      const { files: fsFiles, folders: fsFolders } =
+        await scanProjectFolder(rootPath);
+
+      const projectFiles: ProjectFile[] = fsFiles.map((f) => ({
+        id: f.relativePath,
+        name: f.relativePath.split(/[/\\]/).pop() || f.relativePath,
+        relativePath: f.relativePath,
+        absolutePath: f.absolutePath,
+        type: f.type,
+        isDirty: false,
+        fileSize: f.fileSize,
+      }));
+
+      // Load text content with a bounded worker pool instead of one IPC per
+      // file in sequence — project open was previously O(files) round trips.
+      const loadableTextFiles = projectFiles.filter((pf) => {
+        if (!isTextContent(pf.type)) return false;
+        const isLargeNonEssential =
+          pf.type === "other" && (pf.fileSize ?? 0) > LARGE_FILE_THRESHOLD;
+        return !isLargeNonEssential;
       });
-      return;
-    }
+      await runWithConcurrency(
+        loadableTextFiles,
+        TEXT_READ_CONCURRENCY,
+        async (pf) => {
+          try {
+            pf.content = await readTexFileContent(pf.absolutePath);
+          } catch {
+            pf.content = "";
+          }
+        },
+      );
 
-    // When a compile/preview target is pinned, keep showing that PDF while the
-    // user edits other .tex files (e.g. \\input chapters).
-    if (hasPinnedCompileRoot(state.projectRoot, state.files)) {
+      // A newer openProject superseded this run — bail before touching any state.
+      if (myRun !== openSeq) return;
+
+      // Images render through getAssetUrl (convertFileSrc); their bytes are
+      // not embedded into the store at open time. The crop flow reads the
+      // dataUrl on demand when the user enters crop mode.
+
+      // Find the main tex file
+      const mainTex =
+        projectFiles.find(
+          (f) =>
+            f.name === "main.tex" ||
+            f.name === "document.tex" ||
+            f.name === "main.typ" ||
+            f.name === "resume.typ",
+        ) ||
+        projectFiles.find((f) => f.type === "tex") ||
+        projectFiles.find((f) => f.type === "typst");
+
+      // Pinned .tex files open by default: pick the first one (by manual pin
+      // order) as the active file, falling back to main.tex when nothing is pinned.
+      const marks = projectMarks(useFileMarksStore.getState().marks, rootPath);
+      const firstPinnedTex = projectFiles
+        .filter(
+          (f) =>
+            isCompilableSource(f.type) && marks.get(f.relativePath)?.pinned,
+        )
+        .sort((a, b) => {
+          const aOrder = marks.get(a.relativePath)?.pinOrder ?? 0;
+          const bOrder = marks.get(b.relativePath)?.pinOrder ?? 0;
+          if (aOrder !== bOrder) return aOrder - bOrder;
+          return a.name.localeCompare(b.name);
+        })[0];
+
+      clearPdfBytesCache();
+      clearScrollPositionCache();
+      clearZoomCache();
+      clearTypstDiagnostics();
       set({
-        activeFileId: id,
+        projectRoot: rootPath,
+        files: projectFiles,
+        folders: fsFolders,
+        activeFileId:
+          firstPinnedTex?.id || mainTex?.id || projectFiles[0]?.id || "",
+        pdfRevision: 0,
+        compileError: null,
+        compileErrorCache: new Map(),
+        lastCompiledGenerations: new Map(),
+        compiledPageCounts: new Map(),
+        forwardSyncPulse: null,
+        initialized: true,
+        cursorPosition: 0,
         selectionRange: null,
+        lastEditedFileId: null,
       });
-      return;
-    }
 
-    const rootId = resolveTexRoot(id, state.files);
-    const newPdfRootId = _pdfBytesCache.has(rootId) ? rootId : null;
-    const pdfRootChanged = newPdfRootId !== _currentPdfRootId;
-    _currentPdfRootId = newPdfRootId;
-    const cachedError = state.compileErrorCache.get(rootId) ?? null;
-    set((s) => ({
-      activeFileId: id,
-      selectionRange: null,
-      ...(pdfRootChanged ? { pdfRevision: s.pdfRevision + 1 } : {}),
-      compileError: cachedError,
-    }));
-  },
-
-  setPreviewRoot: (rootId) => {
-    const state = get();
-    const newPdfRootId = _pdfBytesCache.has(rootId) ? rootId : null;
-    const pdfRootChanged = newPdfRootId !== _currentPdfRootId;
-    _currentPdfRootId = newPdfRootId;
-    const cachedError = state.compileErrorCache.get(rootId) ?? null;
-    set((s) => ({
-      ...(pdfRootChanged ? { pdfRevision: s.pdfRevision + 1 } : {}),
-      compileError: cachedError,
-    }));
-  },
-
-  setSelectionRange: (range) => set({ selectionRange: range }),
-
-  requestJumpToPosition: (position) => set({ jumpToPosition: position }),
-
-  requestRevealInTree: (path, type) =>
-    set((s) => ({
-      revealRequest: { path, type, nonce: (s.revealRequest?.nonce ?? 0) + 1 },
-    })),
-  clearRevealRequest: () => set({ revealRequest: null }),
-
-  clearJumpRequest: () => set({ jumpToPosition: null }),
-
-  addFile: (file) => {
-    const id = file.relativePath;
-    set((state) => ({
-      files: [...state.files, { ...file, id, isDirty: false }],
-      activeFileId: id,
-    }));
-    return id;
-  },
-
-  deleteFile: async (id) => {
-    const state = get();
-    if (state.files.length <= 1) return;
-    const file = state.files.find((f) => f.id === id);
-    if (file) {
-      try {
-        await deleteFileFromDisk(file.absolutePath);
-      } catch (e) {
-        log.error("Failed to delete file from disk", { error: String(e) });
-        throw new Error(
-          `Could not delete "${file.name}". ${e instanceof Error ? e.message : String(e)}`,
+      const opened = get();
+      if (hasPinnedCompileRoot(rootPath, projectFiles)) {
+        get().setPreviewRoot(
+          resolvePreviewCompileRoot(
+            rootPath,
+            opened.activeFileId,
+            projectFiles,
+          ),
         );
       }
-    }
-    const newFiles = state.files.filter((f) => f.id !== id);
-    const newActiveId =
-      state.activeFileId === id ? newFiles[0].id : state.activeFileId;
-    const compileErrorCache = new Map(state.compileErrorCache);
-    const lastCompiledGenerations = new Map(state.lastCompiledGenerations);
-    const compiledPageCounts = new Map(state.compiledPageCounts);
-    _pdfBytesCache.delete(id);
-    compileErrorCache.delete(id);
-    lastCompiledGenerations.delete(id);
-    compiledPageCounts.delete(id);
-    // If the deleted file was active, show the new active file's cached PDF
-    const switchingActive = state.activeFileId === id;
-    const previewRootId = hasPinnedCompileRoot(state.projectRoot, newFiles)
-      ? resolvePreviewCompileRoot(state.projectRoot, newActiveId, newFiles)
-      : switchingActive
-        ? resolveTexRoot(newActiveId, newFiles)
-        : undefined;
-    if (switchingActive && previewRootId) {
-      _currentPdfRootId = _pdfBytesCache.has(previewRootId)
-        ? previewRootId
-        : null;
-    }
-    set((s) => ({
-      files: newFiles,
-      activeFileId: newActiveId,
-      compileErrorCache,
-      lastCompiledGenerations,
-      compiledPageCounts,
-      ...(switchingActive ? { pdfRevision: s.pdfRevision + 1 } : {}),
-      ...(switchingActive && previewRootId
-        ? {
-            compileError: compileErrorCache.get(previewRootId) ?? null,
+
+      // Initialize history system early so snapshots work before the panel is opened
+      const historyStore = useHistoryStore.getState();
+      historyStore
+        .init(rootPath)
+        .then(() => historyStore.loadSnapshots(rootPath))
+        .catch((err) => {
+          log.error("Failed to initialize history", { error: String(err) });
+        });
+
+      // Load saved PDF highlights and begin persisting changes for this project.
+      attachHighlights(rootPath).catch((err) => {
+        log.error("Failed to attach highlights", { error: String(err) });
+      });
+    },
+
+    renameProject: async (newName: string) => {
+      const state = get();
+      if (!state.projectRoot) throw new Error("No project open");
+
+      const oldRoot = state.projectRoot;
+      const newRoot = buildRenamedProjectRoot(oldRoot, newName);
+      if (newRoot === normalizeProjectRoot(oldRoot)) return;
+
+      if (autoSaveTimer) {
+        clearTimeout(autoSaveTimer);
+        autoSaveTimer = null;
+      }
+      await waitForCompileToFinish(get);
+
+      const chatState = useClaudeChatStore.getState();
+      const streamingTabs =
+        "tabs" in chatState && Array.isArray(chatState.tabs)
+          ? chatState.tabs.filter((tab) => tab.isStreaming)
+          : [];
+      if (streamingTabs.length > 0) {
+        await Promise.all(
+          streamingTabs.map((tab) => stopStreamingTab(tab.id).catch(() => {})),
+        );
+        await sleep(250);
+      }
+
+      await state.saveAllFiles();
+      const dirtyFiles = get().files.filter(
+        (f) => f.isDirty && f.content != null,
+      );
+      if (dirtyFiles.length > 0) {
+        throw new Error("Save failed. Please save changes before renaming.");
+      }
+
+      clearPdfBytesCache();
+      clearScrollPositionCache();
+      clearZoomCache();
+      clearEditorStateCache();
+      clearTypstDiagnostics();
+      useHistoryStore.getState().reset();
+      set((s) => ({
+        pdfRevision: s.pdfRevision + 1,
+        compileError: null,
+        compileErrorCache: new Map(),
+        lastCompiledGenerations: new Map(),
+        compiledPageCounts: new Map(),
+        forwardSyncPulse: null,
+      }));
+      await clearDocCache();
+      resetMupdfClient();
+      await sleep(150);
+
+      await renameProjectRootWithRetry(oldRoot, newRoot);
+      try {
+        await invoke("migrate_project_sessions", {
+          oldProjectPath: oldRoot,
+          newProjectPath: newRoot,
+        });
+      } catch (err) {
+        log.warn("Failed to migrate project sessions after rename", {
+          oldRoot,
+          newRoot,
+          error: String(err),
+        });
+      }
+      const projectStore = useProjectStore.getState();
+      projectStore.renameRecentProject(oldRoot, newRoot);
+      projectStore.setLastProjectFolder(splitProjectRoot(newRoot).parentPath);
+
+      await get().openProject(newRoot);
+    },
+
+    closeProject: () => {
+      log.info("Closing project");
+      if (autoSaveTimer) {
+        clearTimeout(autoSaveTimer);
+        autoSaveTimer = null;
+      }
+      void clearDocCache().then(() => resetMupdfClient());
+      clearScrollPositionCache();
+      clearZoomCache();
+      clearEditorStateCache();
+      clearPdfBytesCache();
+      clearTypstDiagnostics();
+      // Flush pending highlight saves and stop persisting before clearing memory,
+      // so the reset below never overwrites the project's highlights.json.
+      detachHighlights();
+      clearAllHighlights();
+      set({
+        projectRoot: null,
+        files: [],
+        folders: [],
+        activeFileId: "",
+        pdfRevision: 0,
+        compileError: null,
+        compileErrorCache: new Map(),
+        lastCompiledGenerations: new Map(),
+        compiledPageCounts: new Map(),
+        forwardSyncPulse: null,
+        initialized: false,
+      });
+      useEditorTabsStore.getState().resetTabs();
+      // Reset chat session so stale messages don't leak into the next project
+      useClaudeChatStore.getState().newSession();
+    },
+
+    setActiveFile: (id) => {
+      const state = get();
+      const file = state.files.find((f) => f.id === id);
+      if (file && !_isSyncingTabs) {
+        const tabsStore = useEditorTabsStore.getState();
+        const isAlreadyActive =
+          tabsStore.activeTabId === file.id ||
+          tabsStore.activeTabId === file.relativePath;
+        if (!isAlreadyActive) {
+          _isSyncingTabs = true;
+          try {
+            tabsStore.openTab({
+              id: file.id,
+              path: file.relativePath,
+              title: file.name,
+            });
+          } finally {
+            _isSyncingTabs = false;
           }
-        : {}),
-    }));
-    useEditorTabsStore.getState().removeTabOnDelete(id);
-  },
+        }
+      }
+      if (!file || file.type !== "tex") {
+        set({
+          activeFileId: id,
+          selectionRange: null,
+        });
+        return;
+      }
 
-  deleteFolder: async (folderPath) => {
-    const state = get();
-    if (!state.projectRoot) return;
-    const prefix = `${folderPath}/`;
-    const filesToRemove = state.files.filter((f) =>
-      f.relativePath.startsWith(prefix),
-    );
-    const remainingFiles = state.files.filter(
-      (f) => !f.relativePath.startsWith(prefix),
-    );
-    // Must keep at least one file
-    if (remainingFiles.length === 0) return;
+      // When a compile/preview target is pinned, keep showing that PDF while the
+      // user edits other .tex files (e.g. \\input chapters).
+      if (hasPinnedCompileRoot(state.projectRoot, state.files)) {
+        set({
+          activeFileId: id,
+          selectionRange: null,
+        });
+        return;
+      }
 
-    // Delete folder from disk (recursive)
-    try {
-      const absPath = await join(state.projectRoot, folderPath);
-      await deleteFolderFromDisk(absPath);
-    } catch (e) {
-      log.error("Failed to delete folder from disk", { error: String(e) });
-      throw new Error(
-        `Could not delete folder "${folderPath}". ${e instanceof Error ? e.message : String(e)}`,
-      );
-    }
+      const rootId = resolveTexRoot(id, state.files);
+      const newPdfRootId = _pdfBytesCache.has(rootId) ? rootId : null;
+      const pdfRootChanged = newPdfRootId !== _currentPdfRootId;
+      _currentPdfRootId = newPdfRootId;
+      const cachedError = state.compileErrorCache.get(rootId) ?? null;
+      set((s) => ({
+        activeFileId: id,
+        selectionRange: null,
+        ...(pdfRootChanged ? { pdfRevision: s.pdfRevision + 1 } : {}),
+        compileError: cachedError,
+      }));
+    },
 
-    // Clean caches
-    const compileErrorCache = new Map(state.compileErrorCache);
-    const lastCompiledGenerations = new Map(state.lastCompiledGenerations);
-    const compiledPageCounts = new Map(state.compiledPageCounts);
-    for (const f of filesToRemove) {
-      _pdfBytesCache.delete(f.id);
-      compileErrorCache.delete(f.id);
-      lastCompiledGenerations.delete(f.id);
-      compiledPageCounts.delete(f.id);
-    }
+    setPreviewRoot: (rootId) => {
+      const state = get();
+      const newPdfRootId = _pdfBytesCache.has(rootId) ? rootId : null;
+      const pdfRootChanged = newPdfRootId !== _currentPdfRootId;
+      _currentPdfRootId = newPdfRootId;
+      const cachedError = state.compileErrorCache.get(rootId) ?? null;
+      set((s) => ({
+        ...(pdfRootChanged ? { pdfRevision: s.pdfRevision + 1 } : {}),
+        compileError: cachedError,
+      }));
+    },
 
-    const removedIds = new Set(filesToRemove.map((f) => f.id));
-    const newActiveId = removedIds.has(state.activeFileId)
-      ? remainingFiles[0].id
-      : state.activeFileId;
-    const switchingActive = newActiveId !== state.activeFileId;
-    const newRootId = switchingActive
-      ? resolveTexRoot(newActiveId, remainingFiles)
-      : undefined;
-    if (switchingActive && newRootId) {
-      _currentPdfRootId = _pdfBytesCache.has(newRootId) ? newRootId : null;
-    }
+    setSelectionRange: (range) => set({ selectionRange: range }),
 
-    // Remove folder from folders list
-    const newFolders = state.folders.filter(
-      (f) => f !== folderPath && !f.startsWith(prefix),
-    ); // include exact match since folders list contains folder paths directly
+    requestJumpToPosition: (position) => set({ jumpToPosition: position }),
 
-    set((s) => ({
-      files: remainingFiles,
-      folders: newFolders,
-      activeFileId: newActiveId,
-      compileErrorCache,
-      lastCompiledGenerations,
-      compiledPageCounts,
-      ...(switchingActive ? { pdfRevision: s.pdfRevision + 1 } : {}),
-      ...(switchingActive && newRootId
-        ? {
-            compileError: compileErrorCache.get(newRootId) ?? null,
-          }
-        : {}),
-    }));
-  },
+    requestRevealInTree: (path, type) =>
+      set((s) => ({
+        revealRequest: { path, type, nonce: (s.revealRequest?.nonce ?? 0) + 1 },
+      })),
+    clearRevealRequest: () => set({ revealRequest: null }),
 
-  renameFile: async (id, name) => {
-    const state = get();
-    const file = state.files.find((f) => f.id === id);
-    if (!file || !state.projectRoot) return;
+    clearJumpRequest: () => set({ jumpToPosition: null }),
 
-    const dir = file.relativePath.includes("/")
-      ? file.relativePath.substring(0, file.relativePath.lastIndexOf("/"))
-      : "";
-    const newRelativePath = dir ? `${dir}/${name}` : name;
+    addFile: (file) => {
+      const id = file.relativePath;
+      set((state) => ({
+        files: [...state.files, { ...file, id, isDirty: false }],
+        activeFileId: id,
+      }));
+      return id;
+    },
 
-    const newAbsPath = await join(state.projectRoot, newRelativePath);
-    try {
-      await renameFileOnDisk(file.absolutePath, newAbsPath);
-    } catch (e) {
-      log.error("Failed to rename file on disk", { error: String(e) });
-      return;
-    }
-    migratePdfBytesKey(id, newRelativePath);
-    set((s) => {
-      const compileErrorCache = migrateCacheKey(
-        s.compileErrorCache,
-        id,
-        newRelativePath,
-      );
-      const lastCompiledGenerations = migrateCacheKey(
-        s.lastCompiledGenerations,
-        id,
-        newRelativePath,
-      );
-      const compiledPageCounts = migrateCacheKey(
-        s.compiledPageCounts,
-        id,
-        newRelativePath,
-      );
-      const isActive = s.activeFileId === id;
-      return {
-        files: s.files.map((f) =>
-          f.id === id
-            ? {
-                ...f,
-                name,
-                relativePath: newRelativePath,
-                absolutePath: newAbsPath,
-                id: newRelativePath,
-              }
-            : f,
-        ),
-        activeFileId: isActive ? newRelativePath : s.activeFileId,
+    deleteFile: async (id) => {
+      const state = get();
+      if (state.files.length <= 1) return;
+      const file = state.files.find((f) => f.id === id);
+      if (file) {
+        try {
+          await deleteFileFromDisk(file.absolutePath);
+        } catch (e) {
+          log.error("Failed to delete file from disk", { error: String(e) });
+          throw new Error(
+            `Could not delete "${file.name}". ${e instanceof Error ? e.message : String(e)}`,
+          );
+        }
+      }
+      const newFiles = state.files.filter((f) => f.id !== id);
+      const newActiveId =
+        state.activeFileId === id ? newFiles[0].id : state.activeFileId;
+      const compileErrorCache = new Map(state.compileErrorCache);
+      const lastCompiledGenerations = new Map(state.lastCompiledGenerations);
+      const compiledPageCounts = new Map(state.compiledPageCounts);
+      _pdfBytesCache.delete(id);
+      compileErrorCache.delete(id);
+      lastCompiledGenerations.delete(id);
+      compiledPageCounts.delete(id);
+      // If the deleted file was active, show the new active file's cached PDF
+      const switchingActive = state.activeFileId === id;
+      const previewRootId = hasPinnedCompileRoot(state.projectRoot, newFiles)
+        ? resolvePreviewCompileRoot(state.projectRoot, newActiveId, newFiles)
+        : switchingActive
+          ? resolveTexRoot(newActiveId, newFiles)
+          : undefined;
+      if (switchingActive && previewRootId) {
+        _currentPdfRootId = _pdfBytesCache.has(previewRootId)
+          ? previewRootId
+          : null;
+      }
+      set((s) => ({
+        files: newFiles,
+        activeFileId: newActiveId,
         compileErrorCache,
         lastCompiledGenerations,
         compiledPageCounts,
-      };
-    });
-    useEditorTabsStore.getState().renameTab(id, newRelativePath, name);
-  },
+        ...(switchingActive ? { pdfRevision: s.pdfRevision + 1 } : {}),
+        ...(switchingActive && previewRootId
+          ? {
+              compileError: compileErrorCache.get(previewRootId) ?? null,
+            }
+          : {}),
+      }));
+      useEditorTabsStore.getState().removeTabOnDelete(id);
+    },
 
-  updateFileContent: (id, content) => {
-    flushPendingEditorEdits();
-    set((state) => ({
-      files: state.files.map((f) =>
-        f.id === id ? { ...f, content, isDirty: true } : f,
-      ),
-      contentGeneration: state.contentGeneration + 1,
-      lastEditedFileId: id,
-    }));
-    useEditorTabsStore.getState().setDirty(id, true);
-    scheduleAutoSave();
-  },
+    deleteFolder: async (folderPath) => {
+      const state = get();
+      if (!state.projectRoot) return;
+      const prefix = `${folderPath}/`;
+      const filesToRemove = state.files.filter((f) =>
+        f.relativePath.startsWith(prefix),
+      );
+      const remainingFiles = state.files.filter(
+        (f) => !f.relativePath.startsWith(prefix),
+      );
+      // Must keep at least one file
+      if (remainingFiles.length === 0) return;
 
-  updateImageDataUrl: (id, dataUrl) => {
-    set((state) => ({
-      files: state.files.map((f) => (f.id === id ? { ...f, dataUrl } : f)),
-    }));
-  },
+      // Delete folder from disk (recursive)
+      try {
+        const absPath = await join(state.projectRoot, folderPath);
+        await deleteFolderFromDisk(absPath);
+      } catch (e) {
+        log.error("Failed to delete folder from disk", { error: String(e) });
+        throw new Error(
+          `Could not delete folder "${folderPath}". ${e instanceof Error ? e.message : String(e)}`,
+        );
+      }
 
-  setThreadOpen: (open) => set({ isThreadOpen: open }),
+      // Clean caches
+      const compileErrorCache = new Map(state.compileErrorCache);
+      const lastCompiledGenerations = new Map(state.lastCompiledGenerations);
+      const compiledPageCounts = new Map(state.compiledPageCounts);
+      for (const f of filesToRemove) {
+        _pdfBytesCache.delete(f.id);
+        compileErrorCache.delete(f.id);
+        lastCompiledGenerations.delete(f.id);
+        compiledPageCounts.delete(f.id);
+      }
 
-  setPdfData: (data, rootFileId?, compiledGeneration?) => {
-    if (data) {
-      const key = rootFileId ?? "__default__";
-      _pdfBytesCache.set(key, data);
-      _currentPdfRootId = key;
-    } else if (rootFileId) {
-      _pdfBytesCache.delete(rootFileId);
-      if (_currentPdfRootId === rootFileId) _currentPdfRootId = null;
-    } else {
-      _currentPdfRootId = null;
-    }
-    if (rootFileId) {
-      if (data) {
-        const s = get();
-        const compileErrorCache = new Map(s.compileErrorCache);
-        const lastCompiledGenerations = new Map(s.lastCompiledGenerations);
-        compileErrorCache.delete(rootFileId);
-        // Record only the generation the caller actually built. Stamping
-        // `s.contentGeneration` here would claim every edit made while the
-        // build was running, which both skips the rebuild those edits need and
-        // reports a stale PDF as current.
-        if (typeof compiledGeneration === "number") {
-          lastCompiledGenerations.set(rootFileId, compiledGeneration);
-        } else {
-          lastCompiledGenerations.delete(rootFileId);
-        }
-        set((prev) => ({
-          pdfRevision: prev.pdfRevision + 1,
-          compileError: null,
+      const removedIds = new Set(filesToRemove.map((f) => f.id));
+      const newActiveId = removedIds.has(state.activeFileId)
+        ? remainingFiles[0].id
+        : state.activeFileId;
+      const switchingActive = newActiveId !== state.activeFileId;
+      const newRootId = switchingActive
+        ? resolveTexRoot(newActiveId, remainingFiles)
+        : undefined;
+      if (switchingActive && newRootId) {
+        _currentPdfRootId = _pdfBytesCache.has(newRootId) ? newRootId : null;
+      }
+
+      // Remove folder from folders list
+      const newFolders = state.folders.filter(
+        (f) => f !== folderPath && !f.startsWith(prefix),
+      ); // include exact match since folders list contains folder paths directly
+
+      set((s) => ({
+        files: remainingFiles,
+        folders: newFolders,
+        activeFileId: newActiveId,
+        compileErrorCache,
+        lastCompiledGenerations,
+        compiledPageCounts,
+        ...(switchingActive ? { pdfRevision: s.pdfRevision + 1 } : {}),
+        ...(switchingActive && newRootId
+          ? {
+              compileError: compileErrorCache.get(newRootId) ?? null,
+            }
+          : {}),
+      }));
+    },
+
+    renameFile: async (id, name) => {
+      const state = get();
+      const file = state.files.find((f) => f.id === id);
+      if (!file || !state.projectRoot) return;
+
+      const dir = file.relativePath.includes("/")
+        ? file.relativePath.substring(0, file.relativePath.lastIndexOf("/"))
+        : "";
+      const newRelativePath = dir ? `${dir}/${name}` : name;
+
+      const newAbsPath = await join(state.projectRoot, newRelativePath);
+      try {
+        await renameFileOnDisk(file.absolutePath, newAbsPath);
+      } catch (e) {
+        log.error("Failed to rename file on disk", { error: String(e) });
+        return;
+      }
+      migratePdfBytesKey(id, newRelativePath);
+      set((s) => {
+        const compileErrorCache = migrateCacheKey(
+          s.compileErrorCache,
+          id,
+          newRelativePath,
+        );
+        const lastCompiledGenerations = migrateCacheKey(
+          s.lastCompiledGenerations,
+          id,
+          newRelativePath,
+        );
+        const compiledPageCounts = migrateCacheKey(
+          s.compiledPageCounts,
+          id,
+          newRelativePath,
+        );
+        const isActive = s.activeFileId === id;
+        return {
+          files: s.files.map((f) =>
+            f.id === id
+              ? {
+                  ...f,
+                  name,
+                  relativePath: newRelativePath,
+                  absolutePath: newAbsPath,
+                  id: newRelativePath,
+                }
+              : f,
+          ),
+          activeFileId: isActive ? newRelativePath : s.activeFileId,
           compileErrorCache,
           lastCompiledGenerations,
-        }));
+          compiledPageCounts,
+        };
+      });
+      useEditorTabsStore.getState().renameTab(id, newRelativePath, name);
+    },
+
+    updateFileContent: (id, content) => {
+      flushPendingEditorEdits();
+      set((state) => ({
+        files: state.files.map((f) =>
+          f.id === id ? { ...f, content, isDirty: true } : f,
+        ),
+        contentGeneration: state.contentGeneration + 1,
+        lastEditedFileId: id,
+      }));
+      useEditorTabsStore.getState().setDirty(id, true);
+      scheduleAutoSave();
+    },
+
+    updateImageDataUrl: (id, dataUrl) => {
+      set((state) => ({
+        files: state.files.map((f) => (f.id === id ? { ...f, dataUrl } : f)),
+      }));
+    },
+
+    setThreadOpen: (open) => set({ isThreadOpen: open }),
+
+    setPdfData: (data, rootFileId?, compiledGeneration?) => {
+      if (data) {
+        const key = rootFileId ?? "__default__";
+        _pdfBytesCache.set(key, data);
+        _currentPdfRootId = key;
+      } else if (rootFileId) {
+        _pdfBytesCache.delete(rootFileId);
+        if (_currentPdfRootId === rootFileId) _currentPdfRootId = null;
+      } else {
+        _currentPdfRootId = null;
+      }
+      if (rootFileId) {
+        if (data) {
+          const s = get();
+          const compileErrorCache = new Map(s.compileErrorCache);
+          const lastCompiledGenerations = new Map(s.lastCompiledGenerations);
+          compileErrorCache.delete(rootFileId);
+          // Record only the generation the caller actually built. Stamping
+          // `s.contentGeneration` here would claim every edit made while the
+          // build was running, which both skips the rebuild those edits need and
+          // reports a stale PDF as current.
+          if (typeof compiledGeneration === "number") {
+            lastCompiledGenerations.set(rootFileId, compiledGeneration);
+          } else {
+            lastCompiledGenerations.delete(rootFileId);
+          }
+          set((prev) => ({
+            pdfRevision: prev.pdfRevision + 1,
+            compileError: null,
+            compileErrorCache,
+            lastCompiledGenerations,
+          }));
+        } else {
+          set((prev) => ({
+            pdfRevision: prev.pdfRevision + 1,
+            compileError: null,
+          }));
+        }
       } else {
         set((prev) => ({
           pdfRevision: prev.pdfRevision + 1,
           compileError: null,
         }));
       }
-    } else {
-      set((prev) => ({
-        pdfRevision: prev.pdfRevision + 1,
-        compileError: null,
-      }));
-    }
-  },
+    },
 
-  setCompiledPageCount: (rootFileId, pageCount) => {
-    const compiledPageCounts = new Map(get().compiledPageCounts);
-    compiledPageCounts.set(rootFileId, pageCount);
-    set({ compiledPageCounts });
-  },
+    setCompiledPageCount: (rootFileId, pageCount) => {
+      const compiledPageCounts = new Map(get().compiledPageCounts);
+      compiledPageCounts.set(rootFileId, pageCount);
+      set({ compiledPageCounts });
+    },
 
-  setForwardSyncPulse: (pulse) => set({ forwardSyncPulse: pulse }),
+    setForwardSyncPulse: (pulse) => set({ forwardSyncPulse: pulse }),
 
-  setCompileError: (error, rootFileId?) => {
-    if (rootFileId) {
-      const compileErrorCache = new Map(get().compileErrorCache);
-      if (error) {
-        compileErrorCache.set(rootFileId, error);
+    setCompileError: (error, rootFileId?) => {
+      if (rootFileId) {
+        const compileErrorCache = new Map(get().compileErrorCache);
+        if (error) {
+          compileErrorCache.set(rootFileId, error);
+        } else {
+          compileErrorCache.delete(rootFileId);
+        }
+        set({ compileError: error, compileErrorCache });
       } else {
-        compileErrorCache.delete(rootFileId);
+        set({ compileError: error });
       }
-      set({ compileError: error, compileErrorCache });
-    } else {
-      set({ compileError: error });
-    }
-  },
+    },
 
-  setIsCompiling: (isCompiling) => set({ isCompiling }),
-  setPendingRecompile: (pending) => set({ pendingRecompile: pending }),
+    setIsCompiling: (isCompiling) => set({ isCompiling }),
+    setPendingRecompile: (pending) => set({ pendingRecompile: pending }),
 
-  setIsSaving: (isSaving) => set({ isSaving }),
+    setIsSaving: (isSaving) => set({ isSaving }),
 
-  setCursorPosition: (position) => set({ cursorPosition: position }),
+    setCursorPosition: (position) => set({ cursorPosition: position }),
 
-  insertAtCursor: (text) => {
-    flushPendingEditorEdits();
-    const state = get();
-    const activeFile = getActiveFile(state);
-    if (!activeFile || activeFile.type === "image" || activeFile.type === "pdf")
-      return;
+    insertAtCursor: (text) => {
+      flushPendingEditorEdits();
+      const state = get();
+      const activeFile = getActiveFile(state);
+      if (
+        !activeFile ||
+        activeFile.type === "image" ||
+        activeFile.type === "pdf"
+      )
+        return;
 
-    const content = activeFile.content ?? "";
-    const { cursorPosition } = state;
-    const newContent =
-      content.slice(0, cursorPosition) + text + content.slice(cursorPosition);
+      const content = activeFile.content ?? "";
+      const { cursorPosition } = state;
+      const newContent =
+        content.slice(0, cursorPosition) + text + content.slice(cursorPosition);
 
-    set({
-      files: state.files.map((f) =>
-        f.id === activeFile.id
-          ? { ...f, content: newContent, isDirty: true }
-          : f,
-      ),
-      cursorPosition: cursorPosition + text.length,
-    });
-  },
-
-  replaceSelection: (start, end, text) => {
-    flushPendingEditorEdits();
-    const state = get();
-    const activeFile = getActiveFile(state);
-    if (!activeFile || activeFile.type === "image" || activeFile.type === "pdf")
-      return;
-
-    const content = activeFile.content ?? "";
-    const newContent = content.slice(0, start) + text + content.slice(end);
-
-    set({
-      files: state.files.map((f) =>
-        f.id === activeFile.id
-          ? { ...f, content: newContent, isDirty: true }
-          : f,
-      ),
-      cursorPosition: start + text.length,
-    });
-  },
-
-  findAndReplace: (find, replace) => {
-    flushPendingEditorEdits();
-    const state = get();
-    const activeFile = getActiveFile(state);
-    if (!activeFile || activeFile.type === "image" || activeFile.type === "pdf")
-      return false;
-
-    const content = activeFile.content ?? "";
-    if (!content.includes(find)) return false;
-
-    const newContent = content.replace(find, replace);
-    set({
-      files: state.files.map((f) =>
-        f.id === activeFile.id
-          ? { ...f, content: newContent, isDirty: true }
-          : f,
-      ),
-    });
-    return true;
-  },
-
-  setInitialized: () => set({ initialized: true }),
-
-  saveFile: async (id) => {
-    const state = get();
-    const file = state.files.find((f) => f.id === id);
-    if (!file || !file.isDirty || file.content == null) return;
-
-    const snapshot = file.content;
-    await writeTexFileContent(file.absolutePath, snapshot);
-    set((s) => ({
-      files: s.files.map((f) =>
-        f.id === id && f.content === snapshot ? { ...f, isDirty: false } : f,
-      ),
-    }));
-    useEditorTabsStore.getState().setDirty(id, false);
-  },
-
-  saveAllFiles: async () => {
-    const state = get();
-    const dirtyFiles = state.files.filter(
-      (f) => f.isDirty && f.content != null,
-    );
-    const snapshots = new Map(dirtyFiles.map((f) => [f.id, f.content!]));
-    const results = await Promise.allSettled(
-      dirtyFiles.map((f) =>
-        writeTexFileContent(f.absolutePath, snapshots.get(f.id)!),
-      ),
-    );
-    // Only mark successfully saved files as clean — and only if their content
-    // hasn't changed since the write was initiated (keeps mid-save edits dirty).
-    const savedIds = new Set<string>();
-    results.forEach((r, i) => {
-      if (r.status === "fulfilled") savedIds.add(dirtyFiles[i].id);
-    });
-    if (savedIds.size > 0) {
-      set((s) => ({
-        files: s.files.map((f) =>
-          savedIds.has(f.id) && snapshots.get(f.id) === f.content
-            ? { ...f, isDirty: false }
+      set({
+        files: state.files.map((f) =>
+          f.id === activeFile.id
+            ? { ...f, content: newContent, isDirty: true }
             : f,
         ),
-      }));
-      savedIds.forEach((savedId) => {
-        useEditorTabsStore.getState().setDirty(savedId, false);
+        cursorPosition: cursorPosition + text.length,
       });
-    }
-  },
+    },
 
-  saveCurrentFile: async () => {
-    const state = get();
-    await state.saveFile(state.activeFileId);
-    // Manual save → immediate snapshot
-    if (state.projectRoot) {
-      try {
-        await useHistoryStore
-          .getState()
-          .createSnapshot(state.projectRoot, "[manual] Save");
-      } catch {
-        // Snapshot failure should not break save
-      }
-    }
-  },
+    replaceSelection: (start, end, text) => {
+      flushPendingEditorEdits();
+      const state = get();
+      const activeFile = getActiveFile(state);
+      if (
+        !activeFile ||
+        activeFile.type === "image" ||
+        activeFile.type === "pdf"
+      )
+        return;
 
-  createNewFile: async (name, type, folder) => {
-    const state = get();
-    if (!state.projectRoot) return;
+      const content = activeFile.content ?? "";
+      const newContent = content.slice(0, start) + text + content.slice(end);
 
-    const relativePath = folder ? `${folder}/${name}` : name;
-    const isTexFile = name.endsWith(".tex") || name.endsWith(".ltx");
-    const content = isTexFile
-      ? `\\documentclass{article}\n\n\\begin{document}\n\n% Your content here\n\n\\end{document}\n`
-      : "";
-
-    const fullPath = await createFileOnDisk(
-      state.projectRoot,
-      relativePath,
-      content,
-    );
-
-    set((s) => ({
-      files: [
-        ...s.files,
-        {
-          id: relativePath,
-          name,
-          relativePath,
-          absolutePath: fullPath,
-          type,
-          content: type !== "image" ? content : undefined,
-          isDirty: false,
-        },
-      ],
-      activeFileId: relativePath,
-    }));
-  },
-
-  createFolder: async (name, parentFolder) => {
-    const state = get();
-    if (!state.projectRoot) return;
-
-    const relativePath = parentFolder ? `${parentFolder}/${name}` : name;
-    const absolutePath = await join(state.projectRoot, relativePath);
-    await createDirectory(absolutePath);
-    set((s) => ({
-      folders: [...s.folders, relativePath],
-    }));
-  },
-
-  importFiles: async (sourcePaths, targetFolder) => {
-    const state = get();
-    if (!state.projectRoot) return [];
-
-    const importedPaths: string[] = [];
-    for (const sourcePath of sourcePaths) {
-      // Handle both Unix (/) and Windows (\) path separators
-      const fileName = sourcePath.split(/[/\\]/).pop() || sourcePath;
-      const targetName = targetFolder
-        ? `${targetFolder}/${fileName}`
-        : fileName;
-      // copyFileToProject returns the actual (possibly deduplicated) relative path
-      const actualName = await copyFileToProject(
-        state.projectRoot,
-        sourcePath,
-        targetName,
-      );
-      importedPaths.push(actualName);
-    }
-    await state.refreshFiles();
-    return importedPaths;
-  },
-
-  moveFile: async (fileId, targetFolder) => {
-    const state = get();
-    const file = state.files.find((f) => f.id === fileId);
-    if (!file || !state.projectRoot) return;
-
-    const desiredPath = targetFolder
-      ? `${targetFolder}/${file.name}`
-      : file.name;
-    if (desiredPath === file.relativePath) return;
-
-    // Auto-deduplicate if a file with the same name exists in the target
-    const newRelativePath = await getUniqueTargetName(
-      state.projectRoot,
-      desiredPath,
-    );
-    const newAbsPath = await join(state.projectRoot, newRelativePath);
-    await renameFileOnDisk(file.absolutePath, newAbsPath);
-
-    const newName = newRelativePath.split(/[/\\]/).pop() || file.name;
-    migratePdfBytesKey(fileId, newRelativePath);
-    set((s) => {
-      const compileErrorCache = migrateCacheKey(
-        s.compileErrorCache,
-        fileId,
-        newRelativePath,
-      );
-      const lastCompiledGenerations = migrateCacheKey(
-        s.lastCompiledGenerations,
-        fileId,
-        newRelativePath,
-      );
-      const compiledPageCounts = migrateCacheKey(
-        s.compiledPageCounts,
-        fileId,
-        newRelativePath,
-      );
-      return {
-        files: s.files.map((f) =>
-          f.id === fileId
-            ? {
-                ...f,
-                name: newName,
-                relativePath: newRelativePath,
-                absolutePath: newAbsPath,
-                id: newRelativePath,
-              }
+      set({
+        files: state.files.map((f) =>
+          f.id === activeFile.id
+            ? { ...f, content: newContent, isDirty: true }
             : f,
         ),
-        activeFileId:
-          s.activeFileId === fileId ? newRelativePath : s.activeFileId,
-        compileErrorCache,
-        lastCompiledGenerations,
-        compiledPageCounts,
-      };
-    });
-  },
+        cursorPosition: start + text.length,
+      });
+    },
 
-  moveFolder: async (folderPath, targetFolder) => {
-    const state = get();
-    if (!state.projectRoot) return;
+    findAndReplace: (find, replace) => {
+      flushPendingEditorEdits();
+      const state = get();
+      const activeFile = getActiveFile(state);
+      if (
+        !activeFile ||
+        activeFile.type === "image" ||
+        activeFile.type === "pdf"
+      )
+        return false;
 
-    const folderName = folderPath.split(/[/\\]/).pop()!;
-    const newFolderPath = targetFolder
-      ? `${targetFolder}/${folderName}`
-      : folderName;
-    if (newFolderPath === folderPath) return;
-    // Prevent moving a folder into itself
-    if (newFolderPath.startsWith(`${folderPath}/`)) return;
+      const content = activeFile.content ?? "";
+      if (!content.includes(find)) return false;
 
-    const oldAbsPath = await join(state.projectRoot, folderPath);
-    const newAbsPath = await join(state.projectRoot, newFolderPath);
-    await renameFileOnDisk(oldAbsPath, newAbsPath);
+      const newContent = content.replace(find, replace);
+      set({
+        files: state.files.map((f) =>
+          f.id === activeFile.id
+            ? { ...f, content: newContent, isDirty: true }
+            : f,
+        ),
+      });
+      return true;
+    },
 
-    // Reload project to pick up all new paths
-    await state.openProject(state.projectRoot);
-  },
+    setInitialized: () => set({ initialized: true }),
 
-  reloadFile: async (relativePath) => {
-    const state = get();
-    const file = state.files.find((f) => f.relativePath === relativePath);
-    if (!file) return;
+    saveFile: async (id) => {
+      const state = get();
+      const file = state.files.find((f) => f.id === id);
+      if (!file || !file.isDirty || file.content == null) return;
 
-    if (file.type === "tex" || file.type === "typst" || file.type === "bib") {
-      const content = await readTexFileContent(file.absolutePath);
+      const snapshot = file.content;
+      await writeTexFileContent(file.absolutePath, snapshot);
       set((s) => ({
         files: s.files.map((f) =>
-          f.id === file.id ? { ...f, content, isDirty: false } : f,
+          f.id === id && f.content === snapshot ? { ...f, isDirty: false } : f,
         ),
-        contentGeneration: s.contentGeneration + 1,
       }));
-    }
-  },
+      useEditorTabsStore.getState().setDirty(id, false);
+    },
 
-  refreshFiles: async () => {
-    const { projectRoot } = get();
-    if (!projectRoot) return;
-    const startOpenSeq = openSeq;
+    saveAllFiles: async () => {
+      const state = get();
+      const dirtyFiles = state.files.filter(
+        (f) => f.isDirty && f.content != null,
+      );
+      const snapshots = new Map(dirtyFiles.map((f) => [f.id, f.content!]));
+      const results = await Promise.allSettled(
+        dirtyFiles.map((f) =>
+          writeTexFileContent(f.absolutePath, snapshots.get(f.id)!),
+        ),
+      );
+      // Only mark successfully saved files as clean — and only if their content
+      // hasn't changed since the write was initiated (keeps mid-save edits dirty).
+      const savedIds = new Set<string>();
+      results.forEach((r, i) => {
+        if (r.status === "fulfilled") savedIds.add(dirtyFiles[i].id);
+      });
+      if (savedIds.size > 0) {
+        set((s) => ({
+          files: s.files.map((f) =>
+            savedIds.has(f.id) && snapshots.get(f.id) === f.content
+              ? { ...f, isDirty: false }
+              : f,
+          ),
+        }));
+        savedIds.forEach((savedId) => {
+          useEditorTabsStore.getState().setDirty(savedId, false);
+        });
+      }
+    },
 
-    const { files: fsFiles, folders: fsFolders } =
-      await scanProjectFolder(projectRoot);
-    if (openSeq !== startOpenSeq || get().projectRoot !== projectRoot) return;
+    saveCurrentFile: async () => {
+      const state = get();
+      await state.saveFile(state.activeFileId);
+      // Manual save → immediate snapshot
+      if (state.projectRoot) {
+        try {
+          await useHistoryStore
+            .getState()
+            .createSnapshot(state.projectRoot, "[manual] Save");
+        } catch {
+          // Snapshot failure should not break save
+        }
+      }
+    },
 
-    const snapshotExistingMap = new Map(
-      get().files.map((f) => [f.relativePath, f]),
-    );
-    const readTargets: Array<{ relativePath: string; absolutePath: string }> =
-      [];
+    createNewFile: async (name, type, folder) => {
+      const state = get();
+      if (!state.projectRoot) return;
 
-    for (const fsFile of fsFiles) {
-      const existing = snapshotExistingMap.get(fsFile.relativePath);
-      if (existing) {
-        if (existing.isDirty) continue;
-        if (isTextContent(existing.type)) {
+      const relativePath = folder ? `${folder}/${name}` : name;
+      const isTexFile = name.endsWith(".tex") || name.endsWith(".ltx");
+      const content = isTexFile
+        ? `\\documentclass{article}\n\n\\begin{document}\n\n% Your content here\n\n\\end{document}\n`
+        : "";
+
+      const fullPath = await createFileOnDisk(
+        state.projectRoot,
+        relativePath,
+        content,
+      );
+
+      set((s) => ({
+        files: [
+          ...s.files,
+          {
+            id: relativePath,
+            name,
+            relativePath,
+            absolutePath: fullPath,
+            type,
+            content: type !== "image" ? content : undefined,
+            isDirty: false,
+          },
+        ],
+        activeFileId: relativePath,
+      }));
+    },
+
+    createFolder: async (name, parentFolder) => {
+      const state = get();
+      if (!state.projectRoot) return;
+
+      const relativePath = parentFolder ? `${parentFolder}/${name}` : name;
+      const absolutePath = await join(state.projectRoot, relativePath);
+      await createDirectory(absolutePath);
+      set((s) => ({
+        folders: [...s.folders, relativePath],
+      }));
+    },
+
+    importFiles: async (sourcePaths, targetFolder) => {
+      const state = get();
+      if (!state.projectRoot) return [];
+
+      const importedPaths: string[] = [];
+      for (const sourcePath of sourcePaths) {
+        // Handle both Unix (/) and Windows (\) path separators
+        const fileName = sourcePath.split(/[/\\]/).pop() || sourcePath;
+        const targetName = targetFolder
+          ? `${targetFolder}/${fileName}`
+          : fileName;
+        // copyFileToProject returns the actual (possibly deduplicated) relative path
+        const actualName = await copyFileToProject(
+          state.projectRoot,
+          sourcePath,
+          targetName,
+        );
+        importedPaths.push(actualName);
+      }
+      await state.refreshFiles();
+      return importedPaths;
+    },
+
+    moveFile: async (fileId, targetFolder) => {
+      const state = get();
+      const file = state.files.find((f) => f.id === fileId);
+      if (!file || !state.projectRoot) return;
+
+      const desiredPath = targetFolder
+        ? `${targetFolder}/${file.name}`
+        : file.name;
+      if (desiredPath === file.relativePath) return;
+
+      // Auto-deduplicate if a file with the same name exists in the target
+      const newRelativePath = await getUniqueTargetName(
+        state.projectRoot,
+        desiredPath,
+      );
+      const newAbsPath = await join(state.projectRoot, newRelativePath);
+      await renameFileOnDisk(file.absolutePath, newAbsPath);
+
+      const newName = newRelativePath.split(/[/\\]/).pop() || file.name;
+      migratePdfBytesKey(fileId, newRelativePath);
+      set((s) => {
+        const compileErrorCache = migrateCacheKey(
+          s.compileErrorCache,
+          fileId,
+          newRelativePath,
+        );
+        const lastCompiledGenerations = migrateCacheKey(
+          s.lastCompiledGenerations,
+          fileId,
+          newRelativePath,
+        );
+        const compiledPageCounts = migrateCacheKey(
+          s.compiledPageCounts,
+          fileId,
+          newRelativePath,
+        );
+        return {
+          files: s.files.map((f) =>
+            f.id === fileId
+              ? {
+                  ...f,
+                  name: newName,
+                  relativePath: newRelativePath,
+                  absolutePath: newAbsPath,
+                  id: newRelativePath,
+                }
+              : f,
+          ),
+          activeFileId:
+            s.activeFileId === fileId ? newRelativePath : s.activeFileId,
+          compileErrorCache,
+          lastCompiledGenerations,
+          compiledPageCounts,
+        };
+      });
+    },
+
+    moveFolder: async (folderPath, targetFolder) => {
+      const state = get();
+      if (!state.projectRoot) return;
+
+      const folderName = folderPath.split(/[/\\]/).pop()!;
+      const newFolderPath = targetFolder
+        ? `${targetFolder}/${folderName}`
+        : folderName;
+      if (newFolderPath === folderPath) return;
+      // Prevent moving a folder into itself
+      if (newFolderPath.startsWith(`${folderPath}/`)) return;
+
+      const oldAbsPath = await join(state.projectRoot, folderPath);
+      const newAbsPath = await join(state.projectRoot, newFolderPath);
+      await renameFileOnDisk(oldAbsPath, newAbsPath);
+
+      // Reload project to pick up all new paths
+      await state.openProject(state.projectRoot);
+    },
+
+    reloadFile: async (relativePath) => {
+      const state = get();
+      const file = state.files.find((f) => f.relativePath === relativePath);
+      if (!file) return;
+
+      if (file.type === "tex" || file.type === "typst" || file.type === "bib") {
+        const content = await readTexFileContent(file.absolutePath);
+        set((s) => ({
+          files: s.files.map((f) =>
+            f.id === file.id ? { ...f, content, isDirty: false } : f,
+          ),
+          contentGeneration: s.contentGeneration + 1,
+        }));
+      }
+    },
+
+    refreshFiles: async () => {
+      const { projectRoot } = get();
+      if (!projectRoot) return;
+      const startOpenSeq = openSeq;
+
+      const { files: fsFiles, folders: fsFolders } =
+        await scanProjectFolder(projectRoot);
+      if (openSeq !== startOpenSeq || get().projectRoot !== projectRoot) return;
+
+      const snapshotExistingMap = new Map(
+        get().files.map((f) => [f.relativePath, f]),
+      );
+      const readTargets: Array<{ relativePath: string; absolutePath: string }> =
+        [];
+
+      for (const fsFile of fsFiles) {
+        const existing = snapshotExistingMap.get(fsFile.relativePath);
+        if (existing) {
+          if (existing.isDirty) continue;
+          if (isTextContent(existing.type)) {
+            const isLargeNonEssential =
+              existing.type === "other" &&
+              fsFile.fileSize > LARGE_FILE_THRESHOLD;
+            // Only reload if it was previously loaded (not a skipped large file)
+            if (!isLargeNonEssential || existing.content !== undefined) {
+              readTargets.push({
+                relativePath: fsFile.relativePath,
+                absolutePath: existing.absolutePath,
+              });
+            }
+          }
+        } else {
           const isLargeNonEssential =
-            existing.type === "other" && fsFile.fileSize > LARGE_FILE_THRESHOLD;
-          // Only reload if it was previously loaded (not a skipped large file)
-          if (!isLargeNonEssential || existing.content !== undefined) {
+            fsFile.type === "other" && fsFile.fileSize > LARGE_FILE_THRESHOLD;
+          if (isTextContent(fsFile.type) && !isLargeNonEssential) {
             readTargets.push({
               relativePath: fsFile.relativePath,
-              absolutePath: existing.absolutePath,
+              absolutePath: fsFile.absolutePath,
             });
           }
         }
-      } else {
-        const isLargeNonEssential =
-          fsFile.type === "other" && fsFile.fileSize > LARGE_FILE_THRESHOLD;
-        if (isTextContent(fsFile.type) && !isLargeNonEssential) {
-          readTargets.push({
-            relativePath: fsFile.relativePath,
-            absolutePath: fsFile.absolutePath,
-          });
-        }
       }
-    }
 
-    const readContents = new Map<string, string>();
-    await runWithConcurrency(
-      readTargets,
-      TEXT_READ_CONCURRENCY,
-      async (target) => {
-        try {
-          readContents.set(
-            target.relativePath,
-            await readTexFileContent(target.absolutePath),
-          );
-        } catch {
-          /* keep previous content for existing files / skip unreadable new files */
-        }
-      },
-    );
+      const readContents = new Map<string, string>();
+      await runWithConcurrency(
+        readTargets,
+        TEXT_READ_CONCURRENCY,
+        async (target) => {
+          try {
+            readContents.set(
+              target.relativePath,
+              await readTexFileContent(target.absolutePath),
+            );
+          } catch {
+            /* keep previous content for existing files / skip unreadable new files */
+          }
+        },
+      );
 
-    const current = get();
-    if (openSeq !== startOpenSeq || current.projectRoot !== projectRoot) {
-      return;
-    }
+      const current = get();
+      if (openSeq !== startOpenSeq || current.projectRoot !== projectRoot) {
+        return;
+      }
 
-    const currentExistingMap = new Map(
-      current.files.map((f) => [f.relativePath, f]),
-    );
-    const diskPaths = new Set(fsFiles.map((f) => f.relativePath));
-    const merged: ProjectFile[] = [];
+      const currentExistingMap = new Map(
+        current.files.map((f) => [f.relativePath, f]),
+      );
+      const diskPaths = new Set(fsFiles.map((f) => f.relativePath));
+      const merged: ProjectFile[] = [];
 
-    for (const fsFile of fsFiles) {
-      const existing = currentExistingMap.get(fsFile.relativePath);
+      for (const fsFile of fsFiles) {
+        const existing = currentExistingMap.get(fsFile.relativePath);
 
-      if (existing) {
-        // Existing file — reload content from disk unless the user has unsaved edits
-        if (existing.isDirty) {
-          merged.push(existing);
-        } else {
-          const hasReadContent = readContents.has(fsFile.relativePath);
-          const nextContent = hasReadContent
-            ? readContents.get(fsFile.relativePath)
-            : existing.content;
-          if (
-            nextContent === existing.content &&
-            fsFile.fileSize === existing.fileSize
-          ) {
+        if (existing) {
+          // Existing file — reload content from disk unless the user has unsaved edits
+          if (existing.isDirty) {
             merged.push(existing);
           } else {
-            merged.push({
-              ...existing,
-              fileSize: fsFile.fileSize,
-              ...(hasReadContent ? { content: nextContent } : {}),
-            });
+            const hasReadContent = readContents.has(fsFile.relativePath);
+            const nextContent = hasReadContent
+              ? readContents.get(fsFile.relativePath)
+              : existing.content;
+            if (
+              nextContent === existing.content &&
+              fsFile.fileSize === existing.fileSize
+            ) {
+              merged.push(existing);
+            } else {
+              merged.push({
+                ...existing,
+                fileSize: fsFile.fileSize,
+                ...(hasReadContent ? { content: nextContent } : {}),
+              });
+            }
           }
+        } else {
+          // New file on disk
+          const pf: ProjectFile = {
+            id: fsFile.relativePath,
+            name:
+              fsFile.relativePath.split(/[/\\]/).pop() || fsFile.relativePath,
+            relativePath: fsFile.relativePath,
+            absolutePath: fsFile.absolutePath,
+            type: fsFile.type,
+            isDirty: false,
+            fileSize: fsFile.fileSize,
+          };
+          if (readContents.has(fsFile.relativePath)) {
+            pf.content = readContents.get(fsFile.relativePath);
+          }
+          // Images render via getAssetUrl; dataUrls load on demand (crop flow).
+          merged.push(pf);
         }
-      } else {
-        // New file on disk
-        const pf: ProjectFile = {
-          id: fsFile.relativePath,
-          name: fsFile.relativePath.split(/[/\\]/).pop() || fsFile.relativePath,
-          relativePath: fsFile.relativePath,
-          absolutePath: fsFile.absolutePath,
-          type: fsFile.type,
-          isDirty: false,
-          fileSize: fsFile.fileSize,
-        };
-        if (readContents.has(fsFile.relativePath)) {
-          pf.content = readContents.get(fsFile.relativePath);
+      }
+
+      // Keep dirty files that were deleted from disk (user hasn't saved yet)
+      for (const f of current.files) {
+        if (!diskPaths.has(f.relativePath) && f.isDirty) {
+          merged.push(f);
         }
-        // Images render via getAssetUrl; dataUrls load on demand (crop flow).
-        merged.push(pf);
       }
-    }
 
-    // Keep dirty files that were deleted from disk (user hasn't saved yet)
-    for (const f of current.files) {
-      if (!diskPaths.has(f.relativePath) && f.isDirty) {
-        merged.push(f);
+      const newActiveId = merged.some((f) => f.id === current.activeFileId)
+        ? current.activeFileId
+        : (merged[0]?.id ?? "");
+
+      const filesUnchanged =
+        merged.length === current.files.length &&
+        merged.every((file, index) => file === current.files[index]);
+      const foldersUnchanged =
+        fsFolders.length === current.folders.length &&
+        fsFolders.every((folder, index) => folder === current.folders[index]);
+      const activeFileUnchanged = newActiveId === current.activeFileId;
+
+      if (filesUnchanged && foldersUnchanged && activeFileUnchanged) {
+        return;
       }
-    }
 
-    const newActiveId = merged.some((f) => f.id === current.activeFileId)
-      ? current.activeFileId
-      : (merged[0]?.id ?? "");
-
-    const filesUnchanged =
-      merged.length === current.files.length &&
-      merged.every((file, index) => file === current.files[index]);
-    const foldersUnchanged =
-      fsFolders.length === current.folders.length &&
-      fsFolders.every((folder, index) => folder === current.folders[index]);
-    const activeFileUnchanged = newActiveId === current.activeFileId;
-
-    if (filesUnchanged && foldersUnchanged && activeFileUnchanged) {
-      return;
-    }
-
-    set((s) => ({
-      files: filesUnchanged ? s.files : merged,
-      folders: foldersUnchanged ? s.folders : fsFolders,
-      activeFileId: newActiveId,
-      contentGeneration: s.contentGeneration + 1,
-    }));
-  },
-
-  loadFileContent: async (id) => {
-    const state = get();
-    const file = state.files.find((f) => f.id === id);
-    if (!file || file.content !== undefined) return; // already loaded
-    try {
-      const content = await readTexFileContent(file.absolutePath);
       set((s) => ({
-        files: s.files.map((f) => (f.id === id ? { ...f, content } : f)),
+        files: filesUnchanged ? s.files : merged,
+        folders: foldersUnchanged ? s.folders : fsFolders,
+        activeFileId: newActiveId,
+        contentGeneration: s.contentGeneration + 1,
       }));
-    } catch {
-      set((s) => ({
-        files: s.files.map((f) => (f.id === id ? { ...f, content: "" } : f)),
-      }));
-    }
-  },
+    },
 
-  get fileName() {
-    const activeFile = getActiveFile(get());
-    return activeFile?.name ?? "main.tex";
-  },
+    loadFileContent: async (id) => {
+      const state = get();
+      const file = state.files.find((f) => f.id === id);
+      if (!file || file.content !== undefined) return; // already loaded
+      try {
+        const content = await readTexFileContent(file.absolutePath);
+        set((s) => ({
+          files: s.files.map((f) => (f.id === id ? { ...f, content } : f)),
+        }));
+      } catch {
+        set((s) => ({
+          files: s.files.map((f) => (f.id === id ? { ...f, content: "" } : f)),
+        }));
+      }
+    },
 
-  get content() {
-    const activeFile = getActiveFile(get());
-    return activeFile?.content ?? "";
-  },
+    get fileName() {
+      const activeFile = getActiveFile(get());
+      return activeFile?.name ?? "main.tex";
+    },
 
-  setFileName: (name) => {
-    const state = get();
-    set({
-      files: state.files.map((f) =>
-        f.id === state.activeFileId ? { ...f, name } : f,
-      ),
-    });
-  },
+    get content() {
+      const activeFile = getActiveFile(get());
+      return activeFile?.content ?? "";
+    },
 
-  setContent: (content) => {
-    const state = get();
-    set({
-      files: state.files.map((f) =>
-        f.id === state.activeFileId ? { ...f, content, isDirty: true } : f,
-      ),
-      contentGeneration: state.contentGeneration + 1,
-    });
-    scheduleAutoSave();
-  },
+    setFileName: (name) => {
+      const state = get();
+      set({
+        files: state.files.map((f) =>
+          f.id === state.activeFileId ? { ...f, name } : f,
+        ),
+      });
+    },
+
+    setContent: (content) => {
+      const state = get();
+      set({
+        files: state.files.map((f) =>
+          f.id === state.activeFileId ? { ...f, content, isDirty: true } : f,
+        ),
+        contentGeneration: state.contentGeneration + 1,
+      });
+      scheduleAutoSave();
+    },
   })),
 );
 

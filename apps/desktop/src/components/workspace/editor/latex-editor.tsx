@@ -266,7 +266,9 @@ export function LatexEditor() {
         : (s.resolvedRootByFile[s.activeFileId] ?? s.activeFileId);
     return s.compiledPageCounts.get(rootId) ?? null;
   });
-  const isTextFile = activeFileMeta ? isTextContent(activeFileMeta.type) : false;
+  const isTextFile = activeFileMeta
+    ? isTextContent(activeFileMeta.type)
+    : false;
   const isLargeFileNotLoaded =
     isTextFile && activeFileContent === undefined && !!activeFileMeta;
   const loadFileContent = useDocumentStore((s) => s.loadFileContent);

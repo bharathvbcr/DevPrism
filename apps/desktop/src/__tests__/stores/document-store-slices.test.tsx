@@ -10,10 +10,7 @@ import {
   rename,
   writeTextFile,
 } from "@tauri-apps/plugin-fs";
-import {
-  useDocumentStore,
-  type ProjectFile,
-} from "@/stores/document-store";
+import { useDocumentStore, type ProjectFile } from "@/stores/document-store";
 import { useCommentsStore } from "@/stores/comments-store";
 import { useSettingsStore } from "@/stores/settings-store";
 import * as bibtex from "@/lib/bibtex";
@@ -43,7 +40,9 @@ function makeFile(overrides: Partial<ProjectFile> = {}): ProjectFile {
         ? overrides.content
         : "\\documentclass{article}\n\\begin{document}\nHello\n\\end{document}\n",
     isDirty: overrides.isDirty ?? false,
-    ...(overrides.fileSize !== undefined ? { fileSize: overrides.fileSize } : {}),
+    ...(overrides.fileSize !== undefined
+      ? { fileSize: overrides.fileSize }
+      : {}),
     ...(overrides.dataUrl !== undefined ? { dataUrl: overrides.dataUrl } : {}),
   };
 }
@@ -109,7 +108,9 @@ describe("document-store normalized slices", () => {
       expect("content" in meta).toBe(false);
       expect("dataUrl" in meta).toBe(false);
     }
-    expect(state.fileContents["main.tex"]).toContain("\\documentclass{article}");
+    expect(state.fileContents["main.tex"]).toContain(
+      "\\documentclass{article}",
+    );
     expect(state.fileContents["refs.bib"]).toBe(SAMPLE_BIB);
     expect("fig.png" in state.fileContents).toBe(false);
     expect(state.bibFiles.map((f) => f.id)).toEqual(["refs.bib"]);
@@ -317,10 +318,9 @@ describe("document-store normalized slices", () => {
       masterCard: 0,
     };
 
-    const onRenderFor =
-      (key: Exclude<keyof typeof commits, "armed">) => () => {
-        if (commits.armed) commits[key] += 1;
-      };
+    const onRenderFor = (key: Exclude<keyof typeof commits, "armed">) => () => {
+      if (commits.armed) commits[key] += 1;
+    };
 
     await act(async () => {
       render(

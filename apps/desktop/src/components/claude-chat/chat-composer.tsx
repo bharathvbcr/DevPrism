@@ -1041,7 +1041,13 @@ export const ChatComposer: FC<{ isOpen?: boolean }> = ({ isOpen }) => {
         },
       ];
     });
-  }, [selectionRange, currentContextLabel, activeFileId, files, activeFileContent]);
+  }, [
+    selectionRange,
+    currentContextLabel,
+    activeFileId,
+    files,
+    activeFileContent,
+  ]);
 
   // Compute @ mention matches
   useEffect(() => {

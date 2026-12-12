@@ -949,9 +949,7 @@ export function PdfPreview() {
           const normalizedTarget = normalize(resolvedSource.file);
           const targetFile = useDocumentStore
             .getState()
-            .files.find(
-              (f) => normalize(f.relativePath) === normalizedTarget,
-            );
+            .files.find((f) => normalize(f.relativePath) === normalizedTarget);
           const fileContent = targetFile?.content;
           if (targetFile && fileContent) {
             const span = findSourceSpan(

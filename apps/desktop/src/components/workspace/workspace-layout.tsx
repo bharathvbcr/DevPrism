@@ -548,7 +548,10 @@ export function WorkspaceLayout() {
             />
           </Panel>
 
-          <WorkspacePanelResizeHandle onReset={resetSidebarSize} />
+          <WorkspacePanelResizeHandle
+            onReset={resetSidebarSize}
+            aria-label="Resize sidebar"
+          />
 
           {codeVisible && (
             <Panel
@@ -584,7 +587,7 @@ export function WorkspaceLayout() {
 
           {assistantOpen && (
             <>
-              <WorkspacePanelResizeHandle />
+              <WorkspacePanelResizeHandle aria-label="Resize assistant panel" />
               <Panel
                 ref={assistantPanelRef}
                 defaultSize={30}
@@ -601,7 +604,10 @@ export function WorkspaceLayout() {
           )}
 
           {codeVisible && previewVisible && (
-            <WorkspacePanelResizeHandle onReset={resetEditorPreviewSplit} />
+            <WorkspacePanelResizeHandle
+              onReset={resetEditorPreviewSplit}
+              aria-label="Resize editor and preview"
+            />
           )}
 
           {previewVisible && (

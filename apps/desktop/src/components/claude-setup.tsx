@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useId, useRef, useState } from "react";
 import { listen, type UnlistenFn } from "@tauri-apps/api/event";
 import {
   DownloadIcon,
@@ -714,6 +714,8 @@ export function ClaudeSetup({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [provider, providerPreset, baseUrl]);
 
+  const providerGroupBaseId = useId();
+
   const renderApiKeyForm = ({
     forceOpenAiCompatible = false,
     allowBrowserSignIn = false,
@@ -754,12 +756,19 @@ export function ClaudeSetup({
           }}
         >
           <div className="min-w-0 space-y-2">
-            <Label className="text-xs">
+            <Label
+              id={`${providerGroupBaseId}-${selectedProvider}`}
+              className="text-xs"
+            >
               {selectedProvider === "openai-compatible"
                 ? "Model Provider"
                 : "Provider"}
             </Label>
-            <div className="grid min-w-0 grid-cols-2 gap-2">
+            <div
+              role="group"
+              aria-labelledby={`${providerGroupBaseId}-${selectedProvider}`}
+              className="grid min-w-0 grid-cols-2 gap-2"
+            >
               {providerCards.map((card) => {
                 const iconSrc = getProviderIconSrc(card);
                 const active = activeCardId === card.id;

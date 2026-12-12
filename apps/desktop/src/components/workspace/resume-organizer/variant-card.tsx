@@ -100,13 +100,8 @@ export function VariantCard({
 
   return (
     <div
-      onClick={() => {
-        if (!isActive) {
-          switchTo(variant.id);
-        }
-      }}
       className={cn(
-        "group relative flex cursor-pointer flex-col gap-2 rounded-lg border p-3 transition-all",
+        "group relative flex flex-col gap-2 rounded-lg border p-3 transition-all",
         isActive
           ? "border-primary bg-primary/5 shadow-xs"
           : "border-border bg-card hover:border-primary/50 hover:bg-muted/40",
@@ -114,8 +109,17 @@ export function VariantCard({
     >
       {/* Header: Name, slug, status & menu */}
       <div className="flex items-start justify-between gap-2">
-        <div className="min-w-0 flex-1">
-          <div className="flex flex-wrap items-center gap-1.5">
+        <button
+          type="button"
+          aria-pressed={isActive}
+          onClick={() => {
+            if (!isActive) {
+              switchTo(variant.id);
+            }
+          }}
+          className="min-w-0 flex-1 cursor-pointer rounded-sm text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/50"
+        >
+          <span className="flex flex-wrap items-center gap-1.5">
             <span className="font-semibold text-xs leading-none tracking-tight">
               {variant.name}
             </span>
@@ -132,11 +136,11 @@ export function VariantCard({
                 {variant.seniority}
               </span>
             )}
-          </div>
-          <p className="mt-0.5 truncate font-mono text-[10px] text-muted-foreground">
+          </span>
+          <span className="mt-0.5 block truncate font-mono text-[10px] text-muted-foreground">
             {variant.id}
-          </p>
-        </div>
+          </span>
+        </button>
 
         <div className="flex shrink-0 items-center gap-1">
           {isActive ? (
@@ -163,6 +167,7 @@ export function VariantCard({
               <Button
                 variant="ghost"
                 size="icon"
+                aria-label={`Actions for ${variant.name}`}
                 className="size-6 text-muted-foreground"
                 onClick={(e) => e.stopPropagation()}
               >

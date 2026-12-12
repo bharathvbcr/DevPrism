@@ -206,37 +206,34 @@ export function ProblemsPopover({
             diagnostics.map((d, i) => (
               <div
                 key={`${d.from}-${d.message}-${i}`}
-                role="button"
-                tabIndex={0}
-                className="group flex cursor-pointer items-center gap-2 px-3 py-1 text-xs transition-colors hover:bg-muted/50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/50 focus-visible:ring-inset"
-                onClick={() => {
-                  onNavigate(d.from);
-                  setOpen(false);
-                }}
-                onKeyDown={(e) => {
-                  if (e.key === "Enter" || e.key === " ") {
-                    e.preventDefault();
+                className="group flex items-center gap-2 px-3 py-1 text-xs transition-colors hover:bg-muted/50"
+              >
+                <button
+                  type="button"
+                  className="flex min-w-0 flex-1 cursor-pointer items-center gap-2 rounded-sm text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/50"
+                  onClick={() => {
                     onNavigate(d.from);
                     setOpen(false);
-                  }
-                }}
-              >
-                <SeverityIcon severity={d.severity} />
-                <span className="min-w-0 flex-1 truncate text-foreground">
-                  {d.message}
-                </span>
-                <span className="shrink-0 text-muted-foreground">
-                  {fileName}:{d.line}
-                </span>
+                  }}
+                >
+                  <SeverityIcon severity={d.severity} />
+                  <span className="min-w-0 flex-1 truncate text-foreground">
+                    {d.message}
+                  </span>
+                  <span className="shrink-0 text-muted-foreground">
+                    {fileName}:{d.line}
+                  </span>
+                </button>
                 {spanFixEnabled && spansMultipleLines(d) && (
                   <button
-                    onClick={(e) => {
-                      e.stopPropagation();
+                    type="button"
+                    onClick={() => {
                       void runSpanFix(d, i);
                     }}
                     disabled={spanPendingIndex !== null}
                     className="shrink-0 rounded p-0.5 text-muted-foreground opacity-60 transition-all hover:bg-muted hover:text-foreground focus-visible:opacity-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/50 disabled:opacity-50 group-hover:opacity-100 group-hover:disabled:opacity-50"
                     title="Fix multi-line error with AI"
+                    aria-label="Fix multi-line error with AI"
                   >
                     {spanPendingIndex === i ? (
                       <Loader2Icon className="size-3.5 animate-spin" />
@@ -246,8 +243,8 @@ export function ProblemsPopover({
                   </button>
                 )}
                 <button
-                  onClick={(e) => {
-                    e.stopPropagation();
+                  type="button"
+                  onClick={() => {
                     if (aiFixAvailable && onFixWithAi)
                       onFixWithAi(d.message, d.line);
                     else onFixWithChat(d.message, d.line);
@@ -255,6 +252,9 @@ export function ProblemsPopover({
                   }}
                   className="shrink-0 rounded p-0.5 text-muted-foreground opacity-60 transition-all hover:bg-muted hover:text-foreground focus-visible:opacity-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/50 group-hover:opacity-100"
                   title={
+                    aiFixAvailable ? "Fix with AI" : chatLabels.fixWithChat
+                  }
+                  aria-label={
                     aiFixAvailable ? "Fix with AI" : chatLabels.fixWithChat
                   }
                 >

@@ -60,18 +60,17 @@ export function SpaceQuickActions({
   const seedComposerInput = useClaudeChatStore((s) => s.seedComposerInput);
   const sendPrompt = useClaudeChatStore((s) => s.sendPrompt);
 
+  const [open, setOpen] = useState(false);
   const aiPredictiveActions = useSettingsStore((s) => s.aiPredictiveActions);
   const { kind: spaceKind } = useSpaceFeatures();
   const activeFileName = useDocumentStore((s) => {
-    const f = s.files.find((file) => file.id === s.activeFileId);
+    const f = s.fileMetadata.find((file) => file.id === s.activeFileId);
     return f?.name;
   });
-  const activeFileContent = useDocumentStore((s) => {
-    const f = s.files.find((file) => file.id === s.activeFileId);
-    return f?.content ?? "";
-  });
+  const activeFileContent = useDocumentStore((s) =>
+    open ? (s.fileContents[s.activeFileId] ?? "") : "",
+  );
 
-  const [open, setOpen] = useState(false);
   const [suggested, setSuggested] = useState<ContextSuggestion[]>([]);
   const [loading, setLoading] = useState(false);
   const debounceRef = useRef<ReturnType<typeof setTimeout> | null>(null);

@@ -68,7 +68,7 @@ import {
 } from "@/stores/claude-chat-store";
 import { useHistoryStore, type FileDiff } from "@/stores/history-store";
 import { triggerForwardSync } from "@/lib/forward-sync";
-import { resolvePreviewCompileRoot } from "@/lib/compile-root-preference";
+import { getCompileRootPreference } from "@/lib/compile-root-preference";
 import { getChatLabels } from "@/lib/chat-labels";
 import { useSettingsStore } from "@/stores/settings-store";
 import { showWorkspaceError } from "@/stores/workspace-banner-store";
@@ -213,7 +213,6 @@ export function LatexEditor() {
   const containerRef = useRef<HTMLDivElement>(null);
   const viewRef = useRef<EditorView | null>(null);
 
-  const files = useDocumentStore((s) => s.files);
   const activeFileId = useDocumentStore((s) => s.activeFileId);
   const projectRoot = useDocumentStore((s) => s.projectRoot);
   const setContent = useDocumentStore((s) => s.setContent);
@@ -227,27 +226,49 @@ export function LatexEditor() {
   const _setCompileError = useDocumentStore((s) => s.setCompileError);
   const _saveAllFiles = useDocumentStore((s) => s.saveAllFiles);
 
-  const activeFile = files.find((f) => f.id === activeFileId);
+  const activeFileMeta = useDocumentStore((s) =>
+    s.fileMetadata.find((f) => f.id === s.activeFileId),
+  );
+  const activeFileContent = useDocumentStore(
+    (s) => s.fileContents[s.activeFileId],
+  );
+  const activeFileDataUrl = useDocumentStore((s) => {
+    const meta = s.fileMetadata.find((f) => f.id === s.activeFileId);
+    if (!meta || meta.type !== "image") return undefined;
+    return s.files.find((f) => f.id === s.activeFileId)?.dataUrl;
+  });
+  const activeFile = useMemo<ProjectFile | undefined>(
+    () =>
+      activeFileMeta
+        ? {
+            ...activeFileMeta,
+            content: activeFileContent,
+            dataUrl: activeFileDataUrl,
+          }
+        : undefined,
+    [activeFileMeta, activeFileContent, activeFileDataUrl],
+  );
   const jobDescription = useDocumentStore((s) => {
-    const f = s.files.find(
+    const f = s.fileMetadata.find(
       (file) =>
         file.name.toLowerCase() === "job_description.md" ||
         file.relativePath?.toLowerCase().endsWith("/job_description.md"),
     );
-    return f?.content?.trim() ?? "";
+    return f ? (s.fileContents[f.id]?.trim() ?? "") : "";
   });
   const compiledPageCount = useDocumentStore((s) => {
-    const rootId = resolvePreviewCompileRoot(
-      s.projectRoot,
-      s.activeFileId,
-      s.files,
-    );
+    const preferred = s.projectRoot
+      ? getCompileRootPreference(s.projectRoot)
+      : null;
+    const rootId =
+      preferred && s.compileRoots.some((r) => r.rootId === preferred)
+        ? preferred
+        : (s.resolvedRootByFile[s.activeFileId] ?? s.activeFileId);
     return s.compiledPageCounts.get(rootId) ?? null;
   });
-  const isTextFile = activeFile ? isTextContent(activeFile.type) : false;
-  const activeFileContent = activeFile?.content;
+  const isTextFile = activeFileMeta ? isTextContent(activeFileMeta.type) : false;
   const isLargeFileNotLoaded =
-    isTextFile && activeFileContent === undefined && !!activeFile;
+    isTextFile && activeFileContent === undefined && !!activeFileMeta;
   const loadFileContent = useDocumentStore((s) => s.loadFileContent);
 
   // History review state

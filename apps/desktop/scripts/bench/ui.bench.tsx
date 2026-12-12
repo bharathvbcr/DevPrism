@@ -228,6 +228,42 @@ async function measureRenders() {
   }
   const kept = rows.slice(collected.warmup.length);
   const cursorAfter = useDocumentStore.getState().cursorPosition;
+
+  // Measure sustained typing INCLUDING debounced content pushes to the store.
+  // First edit marks the file dirty (one-time metadata transition); subsequent
+  // flushed pushes represent steady-state typing while already dirty.
+  await act(async () => {
+    const at = view.state.selection.main.head;
+    view.dispatch({
+      changes: { from: at, insert: "d" },
+      selection: { anchor: at + 1 },
+      userEvent: "input.type",
+    });
+    await new Promise((resolve) => setTimeout(resolve, 200));
+  });
+
+  const pushRows: { sidebar: number; editor: number }[] = [];
+  const pushCollected = await collectSamples(async () => {
+    counts.sidebar = 0;
+    counts.editor = 0;
+    counts.storeNotes = 0;
+    counts.armed = true;
+    const at = view.state.selection.main.head;
+    await act(async () => {
+      view.dispatch({
+        changes: { from: at, insert: "y" },
+        selection: { anchor: at + 1 },
+        userEvent: "input.type",
+      });
+      await new Promise((resolve) => setTimeout(resolve, 200));
+    });
+    counts.armed = false;
+    const row = { sidebar: counts.sidebar, editor: counts.editor };
+    pushRows.push(row);
+    return row.sidebar + row.editor;
+  });
+  const pushKept = pushRows.slice(pushCollected.warmup.length);
+
   unsubscribe();
   cleanup();
   return {
@@ -239,7 +275,7 @@ async function measureRenders() {
     environment:
       "vitest jsdom, real Sidebar and LatexEditor, one EditorView.dispatch per sample",
     not_preview_latency: true,
-    debounced_content_push_included: false,
+    debounced_content_push_included: true,
     sidebar_commits: measured(
       summarize(kept.map((row) => row.sidebar)),
       rows.slice(0, collected.warmup.length).map((row) => row.sidebar),
@@ -256,6 +292,27 @@ async function measureRenders() {
         unit: "react_profiler_commits",
       },
     ),
+    debounced_content_push: {
+      what: "react profiler commits per steady-state keystroke + 150ms debounced updateFileContent push",
+      sidebar_commits: measured(
+        summarize(pushKept.map((row) => row.sidebar)),
+        pushRows
+          .slice(0, pushCollected.warmup.length)
+          .map((row) => row.sidebar),
+        {
+          smoke: pushCollected.smoke,
+          unit: "react_profiler_commits",
+        },
+      ),
+      editor_commits: measured(
+        summarize(pushKept.map((row) => row.editor)),
+        pushRows.slice(0, pushCollected.warmup.length).map((row) => row.editor),
+        {
+          smoke: pushCollected.smoke,
+          unit: "react_profiler_commits",
+        },
+      ),
+    },
   };
 }
 

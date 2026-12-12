@@ -1,8 +1,13 @@
-import { create } from "zustand";
+import { create, type StateCreator } from "zustand";
 import { invoke } from "@tauri-apps/api/core";
 import { isBrowserProjectPath } from "@/lib/browser-project/constants";
 import { ensureBrowserProjectAccessible } from "@/lib/browser-project/fsa-persistence";
 import { isTauri } from "@/lib/runtime/is-tauri";
+import {
+  listCompileRoots,
+  type CompileRootOption,
+} from "@/lib/compile-targets";
+import { parseTypstImports, resolveTypstRoot } from "@/lib/typst-project";
 import {
   scanProjectFolder,
   readTexFileContent,
@@ -63,6 +68,21 @@ export interface ProjectFile {
   fileSize?: number;
 }
 
+/**
+ * Normalized file metadata without `content` or `dataUrl`.
+ * Preserves array and item references across content-only edits while `isDirty`
+ * is unchanged so metadata-only subscribers (e.g. Sidebar) do not re-render.
+ */
+export interface ProjectFileMetadata {
+  id: string;
+  name: string;
+  relativePath: string;
+  absolutePath: string;
+  type: ProjectFileType;
+  isDirty: boolean;
+  fileSize?: number;
+}
+
 // ── PDF bytes cache (kept outside Zustand to avoid React diffing large buffers) ──
 // Keyed by rootFileId. Consumers read via getPdfBytes() / getCurrentPdfBytes().
 const _pdfBytesCache = new Map<string, Uint8Array>();
@@ -95,6 +115,16 @@ export function clearPdfBytesCache() {
 export interface DocumentState {
   projectRoot: string | null;
   files: ProjectFile[];
+  /** Normalized metadata slice without content/dataUrl; stable during content-only edits. */
+  fileMetadata: ProjectFileMetadata[];
+  /** Normalized content map keyed by file id (omits files with undefined content). */
+  fileContents: Record<string, string>;
+  /** Filtered `.bib` files slice; changes reference only when a `.bib` file changes. */
+  bibFiles: ProjectFile[];
+  /** Cached compile root options; changes reference only when root set changes. */
+  compileRoots: CompileRootOption[];
+  /** Cached resolved compile root id per `.tex`/`.typ` file id. */
+  resolvedRootByFile: Record<string, string>;
   folders: string[];
   activeFileId: string;
   cursorPosition: number;
@@ -427,9 +457,279 @@ function scheduleAutoSave() {
   }, 2000);
 }
 
-export const useDocumentStore = create<DocumentState>()((set, get) => ({
+function toFileMetadata(file: ProjectFile): ProjectFileMetadata {
+  return {
+    id: file.id,
+    name: file.name,
+    relativePath: file.relativePath,
+    absolutePath: file.absolutePath,
+    type: file.type,
+    isDirty: file.isDirty,
+    fileSize: file.fileSize,
+  };
+}
+
+function isSameFileMetadata(a: ProjectFileMetadata, b: ProjectFile): boolean {
+  return (
+    a.id === b.id &&
+    a.name === b.name &&
+    a.relativePath === b.relativePath &&
+    a.absolutePath === b.absolutePath &&
+    a.type === b.type &&
+    a.isDirty === b.isDirty &&
+    a.fileSize === b.fileSize
+  );
+}
+
+function syncFileMetadata(
+  prev: ProjectFileMetadata[],
+  nextFiles: ProjectFile[],
+): ProjectFileMetadata[] {
+  if (prev.length === nextFiles.length) {
+    let changed = false;
+    for (let i = 0; i < nextFiles.length; i++) {
+      if (!isSameFileMetadata(prev[i], nextFiles[i])) {
+        changed = true;
+        break;
+      }
+    }
+    if (!changed) return prev;
+  }
+  const prevById = new Map(prev.map((m) => [m.id, m]));
+  return nextFiles.map((f) => {
+    const existing = prevById.get(f.id);
+    return existing && isSameFileMetadata(existing, f)
+      ? existing
+      : toFileMetadata(f);
+  });
+}
+
+function syncFileContents(
+  prev: Record<string, string>,
+  nextFiles: ProjectFile[],
+): Record<string, string> {
+  let contentCount = 0;
+  let changed = false;
+  for (const f of nextFiles) {
+    if (f.content !== undefined) {
+      contentCount++;
+      if (!(f.id in prev) || prev[f.id] !== f.content) {
+        changed = true;
+      }
+    }
+  }
+  if (!changed && Object.keys(prev).length === contentCount) {
+    return prev;
+  }
+  const next: Record<string, string> = {};
+  for (const f of nextFiles) {
+    if (f.content !== undefined) {
+      next[f.id] = f.content;
+    }
+  }
+  return next;
+}
+
+function isSameBibFile(a: ProjectFile, b: ProjectFile): boolean {
+  return (
+    a.id === b.id &&
+    a.name === b.name &&
+    a.relativePath === b.relativePath &&
+    a.absolutePath === b.absolutePath &&
+    a.content === b.content
+  );
+}
+
+function syncBibFiles(
+  prev: ProjectFile[],
+  nextFiles: ProjectFile[],
+): ProjectFile[] {
+  const nextBib = nextFiles.filter((f) => f.type === "bib");
+  if (prev.length === nextBib.length) {
+    let changed = false;
+    for (let i = 0; i < nextBib.length; i++) {
+      if (!isSameBibFile(prev[i], nextBib[i])) {
+        changed = true;
+        break;
+      }
+    }
+    if (!changed) return prev;
+  }
+  return nextBib;
+}
+
+function texRootSignature(content?: string): string {
+  if (!content) return "";
+  const hasDocClass = /\\documentclass[\s{[]/.test(content) ? "1" : "0";
+  let directive = "";
+  const lines = content.split("\n", 20);
+  for (const line of lines) {
+    const match = line.match(/^%\s*!TEX\s+root\s*=\s*(.+)/i);
+    if (match) {
+      directive = match[1].trim();
+      break;
+    }
+  }
+  return `${hasDocClass}|${directive}`;
+}
+
+function typstImportSignature(content?: string): string {
+  if (!content) return "";
+  return parseTypstImports(content).join("\0");
+}
+
+function canSkipCompileRootRecompute(
+  prevFiles: ProjectFile[],
+  nextFiles: ProjectFile[],
+): boolean {
+  if (prevFiles.length !== nextFiles.length || prevFiles.length === 0) {
+    return false;
+  }
+  for (let i = 0; i < nextFiles.length; i++) {
+    const a = prevFiles[i];
+    const b = nextFiles[i];
+    if (a === b) continue;
+    if (
+      a.id !== b.id ||
+      a.name !== b.name ||
+      a.relativePath !== b.relativePath ||
+      a.type !== b.type
+    ) {
+      return false;
+    }
+    if (a.content === b.content) continue;
+    if (b.type === "tex") {
+      if (texRootSignature(a.content) !== texRootSignature(b.content)) {
+        return false;
+      }
+    } else if (b.type === "typst") {
+      if (typstImportSignature(a.content) !== typstImportSignature(b.content)) {
+        return false;
+      }
+    }
+  }
+  return true;
+}
+
+function syncCompileRootSlices(
+  prev: DocumentState,
+  nextFiles: ProjectFile[],
+): {
+  compileRoots: CompileRootOption[];
+  resolvedRootByFile: Record<string, string>;
+} {
+  if (
+    canSkipCompileRootRecompute(prev.files, nextFiles) &&
+    (prev.compileRoots.length > 0 ||
+      Object.keys(prev.resolvedRootByFile).length > 0 ||
+      !nextFiles.some((f) => f.type === "tex" || f.type === "typst"))
+  ) {
+    return {
+      compileRoots: prev.compileRoots,
+      resolvedRootByFile: prev.resolvedRootByFile,
+    };
+  }
+
+  const nextCompileRoots = listCompileRoots(nextFiles);
+  let compileRoots = prev.compileRoots;
+  if (
+    prev.compileRoots.length !== nextCompileRoots.length ||
+    nextCompileRoots.some(
+      (r, i) =>
+        prev.compileRoots[i].rootId !== r.rootId ||
+        prev.compileRoots[i].targetPath !== r.targetPath ||
+        prev.compileRoots[i].label !== r.label ||
+        prev.compileRoots[i].engine !== r.engine,
+    )
+  ) {
+    compileRoots = nextCompileRoots;
+  }
+
+  const nextResolved: Record<string, string> = {};
+  for (const f of nextFiles) {
+    if (f.type === "tex") {
+      nextResolved[f.id] = resolveTexRoot(f.id, nextFiles);
+    } else if (f.type === "typst") {
+      nextResolved[f.id] = resolveTypstRoot(f.id, nextFiles);
+    }
+  }
+  const prevKeys = Object.keys(prev.resolvedRootByFile);
+  const nextKeys = Object.keys(nextResolved);
+  let resolvedRootByFile = prev.resolvedRootByFile;
+  if (
+    prevKeys.length !== nextKeys.length ||
+    nextKeys.some((k) => prev.resolvedRootByFile[k] !== nextResolved[k])
+  ) {
+    resolvedRootByFile = nextResolved;
+  }
+
+  return { compileRoots, resolvedRootByFile };
+}
+
+/**
+ * Middleware that atomically keeps `fileMetadata`, `fileContents`, `bibFiles`,
+ * `compileRoots`, and `resolvedRootByFile` synchronized on every `set` /
+ * `setState` call that updates `files` while preserving references whenever a
+ * derived slice is unchanged.
+ */
+function withDerivedFileSlices(
+  config: StateCreator<DocumentState, [], []>,
+): StateCreator<DocumentState, [], []> {
+  return (set, get, api) => {
+    const origSetState = api.setState;
+    const syncedSetState: typeof api.setState = (partial, replace) => {
+      if (replace) {
+        return origSetState(partial, true as never);
+      }
+      return origSetState((state) => {
+        const next = typeof partial === "function" ? partial(state) : partial;
+        if (
+          !next ||
+          typeof next !== "object" ||
+          !("files" in next) ||
+          next.files === undefined
+        ) {
+          return next;
+        }
+        const nextFiles = next.files;
+        const fileMetadata =
+          next.fileMetadata ?? syncFileMetadata(state.fileMetadata, nextFiles);
+        const fileContents =
+          next.fileContents ?? syncFileContents(state.fileContents, nextFiles);
+        const bibFiles =
+          next.bibFiles ?? syncBibFiles(state.bibFiles, nextFiles);
+        const { compileRoots, resolvedRootByFile } =
+          next.compileRoots !== undefined &&
+          next.resolvedRootByFile !== undefined
+            ? {
+                compileRoots: next.compileRoots,
+                resolvedRootByFile: next.resolvedRootByFile,
+              }
+            : syncCompileRootSlices(state, nextFiles);
+        return {
+          ...next,
+          fileMetadata,
+          fileContents,
+          bibFiles,
+          compileRoots,
+          resolvedRootByFile,
+        };
+      });
+    };
+    api.setState = syncedSetState;
+    return config(syncedSetState as typeof set, get, api);
+  };
+}
+
+export const useDocumentStore = create<DocumentState>()(
+  withDerivedFileSlices((set, get) => ({
   projectRoot: null,
   files: [],
+  fileMetadata: [],
+  fileContents: {},
+  bibFiles: [],
+  compileRoots: [],
+  resolvedRootByFile: {},
   folders: [],
   activeFileId: "",
   cursorPosition: 0,
@@ -1451,6 +1751,7 @@ export const useDocumentStore = create<DocumentState>()((set, get) => ({
     });
     scheduleAutoSave();
   },
-}));
+  })),
+);
 
 storeRef = useDocumentStore;

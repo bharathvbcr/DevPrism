@@ -11,7 +11,7 @@ interface MasterVariantCardProps {
 export function MasterVariantCard({ onTailorClick }: MasterVariantCardProps) {
   const activeVariantId = useVariantsStore((s) => s.activeVariantId);
   const switchTo = useVariantsStore((s) => s.switchTo);
-  const files = useDocumentStore((s) => s.files);
+  const files = useDocumentStore((s) => s.fileMetadata);
 
   const isActive = activeVariantId === null;
   const isTypst = files.some((f) => f.name.endsWith(".typ"));

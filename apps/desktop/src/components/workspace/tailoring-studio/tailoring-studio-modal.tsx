@@ -53,7 +53,7 @@ export function TailoringStudioModal({
   targetVariant,
 }: TailoringStudioModalProps) {
   const projectRoot = useDocumentStore((s) => s.projectRoot);
-  const files = useDocumentStore((s) => s.files);
+  const files = useDocumentStore((s) => s.fileMetadata);
 
   // Preflight form state
   const [variantName, setVariantName] = useState(targetVariant?.name || "");
@@ -284,12 +284,16 @@ export function TailoringStudioModal({
     return `${projectRoot}/${rel}`;
   }, [projectRoot, masterFile]);
 
+  const masterFileContent = useDocumentStore((s) =>
+    open && masterFile ? s.fileContents[masterFile.id] : undefined,
+  );
+
   const masterContent = useMemo(() => {
     return (
-      masterFile?.content ||
+      masterFileContent ||
       "= Master Resume Document\n- Experienced Software Engineer"
     );
-  }, [masterFile]);
+  }, [masterFileContent]);
 
   // Start tailoring run
   const handleStart = async () => {

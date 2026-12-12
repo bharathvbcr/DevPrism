@@ -46,6 +46,9 @@ jobs:
       - name: Documentation contract
         run: bun run docs:verify --verbose
 
+      - name: Contrast contract
+        run: bun run contrast:verify --verbose
+
       - name: Agent instructions contract
         run: bun run agents:verify:all
 

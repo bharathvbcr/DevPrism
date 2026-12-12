@@ -33,6 +33,7 @@ import {
   scheduleIdentityProfileSync,
 } from "@/lib/personalization";
 import { watchSemanticLayerConfigSync } from "@/lib/semantic-layer-bridge";
+import { shouldAllowNativeContextMenu } from "@/lib/dom-event-scope";
 import { usePersonalizationStore } from "@/stores/personalization-store";
 import { useCareerStore } from "@/stores/career-store";
 import { Skeleton } from "@/components/ui/skeleton";
@@ -289,6 +290,7 @@ export function App({ onReady }: { onReady?: () => void }) {
   useEffect(() => {
     const preventNativeContextMenu = (event: MouseEvent) => {
       if (event.defaultPrevented) return;
+      if (shouldAllowNativeContextMenu(event)) return;
       event.preventDefault();
     };
 
@@ -364,7 +366,7 @@ export function App({ onReady }: { onReady?: () => void }) {
           {showDebug && (
             <div className="fixed inset-0 z-[9998] flex items-end justify-center">
               <div
-                className="absolute inset-0 bg-black/20"
+                className="absolute inset-0 bg-scrim/20"
                 onClick={() => setShowDebug(false)}
               />
               <div className="relative h-[60vh] w-full border-border border-t bg-background shadow-lg">

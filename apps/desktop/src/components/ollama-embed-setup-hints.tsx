@@ -1,4 +1,4 @@
-import { type FC, useState } from "react";
+import { type FC, useId, useState } from "react";
 import {
   CopyIcon,
   DownloadIcon,
@@ -32,6 +32,7 @@ export const OllamaEmbedSetupHints: FC<{
   );
   const model = FALLBACK_EMBED_MODEL;
   const [copyError, setCopyError] = useState<string | null>(null);
+  const copyDescId = useId();
 
   const copyCommand = async (command: string) => {
     setCopyError(null);
@@ -43,13 +44,13 @@ export const OllamaEmbedSetupHints: FC<{
   return (
     <div
       className={cn(
-        "rounded-lg border border-amber-500/30 bg-amber-500/5 text-left",
+        "rounded-lg border border-warning/30 bg-warning/5 text-left",
         compact ? "p-2.5" : "p-3",
         className,
       )}
     >
       <div className="flex items-start gap-2">
-        <TerminalIcon className="mt-0.5 size-3.5 shrink-0 text-amber-700 dark:text-amber-300" />
+        <TerminalIcon className="mt-0.5 size-3.5 shrink-0 text-warning" />
         <div className="min-w-0 flex-1">
           <p className="font-medium text-foreground text-xs">
             Install an embedding model
@@ -95,7 +96,7 @@ export const OllamaEmbedSetupHints: FC<{
         <button
           type="button"
           disabled={!connected || pulling}
-          aria-label={`Copy pull command for ${model.label}`}
+          aria-describedby={copyDescId}
           className={cn(
             "flex min-w-0 flex-1 items-center gap-2 rounded px-2 py-1.5 text-left transition-colors",
             connected && !pulling ? "hover:bg-muted/60" : "opacity-60",
@@ -112,6 +113,9 @@ export const OllamaEmbedSetupHints: FC<{
           </div>
           <CopyIcon className="size-3.5 shrink-0 text-muted-foreground" />
         </button>
+        <span id={copyDescId} className="sr-only">
+          Copy pull command for {model.label}
+        </span>
         {connected && (
           <button
             type="button"

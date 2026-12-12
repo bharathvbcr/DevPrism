@@ -279,6 +279,7 @@ describe("document-store normalized slices", () => {
           type: "comment",
           status: "open",
           comment: "Tighten this intro paragraph.",
+          proposed_replacement: null,
           created_at: new Date().toISOString(),
           updated_at: new Date().toISOString(),
           anchor: {
@@ -291,7 +292,6 @@ describe("document-store normalized slices", () => {
           replies: [],
         },
       ],
-      focusedCommentId: null,
       loading: false,
       error: null,
     });

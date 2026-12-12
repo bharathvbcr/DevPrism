@@ -20,6 +20,7 @@ import {
 import type { Comment } from "@/lib/tauri/comments";
 import { getChatLabels } from "@/lib/chat-labels";
 import { useSettingsStore } from "@/stores/settings-store";
+import { tokenVar } from "@/styles/tokens";
 
 export const setCommentsEffect = StateEffect.define<Comment[]>();
 
@@ -358,33 +359,33 @@ const clickToFocusInPanel = EditorView.domEventHandlers({
 export const commentsTheme = EditorView.theme({
   // Default (user) colors — overridden by author classes below.
   ".cmp-comment-open": {
-    backgroundColor: "rgba(252, 211, 77, 0.32)",
-    borderBottom: "2px solid rgba(245, 158, 11, 0.85)",
+    backgroundColor: tokenVar("editor-comment-open-bg"),
+    borderBottom: `2px solid ${tokenVar("editor-comment-open-border")}`,
     cursor: "pointer",
   },
   ".cmp-comment-suggestion": {
-    backgroundColor: "rgba(56, 189, 248, 0.28)",
-    borderBottom: "2px solid rgba(14, 165, 233, 0.85)",
+    backgroundColor: tokenVar("editor-comment-suggestion-bg"),
+    borderBottom: `2px solid ${tokenVar("editor-comment-suggestion-border")}`,
     cursor: "pointer",
   },
-  // Claude-authored: violet/indigo palette so the user can tell at a glance
+  // Claude-authored: AI accent palette so the user can tell at a glance
   // who wrote what.
   ".cmp-comment-open.cmp-author-claude": {
-    backgroundColor: "rgba(167, 139, 250, 0.30)", // violet-400/30
-    borderBottom: "2px solid rgba(124, 58, 237, 0.85)", // violet-600
+    backgroundColor: tokenVar("editor-comment-claude-open-bg"),
+    borderBottom: `2px solid ${tokenVar("editor-comment-claude-open-border")}`,
   },
   ".cmp-comment-suggestion.cmp-author-claude": {
-    backgroundColor: "rgba(129, 140, 248, 0.30)", // indigo-400/30
-    borderBottom: "2px solid rgba(79, 70, 229, 0.85)", // indigo-600
+    backgroundColor: tokenVar("editor-comment-claude-suggestion-bg"),
+    borderBottom: `2px solid ${tokenVar("editor-comment-claude-suggestion-border")}`,
   },
   ".cmp-comment-resolved": {
-    backgroundColor: "rgba(134, 239, 172, 0.22)",
-    borderBottom: "2px dashed rgba(74, 222, 128, 0.6)",
+    backgroundColor: tokenVar("editor-comment-resolved-bg"),
+    borderBottom: `2px dashed ${tokenVar("editor-comment-resolved-border")}`,
     cursor: "pointer",
   },
   ".cmp-comment-orphan": {
-    backgroundColor: "rgba(244, 114, 182, 0.22)",
-    borderBottom: "2px dotted rgba(236, 72, 153, 0.7)",
+    backgroundColor: tokenVar("editor-comment-orphan-bg"),
+    borderBottom: `2px dotted ${tokenVar("editor-comment-orphan-border")}`,
     cursor: "pointer",
   },
   ".cmp-comment-rejected": {
@@ -405,25 +406,25 @@ export const commentsTheme = EditorView.theme({
     maxWidth: "360px",
     fontFamily: "system-ui, -apple-system, sans-serif",
     fontSize: "12px",
-    color: "var(--foreground, #111)",
+    color: tokenVar("foreground"),
   },
   ".cmp-tooltip-card": {
-    backgroundColor: "var(--popover, #fff)",
-    color: "var(--popover-foreground, #111)",
-    border: "1px solid var(--border, rgba(0,0,0,0.1))",
+    backgroundColor: tokenVar("popover"),
+    color: tokenVar("popover-foreground"),
+    border: `1px solid ${tokenVar("border")}`,
     borderRadius: "8px",
     padding: "8px 10px",
-    boxShadow: "0 8px 24px rgba(0,0,0,0.18)",
-    borderLeft: "3px solid rgba(245, 158, 11, 0.85)",
+    boxShadow: tokenVar("editor-tooltip-shadow"),
+    borderLeft: `3px solid ${tokenVar("editor-comment-open-border")}`,
   },
   ".cmp-tooltip-card-sug": {
-    borderLeft: "3px solid rgba(14, 165, 233, 0.85)",
+    borderLeft: `3px solid ${tokenVar("editor-comment-suggestion-border")}`,
   },
   ".cmp-tooltip-card-claude": {
-    borderLeft: "3px solid rgba(124, 58, 237, 0.85)",
+    borderLeft: `3px solid ${tokenVar("editor-comment-claude-open-border")}`,
   },
   ".cmp-tooltip-card-claude.cmp-tooltip-card-sug": {
-    borderLeft: "3px solid rgba(79, 70, 229, 0.85)",
+    borderLeft: `3px solid ${tokenVar("editor-comment-claude-suggestion-border")}`,
   },
   ".cmp-tooltip-chip": {
     display: "inline-flex",
@@ -434,15 +435,16 @@ export const commentsTheme = EditorView.theme({
     borderRadius: "50%",
     fontSize: "9px",
     fontWeight: "700",
-    color: "#fff",
     fontFamily: "system-ui, -apple-system, sans-serif",
     flexShrink: "0",
   },
   ".cmp-tooltip-chip-user": {
-    backgroundColor: "rgb(217, 119, 6)",
+    backgroundColor: tokenVar("warning"),
+    color: tokenVar("warning-foreground"),
   },
   ".cmp-tooltip-chip-claude": {
-    backgroundColor: "rgb(124, 58, 237)",
+    backgroundColor: tokenVar("ai"),
+    color: tokenVar("ai-foreground"),
   },
   ".cmp-tooltip-header": {
     display: "flex",
@@ -455,14 +457,14 @@ export const commentsTheme = EditorView.theme({
     fontWeight: "600",
     textTransform: "uppercase",
     letterSpacing: "0.04em",
-    color: "var(--muted-foreground, #555)",
+    color: tokenVar("muted-foreground"),
     fontSize: "10px",
   },
   ".cmp-tooltip-author": {
     fontWeight: "600",
   },
   ".cmp-tooltip-time": {
-    color: "var(--muted-foreground, #777)",
+    color: tokenVar("muted-foreground"),
     fontSize: "10px",
   },
   ".cmp-tooltip-status": {
@@ -475,20 +477,20 @@ export const commentsTheme = EditorView.theme({
     letterSpacing: "0.04em",
   },
   ".cmp-tooltip-status-resolved": {
-    backgroundColor: "rgba(134, 239, 172, 0.3)",
-    color: "rgb(22, 101, 52)",
+    backgroundColor: tokenVar("editor-comment-resolved-bg"),
+    color: tokenVar("success"),
   },
   ".cmp-tooltip-status-applied": {
-    backgroundColor: "rgba(134, 239, 172, 0.3)",
-    color: "rgb(22, 101, 52)",
+    backgroundColor: tokenVar("editor-comment-resolved-bg"),
+    color: tokenVar("success"),
   },
   ".cmp-tooltip-status-rejected": {
-    backgroundColor: "rgba(228, 228, 231, 0.5)",
-    color: "rgb(82, 82, 91)",
+    backgroundColor: tokenVar("muted"),
+    color: tokenVar("muted-foreground"),
   },
   ".cmp-tooltip-status-orphaned": {
-    backgroundColor: "rgba(244, 114, 182, 0.3)",
-    color: "rgb(157, 23, 77)",
+    backgroundColor: tokenVar("editor-comment-orphan-bg"),
+    color: tokenVar("orphan"),
   },
   ".cmp-tooltip-body": {
     whiteSpace: "pre-wrap",
@@ -498,15 +500,15 @@ export const commentsTheme = EditorView.theme({
   ".cmp-tooltip-sug": {
     marginTop: "6px",
     padding: "6px 8px",
-    backgroundColor: "rgba(14, 165, 233, 0.08)",
-    border: "1px solid rgba(14, 165, 233, 0.25)",
+    backgroundColor: tokenVar("editor-comment-suggestion-bg"),
+    border: `1px solid ${tokenVar("editor-comment-suggestion-border")}`,
     borderRadius: "6px",
   },
   ".cmp-tooltip-sug-label": {
     fontSize: "9px",
     fontWeight: "600",
     textTransform: "uppercase",
-    color: "rgb(3, 105, 161)",
+    color: tokenVar("info"),
     marginBottom: "2px",
   },
   ".cmp-tooltip-sug-body": {
@@ -520,7 +522,7 @@ export const commentsTheme = EditorView.theme({
   ".cmp-tooltip-replies": {
     marginTop: "6px",
     paddingLeft: "8px",
-    borderLeft: "2px solid var(--border, rgba(0,0,0,0.1))",
+    borderLeft: `2px solid ${tokenVar("border")}`,
     display: "flex",
     flexDirection: "column",
     gap: "4px",
@@ -529,11 +531,11 @@ export const commentsTheme = EditorView.theme({
     display: "flex",
     gap: "4px",
     fontSize: "10px",
-    color: "var(--muted-foreground, #777)",
+    color: tokenVar("muted-foreground"),
   },
   ".cmp-tooltip-reply-author": {
     fontWeight: "600",
-    color: "var(--foreground, #111)",
+    color: tokenVar("foreground"),
   },
   ".cmp-tooltip-reply-body": {
     whiteSpace: "pre-wrap",
@@ -547,13 +549,13 @@ export const commentsTheme = EditorView.theme({
     gap: "4px",
     marginTop: "8px",
     paddingTop: "6px",
-    borderTop: "1px solid var(--border, rgba(0,0,0,0.08))",
+    borderTop: `1px solid ${tokenVar("border")}`,
   },
   ".cmp-tooltip-btn": {
     appearance: "none",
-    border: "1px solid var(--border, rgba(0,0,0,0.15))",
+    border: `1px solid ${tokenVar("border")}`,
     background: "transparent",
-    color: "var(--foreground, #111)",
+    color: tokenVar("foreground"),
     padding: "2px 8px",
     borderRadius: "4px",
     fontSize: "11px",
@@ -562,19 +564,19 @@ export const commentsTheme = EditorView.theme({
     transition: "background 80ms ease",
   },
   ".cmp-tooltip-btn:hover": {
-    background: "var(--accent, rgba(0,0,0,0.06))",
+    background: tokenVar("accent"),
   },
   ".cmp-tooltip-btn-apply": {
-    color: "rgb(3, 105, 161)",
-    borderColor: "rgba(14, 165, 233, 0.5)",
+    color: tokenVar("info"),
+    borderColor: tokenVar("editor-comment-suggestion-border"),
   },
   ".cmp-tooltip-btn-resolve": {
-    color: "rgb(22, 101, 52)",
-    borderColor: "rgba(74, 222, 128, 0.55)",
+    color: tokenVar("success"),
+    borderColor: tokenVar("editor-comment-resolved-border"),
   },
   ".cmp-tooltip-btn-reject": {
-    color: "rgb(127, 29, 29)",
-    borderColor: "rgba(248, 113, 113, 0.55)",
+    color: tokenVar("destructive"),
+    borderColor: tokenVar("destructive"),
   },
 
   // ---- gutter ----
@@ -589,26 +591,26 @@ export const commentsTheme = EditorView.theme({
     margin: "5px auto 0",
     borderRadius: "50%",
     cursor: "pointer",
-    boxShadow: "0 0 0 1px rgba(0,0,0,0.06)",
+    boxShadow: `0 0 0 1px ${tokenVar("editor-gutter-ring")}`,
   },
   ".cmp-gutter-open": {
-    backgroundColor: "rgb(245, 158, 11)",
+    backgroundColor: tokenVar("editor-comment-open-dot"),
   },
   ".cmp-gutter-sug": {
-    backgroundColor: "rgb(14, 165, 233)",
+    backgroundColor: tokenVar("editor-comment-suggestion-dot"),
   },
   ".cmp-gutter-resolved": {
-    backgroundColor: "rgb(74, 222, 128)",
+    backgroundColor: tokenVar("editor-comment-resolved-dot"),
   },
   ".cmp-gutter-orphan": {
-    backgroundColor: "rgb(236, 72, 153)",
+    backgroundColor: tokenVar("editor-comment-orphan-dot"),
   },
-  // Author-specific overrides for the dot (Claude = violet/indigo)
+  // Author-specific overrides for the dot (Claude = AI accent)
   ".cmp-gutter-open.cmp-gutter-author-claude": {
-    backgroundColor: "rgb(124, 58, 237)", // violet-600
+    backgroundColor: tokenVar("editor-comment-claude-open-dot"),
   },
   ".cmp-gutter-sug.cmp-gutter-author-claude": {
-    backgroundColor: "rgb(79, 70, 229)", // indigo-600
+    backgroundColor: tokenVar("editor-comment-claude-suggestion-dot"),
   },
 });
 

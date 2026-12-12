@@ -17,7 +17,10 @@ import { runWithSemanticLayer, cosineSimilarity } from "@/lib/semantic-layer";
 
 /** Backend used for one-shot `ai_complete` / `ai_complete_stream`. */
 export type AiAssistBackend =
-  "ollama" | "openai-compat" | "claude-code" | "cursor-cli";
+  | "ollama"
+  | "openai-compat"
+  | "claude-code"
+  | "cursor-cli";
 
 export interface AiProviderConfig {
   providerCredentialId: string | null;

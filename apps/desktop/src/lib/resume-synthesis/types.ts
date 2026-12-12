@@ -288,7 +288,11 @@ export interface BulletProvenance {
 
 /** Where a must-have skill was found during gap analysis. */
 export type GapHitKind =
-  "block-skill" | "block-domain" | "bullet" | "fact" | "kb";
+  | "block-skill"
+  | "block-domain"
+  | "bullet"
+  | "fact"
+  | "kb";
 
 export interface GapHit {
   kind: GapHitKind;

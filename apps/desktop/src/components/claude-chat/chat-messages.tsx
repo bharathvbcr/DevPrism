@@ -666,14 +666,14 @@ const UserMessage: FC<{
     <div className="fade-in slide-in-from-bottom-1 grid w-full animate-in auto-rows-auto grid-cols-[minmax(72px,1fr)_auto] content-start gap-y-2 px-2 py-3 duration-150 [&:where(>*)]:col-start-2">
       <div className="relative col-start-2 min-w-0">
         <div className="wrap-break-word rounded-xl bg-muted px-4 py-2 text-foreground text-sm empty:hidden">
-          <div className="mb-2 rounded-lg border border-red-500/20 bg-red-500/10 px-2.5 py-2">
-            <div className="mb-1.5 font-medium text-red-400 text-xs">
+          <div className="mb-2 rounded-lg border border-destructive/20 bg-destructive/10 px-2.5 py-2">
+            <div className="mb-1.5 font-medium text-destructive text-xs">
               {title}
             </div>
             <div className="space-y-1">
               {errors.map((e, i) => (
                 <div key={i} className="flex items-start gap-1.5">
-                  <AlertCircleIcon className="mt-0.5 size-3 shrink-0 text-red-400/70" />
+                  <AlertCircleIcon className="mt-0.5 size-3 shrink-0 text-destructive/80" />
                   <span className="flex-1 text-foreground/80 text-xs">
                     {e.message}
                   </span>

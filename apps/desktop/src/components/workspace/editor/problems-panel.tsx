@@ -62,7 +62,7 @@ function SeverityIcon({ severity }: { severity: string }) {
         <AlertCircleIcon
           role="img"
           aria-label="Error"
-          className="size-3.5 shrink-0 text-red-400"
+          className="size-3.5 shrink-0 text-destructive"
         />
       );
     case "warning":
@@ -70,7 +70,7 @@ function SeverityIcon({ severity }: { severity: string }) {
         <AlertTriangleIcon
           role="img"
           aria-label="Warning"
-          className="size-3.5 shrink-0 text-yellow-400"
+          className="size-3.5 shrink-0 text-warning"
         />
       );
     default:
@@ -78,7 +78,7 @@ function SeverityIcon({ severity }: { severity: string }) {
         <InfoIcon
           role="img"
           aria-label="Info"
-          className="size-3.5 shrink-0 text-blue-400"
+          className="size-3.5 shrink-0 text-info"
         />
       );
   }
@@ -144,7 +144,7 @@ export function ProblemsPopover({
             <AlertCircleIcon
               className={
                 errorCount > 0
-                  ? "size-3.5 text-red-400"
+                  ? "size-3.5 text-destructive"
                   : "size-3.5 text-muted-foreground"
               }
             />
@@ -156,7 +156,7 @@ export function ProblemsPopover({
             <AlertTriangleIcon
               className={
                 warningCount > 0
-                  ? "size-3.5 text-yellow-400"
+                  ? "size-3.5 text-warning"
                   : "size-3.5 text-muted-foreground"
               }
             />

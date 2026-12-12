@@ -33,6 +33,13 @@
   --color-warning-foreground: var(--warning-foreground);
   --color-success: var(--success);
   --color-success-foreground: var(--success-foreground);
+  --color-info: var(--info);
+  --color-info-foreground: var(--info-foreground);
+  --color-diff-add-bg: var(--diff-add-bg);
+  --color-diff-add-text: var(--diff-add-text);
+  --color-diff-del-bg: var(--diff-del-bg);
+  --color-diff-del-text: var(--diff-del-text);
+  --color-diff-word-bg: var(--diff-word-bg);
   --color-accent-foreground: var(--accent-foreground);
   --color-accent: var(--accent);
   --color-muted-foreground: var(--muted-foreground);
@@ -73,13 +80,19 @@
   --muted-foreground: oklch(0.556 0 0);
   --accent: oklch(0.97 0 0);
   --accent-foreground: oklch(0.205 0 0);
-  --destructive: oklch(0.577 0.245 27.325);
-  /* Semantic status tokens (mirrors --destructive). App is dark-forced, but
-     light values are defined for theme completeness. */
-  --warning: oklch(0.68 0.15 70);
+  --destructive: oklch(0.505 0.213 27.518);
+  /* Semantic status and diff tokens tuned for WCAG AA contrast on light surfaces. */
+  --warning: oklch(0.51 0.14 65);
   --warning-foreground: oklch(0.98 0.02 80);
-  --success: oklch(0.6 0.14 160);
+  --success: oklch(0.47 0.14 155);
   --success-foreground: oklch(0.98 0.02 160);
+  --info: oklch(0.5 0.18 255);
+  --info-foreground: oklch(0.98 0.01 255);
+  --diff-add-bg: oklch(0.62 0.17 155 / 14%);
+  --diff-add-text: oklch(0.39 0.12 155);
+  --diff-del-bg: oklch(0.6 0.2 25 / 14%);
+  --diff-del-text: oklch(0.44 0.18 25);
+  --diff-word-bg: oklch(0.769 0.188 70.08 / 12%);
   --border: oklch(0.922 0 0);
   --input: oklch(0.922 0 0);
   --ring: oklch(0.708 0 0);
@@ -129,6 +142,13 @@
   --warning-foreground: oklch(0.26 0.05 80);
   --success: oklch(0.75 0.15 162);
   --success-foreground: oklch(0.24 0.05 162);
+  --info: oklch(0.71 0.16 250);
+  --info-foreground: oklch(0.22 0.05 250);
+  --diff-add-bg: oklch(0.696 0.17 162.48 / 15%);
+  --diff-add-text: oklch(0.905 0.093 164.15);
+  --diff-del-bg: oklch(0.637 0.237 25.331 / 15%);
+  --diff-del-text: oklch(0.885 0.062 18.334);
+  --diff-word-bg: oklch(0.769 0.188 70.08 / 10%);
   --border: oklch(1 0 0 / 10%);
   --input: oklch(1 0 0 / 15%);
   --ring: oklch(0.556 0 0);

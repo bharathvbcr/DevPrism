@@ -47,9 +47,11 @@ import { typstAutocomplete } from "./typst-autocomplete";
 import {
   linter,
   lintGutter,
+  forceLinting,
   forEachDiagnostic,
   type Diagnostic,
 } from "@codemirror/lint";
+import { typstDiagnosticsRegistry } from "@/lib/typst-diagnostics";
 import {
   useDocumentStore,
   registerEditorContentFlush,
@@ -984,7 +986,7 @@ export function LatexEditor() {
             : latex({ enableLinting: false, enableAutocomplete: false }),
         ...(activeFile?.type === "tex" ? [latexAutocomplete()] : []),
         ...(activeFile?.type === "typst"
-          ? [typstAutocomplete(), typstLinter()]
+          ? [typstAutocomplete(), typstLinter(), lintGutter()]
           : []),
         ...(activeFile?.type === "tex"
           ? [
@@ -1244,6 +1246,19 @@ export function LatexEditor() {
     setCursorPosition,
     setSelectionRange,
   ]);
+
+  // Refresh Typst linter immediately when compiler diagnostics update
+  useEffect(() => {
+    if (activeFile?.type !== "typst") return;
+    if (viewRef.current) {
+      forceLinting(viewRef.current);
+    }
+    return typstDiagnosticsRegistry.subscribe(() => {
+      if (viewRef.current) {
+        forceLinting(viewRef.current);
+      }
+    });
+  }, [activeFileId, activeFile?.type, isTextFile]);
 
   // Dynamically switch editor theme when resolvedTheme changes
   useEffect(() => {

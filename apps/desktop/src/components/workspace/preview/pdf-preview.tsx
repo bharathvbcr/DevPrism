@@ -130,8 +130,15 @@ import {
   synctexEdit,
   buildCompileFixPrompt,
   getLatexBuildReport,
+  parseCompileErrors,
   type LatexBuildReport,
 } from "@/lib/latex-compiler";
+import { jumpToFileLine } from "@/lib/editor/jump-to-file-line";
+import {
+  getAllTypstDiagnostics,
+  typstDiagnosticsRegistry,
+  type TypstDiagnostic,
+} from "@/lib/typst-diagnostics";
 import {
   listCompileRoots,
   type CompileRootOption,
@@ -384,6 +391,15 @@ export function PdfPreview() {
 
   const [pdfError, setPdfError] = useState<string | null>(null);
   const [copiedError, setCopiedError] = useState(false);
+  const [typstDiags, setTypstDiags] = useState<TypstDiagnostic[]>(() =>
+    getAllTypstDiagnostics(),
+  );
+  useEffect(() => {
+    setTypstDiags(getAllTypstDiagnostics());
+    return typstDiagnosticsRegistry.subscribe(() => {
+      setTypstDiags(getAllTypstDiagnostics());
+    });
+  }, []);
   const [compileExplanation, setCompileExplanation] = useState<string | null>(
     null,
   );
@@ -1425,16 +1441,30 @@ export function PdfPreview() {
   }, [pdfSelection, highlightCurrentSelection]);
 
   const renderContent = () => {
-    const errors = compileError
-      ? [
-          ...new Set(
-            compileError
-              .split(/\s*[!\n]\s*/)
-              .map((s) => s.trim())
-              .filter((s) => s.length > 0 && s !== "Compilation failed"),
-          ),
-        ]
-      : [];
+    const defaultErrorFile =
+      activeFile?.relativePath ||
+      (activeFileType === "typst" ? "main.typ" : "main.tex");
+    const typstErrorDiags = typstDiags.filter((d) => d.severity === "error");
+    const parsedErrors =
+      compileError && typstErrorDiags.length > 0
+        ? typstErrorDiags.map((d) => ({
+            message:
+              d.message + (d.hints?.length ? ` (${d.hints.join("; ")})` : ""),
+            file: d.file || defaultErrorFile,
+            line: d.line ?? 1,
+            column: d.column ?? 1,
+          }))
+        : compileError
+          ? parseCompileErrors(compileError, defaultErrorFile).map((e) => ({
+              message: e.message,
+              file: e.file ?? defaultErrorFile,
+              line: e.line ?? null,
+              column: 1,
+            }))
+          : [];
+    const errorStrings = parsedErrors.map((e) =>
+      e.file && e.line ? `${e.file}:${e.line} — ${e.message}` : e.message,
+    );
 
     const handleFixWithAi = () => {
       const prompt = buildCompileFixPrompt();
@@ -1442,13 +1472,13 @@ export function PdfPreview() {
     };
 
     const handleExplainErrors = async () => {
-      if (!canUseAiAssist() || errors.length === 0) return;
+      if (!canUseAiAssist() || errorStrings.length === 0) return;
       const id = ++explainRequestRef.current;
       setExplainingCompile(true);
       setCompileExplanation("");
       try {
         const explanation = await explainCompileErrorsStream(
-          errors,
+          errorStrings,
           (fragment) => {
             if (id !== explainRequestRef.current) return; // cancelled
             setCompileExplanation((prev) => (prev ?? "") + fragment);
@@ -1488,17 +1518,41 @@ export function PdfPreview() {
               <AlertCircleIcon className="size-5" />
               <h2 className="font-semibold text-base">Compilation Failed</h2>
               <span className="ml-auto rounded-full bg-destructive/15 px-2 py-0.5 font-medium text-xs">
-                {errors.length} {errors.length === 1 ? "error" : "errors"}
+                {parsedErrors.length}{" "}
+                {parsedErrors.length === 1 ? "error" : "errors"}
               </span>
             </div>
             <div className="rounded-lg border border-destructive/20 bg-background">
               <div className="max-h-60 divide-y divide-border overflow-y-auto">
-                {errors.map((error, i) => (
-                  <div key={i} className="flex items-start gap-2.5 px-3 py-2.5">
-                    <AlertCircleIcon className="mt-0.5 size-3.5 shrink-0 text-destructive/70" />
-                    <span className="text-foreground text-sm">{error}</span>
-                  </div>
-                ))}
+                {parsedErrors.map((error, i) => {
+                  const location =
+                    error.file && error.line
+                      ? `${error.file}:${error.line}`
+                      : (error.file ??
+                        (error.line ? `line ${error.line}` : null));
+                  return (
+                    <button
+                      key={`${error.file ?? ""}_${error.line ?? ""}_${i}`}
+                      type="button"
+                      onClick={() =>
+                        jumpToFileLine(error.file, error.line, error.column)
+                      }
+                      className="flex w-full cursor-pointer items-start gap-2.5 px-3 py-2.5 text-left transition-colors hover:bg-muted/50"
+                    >
+                      <AlertCircleIcon className="mt-0.5 size-3.5 shrink-0 text-destructive/70" />
+                      <div className="flex min-w-0 flex-1 items-start justify-between gap-2">
+                        <span className="text-foreground text-sm">
+                          {error.message}
+                        </span>
+                        {location && (
+                          <span className="shrink-0 font-mono text-muted-foreground text-xs">
+                            {location}
+                          </span>
+                        )}
+                      </div>
+                    </button>
+                  );
+                })}
               </div>
             </div>
             {compileExplanation && (
@@ -1621,7 +1675,8 @@ export function PdfPreview() {
                 Compilation Failed (Showing Previous PDF)
               </span>
               <span className="ml-auto rounded-full bg-destructive/15 px-2 py-0.5 font-medium text-[11px] text-destructive">
-                {errors.length} {errors.length === 1 ? "error" : "errors"}
+                {parsedErrors.length}{" "}
+                {parsedErrors.length === 1 ? "error" : "errors"}
               </span>
               <Button
                 variant="ghost"
@@ -1643,20 +1698,41 @@ export function PdfPreview() {
             </div>
 
             <div className="mt-1 line-clamp-1 text-foreground/90 text-xs">
-              {errors[0] ?? "Unknown compilation error"}
+              {parsedErrors[0]?.message ?? "Unknown compilation error"}
             </div>
 
             {showStaleErrorDetails && (
               <div className="mt-2.5 space-y-2">
                 <div className="max-h-40 divide-y divide-border overflow-y-auto rounded border border-destructive/20 bg-muted/20 text-xs">
-                  {errors.map((error, i) => (
-                    <div key={i} className="flex items-start gap-2 p-2">
-                      <AlertCircleIcon className="mt-0.5 size-3 shrink-0 text-destructive/70" />
-                      <span className="font-mono text-[11px] text-foreground">
-                        {error}
-                      </span>
-                    </div>
-                  ))}
+                  {parsedErrors.map((error, i) => {
+                    const location =
+                      error.file && error.line
+                        ? `${error.file}:${error.line}`
+                        : (error.file ??
+                          (error.line ? `line ${error.line}` : null));
+                    return (
+                      <button
+                        key={`${error.file ?? ""}_${error.line ?? ""}_${i}`}
+                        type="button"
+                        onClick={() =>
+                          jumpToFileLine(error.file, error.line, error.column)
+                        }
+                        className="flex w-full cursor-pointer items-start gap-2 p-2 text-left transition-colors hover:bg-muted/50"
+                      >
+                        <AlertCircleIcon className="mt-0.5 size-3 shrink-0 text-destructive/70" />
+                        <div className="flex min-w-0 flex-1 items-start justify-between gap-2">
+                          <span className="font-mono text-[11px] text-foreground">
+                            {error.message}
+                          </span>
+                          {location && (
+                            <span className="shrink-0 font-mono text-[11px] text-muted-foreground">
+                              {location}
+                            </span>
+                          )}
+                        </div>
+                      </button>
+                    );
+                  })}
                 </div>
 
                 {compileExplanation && (

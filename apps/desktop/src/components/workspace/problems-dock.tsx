@@ -13,8 +13,9 @@ import { cn } from "@/lib/utils";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { useDocumentStore } from "@/stores/document-store";
-import { useEditorTabsStore } from "@/stores/editor-tabs-store";
 import { useClaudeChatStore } from "@/stores/claude-chat-store";
+import { parseCompileErrors } from "@/lib/latex-compiler";
+import { jumpToFileLine } from "@/lib/editor/jump-to-file-line";
 import {
   getAllTypstDiagnostics,
   typstDiagnosticsRegistry,
@@ -102,19 +103,25 @@ export const ProblemsDock: React.FC<ProblemsDockProps> = ({
 
     // LaTeX / general compile error
     if (compileError && list.length === 0) {
-      list.push({
-        id: "compile_err",
-        file: activeFileId || "main.tex",
-        line: 1,
-        column: 1,
-        message: compileError,
-        severity: "error",
-        source: "latex",
+      const activeFile = files.find((f) => f.id === activeFileId);
+      const defaultFile =
+        activeFile?.relativePath || activeFileId || "main.tex";
+      const parsed = parseCompileErrors(compileError, defaultFile);
+      parsed.forEach((err, idx) => {
+        list.push({
+          id: `latex_${idx}_${err.file ?? defaultFile}_${err.line ?? 1}`,
+          file: err.file || defaultFile,
+          line: err.line ?? 1,
+          column: 1,
+          message: err.message,
+          severity: "error",
+          source: "latex",
+        });
       });
     }
 
     return list;
-  }, [typstDiags, compileError, activeFileId]);
+  }, [typstDiags, compileError, activeFileId, files]);
 
   const filteredDiagnostics = useMemo(() => {
     return allDiagnostics.filter((d) => {
@@ -148,26 +155,7 @@ export const ProblemsDock: React.FC<ProblemsDockProps> = ({
   ).length;
 
   const handleRowClick = (diag: WorkspaceDiagnostic) => {
-    // 1. Open tab & activate file
-    const docFile = files.find(
-      (f) => f.relativePath === diag.file || f.id === diag.file,
-    );
-    const targetPath = docFile ? docFile.relativePath : diag.file;
-    const targetId = docFile ? docFile.id : diag.file;
-
-    useEditorTabsStore.getState().openTab({ path: targetPath });
-    useDocumentStore.getState().setActiveFile(targetId);
-
-    // 2. Approximate position jump based on line
-    if (docFile?.content) {
-      const lines = docFile.content.split("\n");
-      let offset = 0;
-      for (let i = 0; i < Math.min(diag.line - 1, lines.length); i++) {
-        offset += lines[i].length + 1;
-      }
-      offset += Math.max(0, (diag.column ?? 1) - 1);
-      useDocumentStore.getState().requestJumpToPosition(offset);
-    }
+    jumpToFileLine(diag.file, diag.line, diag.column);
   };
 
   const handleFixWithAI = () => {

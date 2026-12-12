@@ -31,7 +31,10 @@ import { useEditorViewModeStore } from "@/stores/editor-view-mode-store";
 import { usePreviewStore } from "@/stores/preview-store";
 import { useWorkspaceBannerStore } from "@/stores/workspace-banner-store";
 import { useCompileRequest } from "@/hooks/use-compile-request";
-import { buildCompileFixPrompt } from "@/lib/latex-compiler";
+import {
+  buildCompileFixPrompt,
+  parseCompileErrors,
+} from "@/lib/latex-compiler";
 import { canUseAiAssist } from "@/lib/ai-assist";
 import { useClaudeChatStore } from "@/stores/claude-chat-store";
 import { useSettingsStore } from "@/stores/settings-store";
@@ -105,7 +108,9 @@ export function WorkspaceLayout() {
   );
   const [problemsDockOpen, setProblemsDockOpen] = useState(false);
   const [assistantOpen, setAssistantOpen] = useState(false);
-  const [diagnosticCount, setDiagnosticCount] = useState(0);
+  const [typstDiagCount, setTypstDiagCount] = useState(
+    () => getAllTypstDiagnostics().length,
+  );
 
   const openCommentCount = useCommentsStore(
     (s) => s.comments.filter((c) => c.status === "open").length,
@@ -126,11 +131,18 @@ export function WorkspaceLayout() {
   useEffect(() => {
     const updateDiags = () => {
       const diags = getAllTypstDiagnostics();
-      setDiagnosticCount(diags.length);
+      setTypstDiagCount(diags.length);
     };
     updateDiags();
     return typstDiagnosticsRegistry.subscribe(updateDiags);
   }, []);
+
+  const diagnosticCount =
+    typstDiagCount > 0
+      ? typstDiagCount
+      : compileError
+        ? parseCompileErrors(compileError).length
+        : 0;
 
   useEffect(() => {
     const onToggle = () => setAssistantOpen((prev) => !prev);

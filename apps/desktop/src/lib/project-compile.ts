@@ -4,6 +4,11 @@ import {
   summarizeTypstResult,
   typstPdfBytes,
 } from "@/lib/resume-synthesis/typst-compile";
+import {
+  clearTypstDiagnostics,
+  setTypstDiagnostics,
+  type TypstDiagnostic,
+} from "@/lib/typst-diagnostics";
 import { compileTypstProject } from "@/lib/typst-project";
 
 /**
@@ -44,11 +49,28 @@ export async function compileTargetToPdf(
 ): Promise<Uint8Array> {
   if (engine === "typst") {
     const result = await compileTypstProject(projectRoot, targetPath);
+    clearTypstDiagnostics();
+    const byFile = new Map<string, TypstDiagnostic[]>();
+    for (const diag of [...(result.errors ?? []), ...(result.warnings ?? [])]) {
+      const fileKey = (diag.file || targetPath)
+        .replace(/\\/g, "/")
+        .replace(/^\/+/, "");
+      const list = byFile.get(fileKey);
+      if (list) {
+        list.push(diag);
+      } else {
+        byFile.set(fileKey, [diag]);
+      }
+    }
+    for (const [file, diags] of byFile) {
+      setTypstDiagnostics(file, diags);
+    }
     const bytes = typstPdfBytes(result);
     if (!result.success || !bytes) {
       throw new Error(formatTypstErrors(result));
     }
     return bytes;
   }
+  clearTypstDiagnostics();
   return compileLatex(projectRoot, targetPath, useTexlive);
 }

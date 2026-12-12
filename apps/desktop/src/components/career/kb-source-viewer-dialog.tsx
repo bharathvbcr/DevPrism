@@ -140,7 +140,7 @@ export function KbSourceViewerDialog({
 
             {chunks != null && chunks.length === 0 && (
               <div className="flex flex-col items-center gap-2 py-10 text-center">
-                <FileSearchIcon className="size-6 text-muted-foreground/40" />
+                <FileSearchIcon className="size-6 text-muted-foreground" />
                 <p className="text-muted-foreground text-sm">
                   This source has no stored chunks.
                 </p>

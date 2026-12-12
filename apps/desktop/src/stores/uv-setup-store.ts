@@ -1,6 +1,7 @@
 import { create } from "zustand";
 import { invoke } from "@tauri-apps/api/core";
 import { createLogger } from "@/lib/debug/logger";
+import { formatSetupError } from "@/lib/setup-error";
 
 const log = createLogger("uv");
 
@@ -71,10 +72,14 @@ export const useUvSetupStore = create<UvSetupState>((set, get) => ({
         version: result.version,
         binaryPath: result.binary_path,
       });
-    } catch (err: any) {
+    } catch (err: unknown) {
       set({
         status: "error",
-        error: err?.message || String(err),
+        error: formatSetupError(err, {
+          toolName: "Python (uv)",
+          action: "check",
+          logger: log,
+        }),
       });
     }
   },
@@ -84,11 +89,15 @@ export const useUvSetupStore = create<UvSetupState>((set, get) => ({
     try {
       await invoke("install_uv");
       // Completion is driven by the "uv-install-complete" event
-    } catch (err: any) {
+    } catch (err: unknown) {
       set({
         isInstalling: false,
         status: "error",
-        error: err?.message || String(err),
+        error: formatSetupError(err, {
+          toolName: "Python (uv)",
+          action: "install",
+          logger: log,
+        }),
       });
     }
   },

@@ -1,4 +1,4 @@
-import { useMemo, useState } from "react";
+import { useId, useMemo, useState } from "react";
 import {
   BookOpenIcon,
   FileUpIcon,
@@ -85,6 +85,12 @@ export function AddKnowledgeDialog({
   const [newKind, setNewKind] = useState<BlockKind>("experience");
   const [distilling, setDistilling] = useState(false);
   const [factPreview, setFactPreview] = useState<BlockFact[] | null>(null);
+  const pasteContentId = useId();
+  const quickPointsId = useId();
+  const targetBlockSelectId = useId();
+  const newTitleId = useId();
+  const newOrgId = useId();
+  const newKindSelectId = useId();
 
   const sortedBlocks = useMemo(
     () =>
@@ -364,7 +370,7 @@ export function AddKnowledgeDialog({
 
             <div className="space-y-1.5">
               <div className="flex items-center justify-between gap-2">
-                <Label>Paste content</Label>
+                <Label htmlFor={pasteContentId}>Paste content</Label>
                 <div className="flex gap-1">
                   {(
                     [
@@ -386,6 +392,7 @@ export function AddKnowledgeDialog({
                 </div>
               </div>
               <Textarea
+                id={pasteContentId}
                 value={pasteText}
                 onChange={(e) => setPasteText(e.target.value)}
                 placeholder={
@@ -420,8 +427,9 @@ export function AddKnowledgeDialog({
         ) : (
           <>
             <div className="space-y-1.5">
-              <Label>Paste points</Label>
+              <Label htmlFor={quickPointsId}>Paste points</Label>
               <Textarea
+                id={quickPointsId}
                 value={quickPoints}
                 onChange={(e) => {
                   setQuickPoints(e.target.value);
@@ -436,13 +444,13 @@ export function AddKnowledgeDialog({
             </div>
 
             <div className="space-y-1.5">
-              <Label>Target block</Label>
+              <Label htmlFor={targetBlockSelectId}>Target block</Label>
               <Select
                 value={targetBlockId}
                 onValueChange={setTargetBlockId}
                 disabled={busy || distilling}
               >
-                <SelectTrigger className="w-full">
+                <SelectTrigger id={targetBlockSelectId} className="w-full">
                   <SelectValue placeholder="Choose a block" />
                 </SelectTrigger>
                 <SelectContent>
@@ -460,8 +468,9 @@ export function AddKnowledgeDialog({
             {targetBlockId === CREATE_NEW ? (
               <div className="grid gap-2 sm:grid-cols-2">
                 <div className="space-y-1.5 sm:col-span-2">
-                  <Label>New block title</Label>
+                  <Label htmlFor={newTitleId}>New block title</Label>
                   <Input
+                    id={newTitleId}
                     value={newTitle}
                     onChange={(e) => setNewTitle(e.target.value)}
                     placeholder="Project or role title"
@@ -469,8 +478,9 @@ export function AddKnowledgeDialog({
                   />
                 </div>
                 <div className="space-y-1.5">
-                  <Label>Organization</Label>
+                  <Label htmlFor={newOrgId}>Organization</Label>
                   <Input
+                    id={newOrgId}
                     value={newOrg}
                     onChange={(e) => setNewOrg(e.target.value)}
                     placeholder="Optional"
@@ -478,13 +488,13 @@ export function AddKnowledgeDialog({
                   />
                 </div>
                 <div className="space-y-1.5">
-                  <Label>Kind</Label>
+                  <Label htmlFor={newKindSelectId}>Kind</Label>
                   <Select
                     value={newKind}
                     onValueChange={(v) => setNewKind(v as BlockKind)}
                     disabled={busy || distilling}
                   >
-                    <SelectTrigger className="w-full">
+                    <SelectTrigger id={newKindSelectId} className="w-full">
                       <SelectValue />
                     </SelectTrigger>
                     <SelectContent>

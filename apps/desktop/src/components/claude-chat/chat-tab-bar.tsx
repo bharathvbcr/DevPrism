@@ -157,7 +157,7 @@ function TabButton({
         )}
         <span className="truncate">{tab.title}</span>
         {phaseHint && !isActive && (
-          <span className="shrink-0 text-[10px] text-muted-foreground/70">
+          <span className="shrink-0 text-[10px] text-muted-foreground">
             {phaseHint}
           </span>
         )}

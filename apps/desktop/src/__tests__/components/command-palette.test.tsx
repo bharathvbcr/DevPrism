@@ -9,7 +9,10 @@ vi.mock("@/lib/ai-assist", () => ({
   canUseAiAssist: () => canUseAiAssistMock(),
 }));
 
-import { CommandPalette } from "@/components/command-palette";
+import {
+  CommandPalette,
+  OPEN_SIDEBAR_SECTION_EVENT,
+} from "@/components/command-palette";
 import { CHAT_DRAWER_OPEN_EVENT } from "@/lib/chat-drawer-events";
 import { useCareerStore } from "@/stores/career-store";
 import { useDocumentStore } from "@/stores/document-store";
@@ -361,7 +364,16 @@ describe("CommandPalette", () => {
       const detail = (event as CustomEvent<{ section?: string }>).detail;
       if (detail?.section) receivedSections.push(detail.section);
     };
-    window.addEventListener("devprism:open-sidebar-section", listener);
+    window.addEventListener(OPEN_SIDEBAR_SECTION_EVENT, listener);
+
+    const expectedCommands: Array<{ label: string; section: string }> = [
+      { label: "Open Files", section: "files" },
+      { label: "Open Outline", section: "outline" },
+      { label: "Open BibTeX", section: "bibliography" },
+      { label: "Open Zotero", section: "zotero" },
+      { label: "Open Comments", section: "comments" },
+      { label: "Open Environment", section: "environment" },
+    ];
 
     try {
       // Manuscript project -> 6 scientific writing commands, no Resume Organizer
@@ -370,23 +382,19 @@ describe("CommandPalette", () => {
 
       render(<CommandPalette />);
       openPaletteWithShortcut();
-
-      expect(screen.getByText("Open Files")).toBeInTheDocument();
-      expect(screen.getByText("Open Outline")).toBeInTheDocument();
-      expect(screen.getByText("Open BibTeX")).toBeInTheDocument();
-      expect(screen.getByText("Open Zotero")).toBeInTheDocument();
-      expect(screen.getByText("Open Comments")).toBeInTheDocument();
-      expect(screen.getByText("Open Environment")).toBeInTheDocument();
       expect(
         screen.queryByText("Open Resume Organizer"),
       ).not.toBeInTheDocument();
-
-      fireEvent.click(screen.getByText("Open BibTeX"));
-      expect(receivedSections).toEqual(["bibliography"]);
-
       openPaletteWithShortcut();
-      fireEvent.click(screen.getByText("Open Comments"));
-      expect(receivedSections).toEqual(["bibliography", "comments"]);
+
+      for (const { label } of expectedCommands) {
+        openPaletteWithShortcut();
+        fireEvent.click(screen.getByText(label));
+      }
+
+      expect(receivedSections).toEqual(
+        expectedCommands.map((cmd) => cmd.section),
+      );
 
       // Switch to a resume project -> Open Resume Organizer appears and dispatches
       act(() => {
@@ -398,12 +406,11 @@ describe("CommandPalette", () => {
       expect(resumeCmd).toBeInTheDocument();
       fireEvent.click(resumeCmd);
       expect(receivedSections).toEqual([
-        "bibliography",
-        "comments",
+        ...expectedCommands.map((cmd) => cmd.section),
         "resume-organizer",
       ]);
     } finally {
-      window.removeEventListener("devprism:open-sidebar-section", listener);
+      window.removeEventListener(OPEN_SIDEBAR_SECTION_EVENT, listener);
     }
   });
 });

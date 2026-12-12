@@ -287,7 +287,7 @@ const CodeBlock: FC<{ language: string; code: string }> = ({
       {runState.status === "confirming" && (
         <div className="mt-1 rounded-lg border border-border bg-muted/50 px-3 py-2 text-sm">
           <div className="mb-1.5 flex items-center gap-1.5 text-muted-foreground">
-            <AlertTriangleIcon className="size-3.5 text-yellow-500" />
+            <AlertTriangleIcon className="size-3.5 text-warning" />
             <span className="text-xs">
               Run in{" "}
               <code className="rounded bg-muted px-1 text-xs">
@@ -319,7 +319,7 @@ const CodeBlock: FC<{ language: string; code: string }> = ({
               type="button"
               onClick={handleConfirm}
               disabled={needsSecondAck && !chainAcknowledged}
-              className="flex items-center gap-1 rounded bg-green-600 px-2.5 py-1 text-white text-xs disabled:opacity-50"
+              className="flex items-center gap-1 rounded bg-success px-2.5 py-1 text-success-foreground text-xs disabled:opacity-50"
             >
               <PlayIcon className="size-3" />
               Run
@@ -386,12 +386,12 @@ const CommandOutput: FC<{
         onClick={() => setExpanded(!expanded)}
       >
         {success ? (
-          <CheckIcon className="size-3.5 text-green-500" />
+          <CheckIcon className="size-3.5 text-success" />
         ) : (
-          <XIcon className="size-3.5 text-red-400" />
+          <XIcon className="size-3.5 text-destructive" />
         )}
         <span
-          className={`font-mono text-xs ${success ? "text-green-300" : "text-red-300"}`}
+          className={`font-mono text-xs ${success ? "text-success" : "text-destructive"}`}
         >
           {success ? "Command completed" : `Exited with code ${exitCode}`}
         </span>

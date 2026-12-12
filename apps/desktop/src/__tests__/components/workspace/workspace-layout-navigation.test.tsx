@@ -153,6 +153,10 @@ vi.mock("@/components/workspace/space-features-bar", () => ({
 vi.mock("@/components/claude-chat/claude-chat-drawer", () => ({
   ClaudeChatDrawer: () => <div data-testid="claude-chat-drawer" />,
 }));
+vi.mock("@/lib/ai-assist", () => ({
+  aiComplete: vi.fn(),
+  canUseAiAssist: () => false,
+}));
 vi.mock("@/hooks/use-compile-request", () => ({
   useCompileRequest: () => {},
 }));
@@ -337,6 +341,21 @@ describe("WorkspaceLayout consolidated Activity Bar navigation", () => {
     expect(localStorage.getItem(SIDEBAR_SECTION_STORAGE_KEY)).toBe("files");
     const filesPanel = document.getElementById("sidebar-panel-files");
     expect(filesPanel?.className).not.toContain("hidden");
+
+    // ArrowRight from Outline skips Resume Organizer and lands on BibTeX
+    const tablist = screen.getByRole("tablist", { name: "Workspace sections" });
+    fireEvent.keyDown(tablist, { key: "ArrowRight" });
+    expect(
+      within(tablist)
+        .getByRole("tab", { name: "Outline" })
+        .getAttribute("data-active"),
+    ).toBe("true");
+    fireEvent.keyDown(tablist, { key: "ArrowRight" });
+    expect(
+      within(tablist)
+        .getByRole("tab", { name: "BibTeX" })
+        .getAttribute("data-active"),
+    ).toBe("true");
   });
 
   it("collapses sidebar to 0px when clicking active icon and restores saved expanded width on re-expand", () => {
@@ -524,5 +543,33 @@ describe("WorkspaceLayout consolidated Activity Bar navigation", () => {
     ).length;
 
     expect(callsAfterRerender).toBe(callsAfterMount);
+  });
+
+  it("opens sidebar sections and expands collapsed sidebar via Command Palette actions", () => {
+    render(<WorkspaceLayout />);
+
+    // Collapse sidebar first
+    fireEvent.click(screen.getByRole("tab", { name: "Files" }));
+    expect(panelState.collapsed).toBe(true);
+    expect(panelState.size).toBe(0);
+
+    // Open Command Palette and run "Open Comments"
+    fireEvent.keyDown(window, { key: "k", metaKey: true });
+    fireEvent.click(screen.getByText("Open Comments"));
+
+    const commentsTab = screen.getByRole("tab", { name: "Comments" });
+    expect(commentsTab.getAttribute("data-active")).toBe("true");
+    expect(panelState.collapsed).toBe(false);
+    expect(localStorage.getItem(SIDEBAR_SECTION_STORAGE_KEY)).toBe("comments");
+
+    // Open Command Palette again and run "Open BibTeX"
+    fireEvent.keyDown(window, { key: "k", metaKey: true });
+    fireEvent.click(screen.getByText("Open BibTeX"));
+
+    const bibtexTab = screen.getByRole("tab", { name: "BibTeX" });
+    expect(bibtexTab.getAttribute("data-active")).toBe("true");
+    expect(localStorage.getItem(SIDEBAR_SECTION_STORAGE_KEY)).toBe(
+      "bibliography",
+    );
   });
 });

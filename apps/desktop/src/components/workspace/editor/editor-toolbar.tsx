@@ -31,6 +31,7 @@ import {
   PilcrowIcon,
   SpellCheckIcon,
   CrosshairIcon,
+  SearchIcon,
   SparklesIcon,
   type LucideIcon,
 } from "lucide-react";
@@ -246,6 +247,8 @@ interface EditorToolbarProps {
   onCropToggle?: () => void;
   /** Diagnostics surface (Problems popover) shown in the tex toolbar's right cluster. */
   problemsSlot?: ReactNode;
+  isSearchOpen?: boolean;
+  onToggleSearch?: () => void;
 }
 
 export function EditorToolbar({
@@ -256,6 +259,8 @@ export function EditorToolbar({
   cropMode,
   onCropToggle,
   problemsSlot,
+  isSearchOpen = false,
+  onToggleSearch,
 }: EditorToolbarProps) {
   const vimMode = useSettingsStore((s) => s.vimMode);
   const setVimMode = useSettingsStore((s) => s.setVimMode);
@@ -802,6 +807,21 @@ export function EditorToolbar({
       {/* Right-side utilities: outline, export, diagnostics, editor mode, external editor */}
       <div className="flex shrink-0 items-center gap-1.5">
         {problemsSlot}
+        {onToggleSearch && (
+          <TooltipIconButton
+            tooltip={`Find and replace (${MOD === "⌘" ? "⌘F" : "Ctrl+F"})`}
+            onClick={onToggleSearch}
+            aria-pressed={isSearchOpen}
+            className={cn(
+              "size-7",
+              isSearchOpen
+                ? "bg-primary text-primary-foreground hover:bg-primary/90"
+                : "text-muted-foreground",
+            )}
+          >
+            <SearchIcon className="size-4" />
+          </TooltipIconButton>
+        )}
         <DocumentOutline editorView={editorView} />
         {fileType === "tex" && (
           <TooltipIconButton

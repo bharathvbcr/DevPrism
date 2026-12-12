@@ -13,7 +13,7 @@ import {
   type TrackChangesMeta,
 } from "@/lib/latex-track-changes";
 import { writeTexFileContent, deleteFileFromDisk, join } from "@/lib/tauri/fs";
-import { useSettingsStore } from "@/stores/settings-store";
+import { getCompileOptions } from "@/stores/settings-store";
 import { scratchSuffix } from "@/lib/unique-id";
 import { useTrackChangesPreviewStore } from "@/stores/track-changes-preview-store";
 
@@ -129,12 +129,16 @@ export async function previewTrackedChangesPdf(
   // same project write into the same folder.
   const tempRelPath = `.devprism-track-changes-preview-${scratchSuffix()}.tex`;
   const tempAbsPath = await join(projectRoot, tempRelPath);
-  const useTexlive = useSettingsStore.getState().compilerBackend === "texlive";
+  const compileOptions = getCompileOptions();
   const toastId = toast.loading("Compiling tracked changes PDF…");
 
   try {
     await writeTexFileContent(tempAbsPath, texContent);
-    const pdfBytes = await compileLatex(projectRoot, tempRelPath, useTexlive);
+    const pdfBytes = await compileLatex(
+      projectRoot,
+      tempRelPath,
+      compileOptions,
+    );
     useTrackChangesPreviewStore
       .getState()
       .show(pdfBytes, compileTarget ? meta.toLabel : "all changed files");

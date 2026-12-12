@@ -126,6 +126,7 @@ import {
   PopoverContent,
 } from "@/components/ui/popover";
 import { HistoryPanel } from "@/components/workspace/history-panel";
+import { CompilerSelect } from "@/components/workspace/preview/compiler-select";
 import {
   synctexEdit,
   buildCompileFixPrompt,
@@ -357,8 +358,6 @@ function flattenPageText(data: StructuredTextData): string {
 }
 
 export function PdfPreview() {
-  const compilerBackend = useSettingsStore((s) => s.compilerBackend);
-  const setCompilerBackend = useSettingsStore((s) => s.setCompilerBackend);
   const autoCompile = useSettingsStore((s) => s.autoCompile);
   const setAutoCompile = useSettingsStore((s) => s.setAutoCompile);
   const pdfDarkMode = useSettingsStore((s) => s.pdfDarkMode);
@@ -1889,23 +1888,7 @@ export function PdfPreview() {
       <div className="flex h-[calc(var(--workspace-topbar-height)+var(--titlebar-height))] min-w-0 shrink-0 items-center border-border border-b bg-background">
         <div className="scrollbar-none flex min-w-0 flex-1 flex-nowrap items-center gap-1.5 overflow-x-auto px-2">
           <ToolbarGroup className={cn("shrink-0", PDF_TOOLBAR_GROUP)}>
-            <Select
-              value={compilerBackend}
-              onValueChange={(v) =>
-                setCompilerBackend(v as "tectonic" | "texlive")
-              }
-            >
-              <SelectTrigger
-                size="sm"
-                className="h-7! @[44rem]/pv:w-[8rem] w-[6.25rem] border-0 bg-muted/40 text-xs shadow-none hover:bg-accent"
-              >
-                <SelectValue />
-              </SelectTrigger>
-              <SelectContent>
-                <SelectItem value="tectonic">Tectonic</SelectItem>
-                <SelectItem value="texlive">TeXLive</SelectItem>
-              </SelectContent>
-            </Select>
+            <CompilerSelect />
           </ToolbarGroup>
           {currentCompileRoot && (
             <ToolbarGroup className={cn("shrink-0", PDF_TOOLBAR_GROUP)}>

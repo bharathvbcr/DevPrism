@@ -9,6 +9,7 @@ import {
   useState,
 } from "react";
 import { createPortal } from "react-dom";
+import { useShallow } from "zustand/react/shallow";
 import { open } from "@tauri-apps/plugin-dialog";
 import {
   ArrowUpIcon,
@@ -918,8 +919,16 @@ export const ChatComposer: FC<{ isOpen?: boolean }> = ({ isOpen }) => {
 
   // Watch selection changes to auto-pin context
   const selectionRange = useDocumentStore((s) => s.selectionRange);
-  const activeFileId = useDocumentStore((s) => s.activeFileId);
-  const files = useDocumentStore((s) => s.files);
+  const activeSelectionFile = useDocumentStore((s) =>
+    s.selectionRange
+      ? (s.files.find((f) => f.id === s.activeFileId) ?? null)
+      : null,
+  );
+  const mentionFileKeys = useDocumentStore(
+    useShallow((s) =>
+      s.files.map((f) => `${f.id}\0${f.name}\0${f.relativePath}`),
+    ),
+  );
   const importFiles = useDocumentStore((s) => s.importFiles);
   const refreshFiles = useDocumentStore((s) => s.refreshFiles);
   const projectRoot = useDocumentStore((s) => s.projectRoot);
@@ -1003,20 +1012,27 @@ export const ChatComposer: FC<{ isOpen?: boolean }> = ({ isOpen }) => {
   }, [pendingPinnedContextRemovalLabels, consumePendingPinnedContextRemovals]);
 
   const currentContextLabel = useMemo(() => {
-    if (!selectionRange) return null;
-    const file = files.find((f) => f.id === activeFileId);
-    if (!file?.content) return null;
-    const start = offsetToLineCol(file.content, selectionRange.start);
-    const end = offsetToLineCol(file.content, selectionRange.end);
-    return `@${file.relativePath}:${start.line}:${start.col}-${end.line}:${end.col}`;
-  }, [selectionRange, activeFileId, files]);
+    if (!selectionRange || !activeSelectionFile?.content) return null;
+    const start = offsetToLineCol(
+      activeSelectionFile.content,
+      selectionRange.start,
+    );
+    const end = offsetToLineCol(
+      activeSelectionFile.content,
+      selectionRange.end,
+    );
+    return `@${activeSelectionFile.relativePath}:${start.line}:${start.col}-${end.line}:${end.col}`;
+  }, [selectionRange, activeSelectionFile]);
 
   // Auto-pin when a new selection is made
   useEffect(() => {
-    if (!selectionRange || !currentContextLabel) return;
-    const file = files.find((f) => f.id === activeFileId);
-    if (!file?.content) return;
-    const nextText = file.content.slice(
+    if (
+      !selectionRange ||
+      !currentContextLabel ||
+      !activeSelectionFile?.content
+    )
+      return;
+    const nextText = activeSelectionFile.content.slice(
       selectionRange.start,
       selectionRange.end,
     );
@@ -1033,22 +1049,24 @@ export const ChatComposer: FC<{ isOpen?: boolean }> = ({ isOpen }) => {
         ...filtered,
         {
           label: currentContextLabel,
-          filePath: file.relativePath,
+          filePath: activeSelectionFile.relativePath,
           selectedText: nextText,
         },
       ];
     });
-  }, [selectionRange, currentContextLabel, activeFileId, files]);
+  }, [selectionRange, currentContextLabel, activeSelectionFile]);
 
   // Compute @ mention matches
   useEffect(() => {
+    void mentionFileKeys;
     if (mentionQuery === null) {
       setMentionFiles((prev) => (prev.length === 0 ? prev : []));
       return;
     }
     const q = mentionQuery.toLowerCase();
-    const matched = files
-      .filter(
+    const matched = useDocumentStore
+      .getState()
+      .files.filter(
         (f) =>
           f.relativePath.toLowerCase().includes(q) ||
           f.name.toLowerCase().includes(q),
@@ -1056,7 +1074,7 @@ export const ChatComposer: FC<{ isOpen?: boolean }> = ({ isOpen }) => {
       .slice(0, 8);
     setMentionFiles(matched);
     setMentionIndex(0);
-  }, [mentionQuery, files]);
+  }, [mentionQuery, mentionFileKeys]);
 
   // Load slash commands when picker is activated (keep loaded after close for send resolution)
   useEffect(() => {

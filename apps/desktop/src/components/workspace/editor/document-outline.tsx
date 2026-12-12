@@ -120,9 +120,9 @@ export function DocumentOutline({
   const [summary, setSummary] = useState<string | null>(null);
   const [summarizing, setSummarizing] = useState(false);
   const aiSummarize = useSettingsStore((s) => s.aiSummarize);
-  const activeFileId = useDocumentStore((s) => s.activeFileId);
-  const files = useDocumentStore((s) => s.files);
-  const activeFile = files.find((file) => file.id === activeFileId);
+  const activeFile = useDocumentStore((s) =>
+    s.files.find((file) => file.id === s.activeFileId),
+  );
   const activeSource = useMemo(() => {
     if (activeFile?.type !== "tex" && activeFile?.type !== "typst") return null;
     return { kind: activeFile.type, content: activeFile.content ?? "" };

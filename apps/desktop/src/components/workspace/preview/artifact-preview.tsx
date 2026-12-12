@@ -1,4 +1,5 @@
 import { useRef, useState } from "react";
+import { useShallow } from "zustand/react/shallow";
 import { Loader2Icon, SparklesIcon, XIcon } from "lucide-react";
 import { useDocumentStore } from "@/stores/document-store";
 import { canUseAiAssist, summarizeSection } from "@/lib/ai-assist";
@@ -98,10 +99,23 @@ function ArtifactSummarize({ content }: { content: string }) {
 }
 
 export function ArtifactPreview() {
-  const activeFileId = useDocumentStore((s) => s.activeFileId);
-  const files = useDocumentStore((s) => s.files);
-
-  const activeFile = files.find((f) => f.id === activeFileId);
+  const activeFile = useDocumentStore(
+    useShallow((s) => {
+      const f = s.files.find((file) => file.id === s.activeFileId);
+      if (!f) return null;
+      const isPdfSource =
+        f.type === "tex" ||
+        f.type === "typst" ||
+        f.name.endsWith(".tex") ||
+        f.name.endsWith(".ltx") ||
+        f.name.endsWith(".typ");
+      return {
+        type: f.type,
+        name: f.name,
+        content: isPdfSource ? undefined : f.content,
+      };
+    }),
+  );
 
   if (!activeFile) {
     return (

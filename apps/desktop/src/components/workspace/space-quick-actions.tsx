@@ -62,16 +62,17 @@ export function SpaceQuickActions({
 
   const aiPredictiveActions = useSettingsStore((s) => s.aiPredictiveActions);
   const { kind: spaceKind } = useSpaceFeatures();
+  const [open, setOpen] = useState(false);
   const activeFileName = useDocumentStore((s) => {
     const f = s.files.find((file) => file.id === s.activeFileId);
     return f?.name;
   });
   const activeFileContent = useDocumentStore((s) => {
+    if (!open) return "";
     const f = s.files.find((file) => file.id === s.activeFileId);
     return f?.content ?? "";
   });
 
-  const [open, setOpen] = useState(false);
   const [suggested, setSuggested] = useState<ContextSuggestion[]>([]);
   const [loading, setLoading] = useState(false);
   const debounceRef = useRef<ReturnType<typeof setTimeout> | null>(null);

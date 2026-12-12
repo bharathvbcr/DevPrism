@@ -213,8 +213,10 @@ export function LatexEditor() {
   const containerRef = useRef<HTMLDivElement>(null);
   const viewRef = useRef<EditorView | null>(null);
 
-  const files = useDocumentStore((s) => s.files);
   const activeFileId = useDocumentStore((s) => s.activeFileId);
+  const activeFile = useDocumentStore((s) =>
+    s.files.find((f) => f.id === s.activeFileId),
+  );
   const projectRoot = useDocumentStore((s) => s.projectRoot);
   const setContent = useDocumentStore((s) => s.setContent);
   const setCursorPosition = useDocumentStore((s) => s.setCursorPosition);
@@ -227,7 +229,6 @@ export function LatexEditor() {
   const _setCompileError = useDocumentStore((s) => s.setCompileError);
   const _saveAllFiles = useDocumentStore((s) => s.saveAllFiles);
 
-  const activeFile = files.find((f) => f.id === activeFileId);
   const jobDescription = useDocumentStore((s) => {
     const f = s.files.find(
       (file) =>

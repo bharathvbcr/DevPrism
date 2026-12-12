@@ -109,19 +109,18 @@ const OutlineNodeItem: React.FC<OutlineNodeItemProps> = ({
   );
 };
 
-export const OutlinePanel: React.FC<{ className?: string }> = ({
-  className,
-}) => {
+export const OutlinePanel: React.FC<{
+  className?: string;
+  active?: boolean;
+}> = ({ className, active = true }) => {
   const [search, setSearch] = useState("");
   const [collapsedIds, setCollapsedIds] = useState<Set<string>>(new Set());
 
-  const activeFileId = useDocumentStore((s) => s.activeFileId);
-  const files = useDocumentStore((s) => s.files);
-  const cursorPosition = useDocumentStore((s) => s.cursorPosition);
-
-  const activeFile = useMemo(
-    () => files.find((f) => f.id === activeFileId),
-    [files, activeFileId],
+  const activeFile = useDocumentStore((s) =>
+    active ? s.files.find((f) => f.id === s.activeFileId) : undefined,
+  );
+  const cursorPosition = useDocumentStore((s) =>
+    active ? s.cursorPosition : 0,
   );
 
   const documentLanguage = useMemo<DocumentLanguage>(() => {

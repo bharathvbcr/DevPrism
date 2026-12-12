@@ -228,6 +228,65 @@ async function measureRenders() {
   }
   const kept = rows.slice(collected.warmup.length);
   const cursorAfter = useDocumentStore.getState().cursorPosition;
+
+  // Also measure commits during debounced content pushes (updateFileContent on
+  // an already-dirty .tex file, matching LatexEditor's 150ms typing push).
+  await act(async () => {
+    useDocumentStore.setState({
+      activeFileId: "main.tex",
+      files: [
+        {
+          id: "main.tex",
+          name: "main.tex",
+          relativePath: "main.tex",
+          absolutePath: "/tmp/devprism-bench-project/main.tex",
+          type: "tex",
+          content:
+            "\\documentclass{article}\n\\begin{document}\nHello\n\\end{document}\n",
+          isDirty: true,
+        },
+        {
+          id: "references.bib",
+          name: "references.bib",
+          relativePath: "references.bib",
+          absolutePath: "/tmp/devprism-bench-project/references.bib",
+          type: "bib",
+          content: "@article{k1, title={Test}, year={2026}}\n",
+          isDirty: false,
+        },
+      ],
+    });
+  });
+
+  let pushTick = 0;
+  async function oneDebouncedPush(): Promise<{
+    sidebar: number;
+    editor: number;
+  }> {
+    counts.sidebar = 0;
+    counts.editor = 0;
+    counts.armed = true;
+    pushTick += 1;
+    await act(async () => {
+      useDocumentStore
+        .getState()
+        .updateFileContent(
+          "main.tex",
+          `\\documentclass{article}\n\\begin{document}\nHello ${pushTick}\n\\end{document}\n`,
+        );
+    });
+    counts.armed = false;
+    return { sidebar: counts.sidebar, editor: counts.editor };
+  }
+
+  const pushRows: { sidebar: number; editor: number }[] = [];
+  const pushCollected = await collectSamples(async () => {
+    const row = await oneDebouncedPush();
+    pushRows.push(row);
+    return row.sidebar + row.editor;
+  });
+  const pushKept = pushRows.slice(pushCollected.warmup.length);
+
   unsubscribe();
   cleanup();
   return {
@@ -239,7 +298,7 @@ async function measureRenders() {
     environment:
       "vitest jsdom, real Sidebar and LatexEditor, one EditorView.dispatch per sample",
     not_preview_latency: true,
-    debounced_content_push_included: false,
+    debounced_content_push_included: true,
     sidebar_commits: measured(
       summarize(kept.map((row) => row.sidebar)),
       rows.slice(0, collected.warmup.length).map((row) => row.sidebar),
@@ -253,6 +312,22 @@ async function measureRenders() {
       rows.slice(0, collected.warmup.length).map((row) => row.editor),
       {
         smoke: collected.smoke,
+        unit: "react_profiler_commits",
+      },
+    ),
+    debounced_push_sidebar_commits: measured(
+      summarize(pushKept.map((row) => row.sidebar)),
+      pushRows.slice(0, pushCollected.warmup.length).map((row) => row.sidebar),
+      {
+        smoke: pushCollected.smoke,
+        unit: "react_profiler_commits",
+      },
+    ),
+    debounced_push_editor_commits: measured(
+      summarize(pushKept.map((row) => row.editor)),
+      pushRows.slice(0, pushCollected.warmup.length).map((row) => row.editor),
+      {
+        smoke: pushCollected.smoke,
         unit: "react_profiler_commits",
       },
     ),

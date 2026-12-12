@@ -53,7 +53,18 @@ export function TailoringStudioModal({
   targetVariant,
 }: TailoringStudioModalProps) {
   const projectRoot = useDocumentStore((s) => s.projectRoot);
-  const files = useDocumentStore((s) => s.files);
+  const masterFile = useDocumentStore((s) => {
+    if (!open) return null;
+    const mainTyp = s.files.find(
+      (f) => f.name === "main.typ" || f.name === "resume.typ",
+    );
+    if (mainTyp) return mainTyp;
+    const mainTex = s.files.find(
+      (f) => f.name === "main.tex" || f.name === "document.tex",
+    );
+    if (mainTex) return mainTex;
+    return s.files[0] ?? null;
+  });
 
   // Preflight form state
   const [variantName, setVariantName] = useState(targetVariant?.name || "");
@@ -266,18 +277,6 @@ export function TailoringStudioModal({
   }, [shouldListen]);
 
   // Resolve Master Document file path
-  const masterFile = useMemo(() => {
-    const mainTyp = files.find(
-      (f) => f.name === "main.typ" || f.name === "resume.typ",
-    );
-    if (mainTyp) return mainTyp;
-    const mainTex = files.find(
-      (f) => f.name === "main.tex" || f.name === "document.tex",
-    );
-    if (mainTex) return mainTex;
-    return files[0] ?? null;
-  }, [files]);
-
   const masterPath = useMemo(() => {
     if (!projectRoot) return "";
     const rel = masterFile ? masterFile.relativePath : "main.typ";

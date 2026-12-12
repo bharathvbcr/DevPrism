@@ -58,6 +58,7 @@ import {
   type ProjectFile,
 } from "@/stores/document-store";
 import { createDebouncedContentPush } from "@/lib/editor/debounced-content-push";
+import { useScopedShortcut } from "../workspace-focus-context";
 import {
   useProposedChangesStore,
   type ProposedChange,
@@ -620,23 +621,23 @@ export function LatexEditor() {
     viewRef.current?.focus();
   }, []);
 
-  useEffect(() => {
-    const canSearchText = isTextFile && !isLargeFileNotLoaded;
-    const handleKeyDown = (e: KeyboardEvent) => {
-      if (e.defaultPrevented || !canSearchText) return;
-      if (!(e.metaKey || e.ctrlKey) || e.shiftKey || e.altKey) return;
+  const canSearchText = isTextFile && !isLargeFileNotLoaded;
+
+  useScopedShortcut({
+    scope: "editor",
+    enabled: canSearchText,
+    allowEditable: true,
+    allowDocumentFallback: true,
+    match: (e) => {
+      if (!(e.metaKey || e.ctrlKey) || e.shiftKey || e.altKey) return false;
       const key = e.key.toLowerCase();
-      if (key === "f") {
-        e.preventDefault();
-        openEditorSearch(false);
-      } else if (key === "h") {
-        e.preventDefault();
-        openEditorSearch(true);
-      }
-    };
-    window.addEventListener("keydown", handleKeyDown);
-    return () => window.removeEventListener("keydown", handleKeyDown);
-  }, [isTextFile, isLargeFileNotLoaded, openEditorSearch]);
+      return key === "f" || key === "h";
+    },
+    handler: (e) => {
+      e.preventDefault();
+      openEditorSearch(e.key.toLowerCase() === "h");
+    },
+  });
 
   useEffect(() => {
     const view = viewRef.current;

@@ -1,9 +1,14 @@
 import { describe, expect, it } from "vitest";
 import {
+  ALLOW_NATIVE_CONTEXT_MENU_ATTR,
   LOCAL_FIND_SHORTCUTS_ATTR,
+  WORKSPACE_PANE_ATTR,
+  getWorkspacePaneFromTarget,
+  hasActiveModalOrOverlay,
   hasLocalFindShortcutScope,
   isEditableTarget,
   isEventWithinElement,
+  isTargetWithinModalOrOverlay,
   shouldAllowNativeContextMenu,
   shouldHandleEditorFindShortcut,
   shouldHandleSidebarDeleteKey,
@@ -183,5 +188,91 @@ describe("shouldAllowNativeContextMenu", () => {
     expect(
       shouldAllowNativeContextMenu({ target: chrome }, emptySelection),
     ).toBe(false);
+  });
+
+  it("allows native context menu inside data-allow-native-contextmenu opt-in containers", () => {
+    const emptySelection = {
+      isCollapsed: true,
+      toString: () => "",
+    } as unknown as Selection;
+
+    const optInContainer = document.createElement("div");
+    optInContainer.setAttribute(ALLOW_NATIVE_CONTEXT_MENU_ATTR, "");
+    const nestedChild = document.createElement("span");
+    optInContainer.appendChild(nestedChild);
+
+    const optOutContainer = document.createElement("div");
+    optOutContainer.setAttribute(ALLOW_NATIVE_CONTEXT_MENU_ATTR, "false");
+    const optOutChild = document.createElement("span");
+    optOutContainer.appendChild(optOutChild);
+
+    expect(
+      shouldAllowNativeContextMenu({ target: optInContainer }, emptySelection),
+    ).toBe(true);
+    expect(
+      shouldAllowNativeContextMenu({ target: nestedChild }, emptySelection),
+    ).toBe(true);
+    expect(
+      shouldAllowNativeContextMenu({ target: optOutChild }, emptySelection),
+    ).toBe(false);
+  });
+});
+
+describe("getWorkspacePaneFromTarget", () => {
+  it("resolves valid workspace pane ids and ignores invalid or missing ones", () => {
+    const editorPane = document.createElement("div");
+    editorPane.setAttribute(WORKSPACE_PANE_ATTR, "editor");
+    const editorButton = document.createElement("button");
+    editorPane.appendChild(editorButton);
+
+    const unknownPane = document.createElement("div");
+    unknownPane.setAttribute(WORKSPACE_PANE_ATTR, "unknown");
+    const unknownChild = document.createElement("span");
+    unknownPane.appendChild(unknownChild);
+
+    expect(getWorkspacePaneFromTarget(editorButton)).toBe("editor");
+    expect(getWorkspacePaneFromTarget(unknownChild)).toBeNull();
+    expect(getWorkspacePaneFromTarget(document.body)).toBeNull();
+    expect(getWorkspacePaneFromTarget(null)).toBeNull();
+  });
+});
+
+describe("hasActiveModalOrOverlay", () => {
+  it("detects active dialogs and popovers while ignoring closed overlays and tooltips", () => {
+    const root = document.createElement("div");
+    expect(hasActiveModalOrOverlay(root)).toBe(false);
+
+    // Tooltip should NOT suspend shortcuts
+    const tooltip = document.createElement("div");
+    tooltip.setAttribute("role", "tooltip");
+    tooltip.setAttribute("data-slot", "tooltip-content");
+    tooltip.setAttribute("data-state", "open");
+    root.appendChild(tooltip);
+    expect(hasActiveModalOrOverlay(root)).toBe(false);
+
+    // Closed dialog should NOT suspend shortcuts
+    const closedDialog = document.createElement("div");
+    closedDialog.setAttribute("role", "dialog");
+    closedDialog.setAttribute("data-state", "closed");
+    root.appendChild(closedDialog);
+    expect(hasActiveModalOrOverlay(root)).toBe(false);
+
+    // Open popover SHOULD suspend shortcuts
+    const openPopover = document.createElement("div");
+    openPopover.setAttribute("data-slot", "popover-content");
+    openPopover.setAttribute("data-state", "open");
+    const popoverBtn = document.createElement("button");
+    openPopover.appendChild(popoverBtn);
+    root.appendChild(openPopover);
+    expect(hasActiveModalOrOverlay(root)).toBe(true);
+    expect(isTargetWithinModalOrOverlay(popoverBtn)).toBe(true);
+
+    // Open dialog SHOULD suspend shortcuts
+    openPopover.remove();
+    const openDialog = document.createElement("div");
+    openDialog.setAttribute("role", "dialog");
+    openDialog.setAttribute("aria-modal", "true");
+    root.appendChild(openDialog);
+    expect(hasActiveModalOrOverlay(root)).toBe(true);
   });
 });

@@ -1,11 +1,81 @@
 export const LOCAL_FIND_SHORTCUTS_ATTR = "data-local-find-shortcuts";
+export const ALLOW_NATIVE_CONTEXT_MENU_ATTR = "data-allow-native-contextmenu";
+export const WORKSPACE_PANE_ATTR = "data-workspace-pane";
+
+export type WorkspacePaneId = "sidebar" | "editor" | "assistant" | "preview";
+export type DocumentPaneId = "editor" | "preview";
+
+const WORKSPACE_PANE_IDS = new Set<WorkspacePaneId>([
+  "sidebar",
+  "editor",
+  "assistant",
+  "preview",
+]);
 
 const EDITABLE_ELEMENT_SELECTOR = "input, textarea, .cm-editor";
+
+const ACTIVE_OVERLAY_SELECTOR = [
+  '[role="dialog"]',
+  '[role="alertdialog"]',
+  '[data-slot="dialog-content"][data-state="open"]',
+  '[data-slot="popover-content"][data-state="open"]',
+  '[data-slot="dropdown-menu-content"][data-state="open"]',
+  '[data-slot="context-menu-content"][data-state="open"]',
+  '[data-slot="select-content"][data-state="open"]',
+  '[role="menu"][data-state="open"]',
+  '[role="listbox"][data-state="open"]',
+].join(", ");
 
 function toElement(target: EventTarget | null): Element | null {
   if (target instanceof Element) return target;
   if (target instanceof Node) return target.parentElement;
   return null;
+}
+
+export function isWorkspacePaneId(
+  value: string | null,
+): value is WorkspacePaneId {
+  return value !== null && WORKSPACE_PANE_IDS.has(value as WorkspacePaneId);
+}
+
+export function getWorkspacePaneFromTarget(
+  target: EventTarget | null,
+): WorkspacePaneId | null {
+  const element = toElement(target);
+  if (!element) return null;
+  const paneEl = element.closest(`[${WORKSPACE_PANE_ATTR}]`);
+  if (!paneEl) return null;
+  const value = paneEl.getAttribute(WORKSPACE_PANE_ATTR);
+  return isWorkspacePaneId(value) ? value : null;
+}
+
+function isOverlayElementActive(el: Element): boolean {
+  if (el.getAttribute("data-state") === "closed") return false;
+  if (el.getAttribute("aria-hidden") === "true") return false;
+  if (el.hasAttribute("hidden")) return false;
+  return true;
+}
+
+export function hasActiveModalOrOverlay(
+  root: ParentNode | null = typeof document !== "undefined" ? document : null,
+): boolean {
+  if (!root) return false;
+  const candidates = root.querySelectorAll(ACTIVE_OVERLAY_SELECTOR);
+  for (const el of candidates) {
+    if (isOverlayElementActive(el)) {
+      return true;
+    }
+  }
+  return false;
+}
+
+export function isTargetWithinModalOrOverlay(
+  target: EventTarget | null,
+): boolean {
+  const element = toElement(target);
+  if (!element) return false;
+  const overlay = element.closest(ACTIVE_OVERLAY_SELECTOR);
+  return overlay !== null && isOverlayElementActive(overlay);
 }
 
 export function isEditableTarget(target: EventTarget | null): boolean {
@@ -133,6 +203,17 @@ export function shouldAllowNativeContextMenu(
 ): boolean {
   if (isEditableTarget(event.target)) {
     return true;
+  }
+
+  const element = toElement(event.target);
+  const optInAncestor = element?.closest(`[${ALLOW_NATIVE_CONTEXT_MENU_ATTR}]`);
+  if (optInAncestor) {
+    const value = optInAncestor
+      .getAttribute(ALLOW_NATIVE_CONTEXT_MENU_ATTR)
+      ?.toLowerCase();
+    if (value !== "false") {
+      return true;
+    }
   }
 
   const currentSelection =

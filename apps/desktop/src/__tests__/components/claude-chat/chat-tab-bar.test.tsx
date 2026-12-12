@@ -87,6 +87,10 @@ describe("ChatTabBar Radix tabs and focus-scoped shortcuts", () => {
     });
     expect(tabs[0].contains(closeFirst)).toBe(false);
     expect(tabs[1].contains(closeSecond)).toBe(false);
+    expect(closeFirst.className).toContain("size-6");
+    expect(closeFirst.className).toContain("min-h-6");
+    expect(closeFirst.className).toContain("min-w-6");
+    expect(closeSecond.className).toContain("size-6");
 
     // Arrow-key roving focus moves to the next tab and updates selection
     tabs[0].focus();
@@ -96,6 +100,11 @@ describe("ChatTabBar Radix tabs and focus-scoped shortcuts", () => {
     expect(useClaudeChatStore.getState().activeTabId).toBe("seed-tab-2");
     expect(tabs[1]).toHaveAttribute("aria-selected", "true");
     expect(tabs[0]).toHaveAttribute("aria-selected", "false");
+
+    // Clicking the sibling close button closes the tab
+    await user.click(closeSecond);
+    expect(useClaudeChatStore.getState().tabs).toHaveLength(1);
+    expect(useClaudeChatStore.getState().tabs[0]?.id).toBe("seed-tab-1");
   });
 
   it("runs Cmd/Ctrl+T, Cmd/Ctrl+W, and Ctrl+Tab when focus is inside the open chat drawer and ignores them outside", () => {

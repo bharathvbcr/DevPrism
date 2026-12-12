@@ -1,8 +1,9 @@
 import type React from "react";
 import { memo, useCallback, useRef, useEffect } from "react";
-import { PlusIcon, XIcon } from "lucide-react";
+import { PlusIcon } from "lucide-react";
 import { Tabs as TabsPrimitive } from "radix-ui";
 import { useShallow } from "zustand/react/shallow";
+import { ClosableTabItem } from "@/components/ui/closable-tab-item";
 import { useChatLabels } from "@/lib/chat-labels";
 import { streamPhaseShortLabel } from "@/lib/claude-stream-heartbeat";
 import { formatModShortcut, isMacPlatform } from "@/lib/chat-drawer-events";
@@ -180,48 +181,40 @@ const TabButton = memo(function TabButton({
     : tabMeta.title;
 
   return (
-    <div
+    <ClosableTabItem
+      isActive={isActive}
+      closable={!isLastTab && !isStreaming}
+      closeLabel={`Close ${tabMeta.title}`}
+      onClose={(e) => onClose(e, tabId)}
       className={cn(
-        "group relative flex min-w-0 max-w-[160px] items-center gap-1.5 border-b-2 px-3 py-1.5 text-xs transition-colors",
+        "min-w-0 max-w-[160px] gap-1.5 border-b-2 px-3 py-1.5 text-xs",
         isActive
           ? "border-primary bg-muted/50 text-foreground"
           : "border-transparent text-muted-foreground hover:bg-muted/30 hover:text-foreground",
       )}
-    >
-      <TabsPrimitive.Trigger
-        value={tabId}
-        data-tab-id={tabId}
-        title={tabTitle}
-        className="flex min-w-0 flex-1 items-center gap-1.5 text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
-      >
-        {/* Streaming indicator */}
-        {isStreaming && (
-          <span aria-hidden="true" className="relative flex size-2 shrink-0">
-            <span className="absolute inline-flex size-full animate-ping rounded-full bg-primary/60" />
-            <span className="relative inline-flex size-2 rounded-full bg-primary" />
-          </span>
-        )}
-        <span className="truncate">{tabMeta.title}</span>
-        {phaseHint && !isActive && (
-          <span className="shrink-0 text-[10px] text-muted-foreground">
-            {phaseHint}
-          </span>
-        )}
-      </TabsPrimitive.Trigger>
-      {/* Close button — sibling of TabsPrimitive.Trigger to avoid nested interactive elements */}
-      {!isLastTab && !isStreaming && (
-        <button
-          type="button"
-          aria-label={`Close ${tabMeta.title}`}
-          onClick={(e) => {
-            e.stopPropagation();
-            onClose(e, tabId);
-          }}
-          className="ml-auto flex size-6 shrink-0 items-center justify-center rounded-sm opacity-0 transition-opacity hover:bg-muted-foreground/20 focus-visible:opacity-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring group-hover:opacity-100"
+      closeButtonClassName="ml-auto opacity-0 hover:bg-muted-foreground/20 focus-visible:ring-ring group-hover:opacity-100"
+      trigger={
+        <TabsPrimitive.Trigger
+          value={tabId}
+          data-tab-id={tabId}
+          title={tabTitle}
+          className="flex min-w-0 flex-1 items-center gap-1.5 text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
         >
-          <XIcon className="size-3" />
-        </button>
-      )}
-    </div>
+          {/* Streaming indicator */}
+          {isStreaming && (
+            <span aria-hidden="true" className="relative flex size-2 shrink-0">
+              <span className="absolute inline-flex size-full animate-ping rounded-full bg-primary/60" />
+              <span className="relative inline-flex size-2 rounded-full bg-primary" />
+            </span>
+          )}
+          <span className="truncate">{tabMeta.title}</span>
+          {phaseHint && !isActive && (
+            <span className="shrink-0 text-[10px] text-muted-foreground">
+              {phaseHint}
+            </span>
+          )}
+        </TabsPrimitive.Trigger>
+      }
+    />
   );
 });

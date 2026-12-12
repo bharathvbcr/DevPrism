@@ -13,6 +13,11 @@ import { Button } from "@/components/ui/button";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { InlineBanner } from "@/components/ui/inline-banner";
 import { Skeleton } from "@/components/ui/skeleton";
+import {
+  ViewShell,
+  ViewShellHeading,
+  ViewShellMain,
+} from "@/components/ui/view-shell";
 import { debounce, onCareerDbChanged } from "@/lib/career/db-events";
 import {
   isResumeImportFileName,
@@ -204,21 +209,27 @@ export function CareerView() {
 
   if (!isTauri()) {
     return (
-      <div className="flex h-full flex-col bg-background text-foreground">
+      <ViewShell
+        skipToMainLabel="Skip to career content"
+        className="flex h-full flex-col bg-background text-foreground"
+      >
         <CareerHeader onBack={closeCareer} />
-        <div className="mx-auto max-w-lg p-8">
+        <ViewShellMain labelledBy className="mx-auto max-w-lg p-8">
           <InlineBanner
             kind="info"
             title="Desktop required"
             message="The Career database uses local SQLite and is only available in the DevPrism desktop app."
           />
-        </div>
-      </div>
+        </ViewShellMain>
+      </ViewShell>
     );
   }
 
   return (
-    <div className="flex h-full flex-col bg-background text-foreground">
+    <ViewShell
+      skipToMainLabel="Skip to career content"
+      className="flex h-full flex-col bg-background text-foreground"
+    >
       <CareerHeader onBack={closeCareer} />
       {dragging && (
         <div className="pointer-events-none fixed inset-0 z-[9997] flex items-center justify-center bg-background/70 p-6">
@@ -234,7 +245,10 @@ export function CareerView() {
           </div>
         </div>
       )}
-      <div className="flex min-h-0 flex-1 flex-col px-5 pb-5">
+      <ViewShellMain
+        labelledBy
+        className="flex min-h-0 flex-1 flex-col px-5 pb-5"
+      >
         {error && (
           <InlineBanner
             className="mb-3"
@@ -289,8 +303,8 @@ export function CareerView() {
             <CareerSynthesizeTab />
           </TabsContent>
         </Tabs>
-      </div>
-    </div>
+      </ViewShellMain>
+    </ViewShell>
   );
 }
 
@@ -306,7 +320,9 @@ function CareerHeader({ onBack }: { onBack: () => void }) {
         <ArrowLeftIcon className="size-3.5" />
         Projects
       </Button>
-      <h1 className="font-semibold text-lg leading-none">Career</h1>
+      <ViewShellHeading className="font-semibold text-lg leading-none">
+        Career
+      </ViewShellHeading>
       <span className="text-muted-foreground text-xs">
         Master experience database
       </span>

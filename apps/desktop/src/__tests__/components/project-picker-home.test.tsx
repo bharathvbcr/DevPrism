@@ -96,6 +96,22 @@ describe("ProjectPicker adaptive header and empty state", () => {
     // Sidebar footer never renders "DevPrism v"
     expect(screen.queryByText("DevPrism v")).not.toBeInTheDocument();
     expect(screen.getAllByText("DevPrism").length).toBeGreaterThanOrEqual(1);
+
+    // Landmarks: aside, nav, main (labelled by h1), header, and single h1
+    expect(
+      screen.getByRole("complementary", { name: "Projects sidebar" }),
+    ).toBeInTheDocument();
+    expect(
+      screen.getByRole("navigation", { name: "Project navigation" }),
+    ).toBeInTheDocument();
+    expect(screen.getAllByRole("main")).toHaveLength(1);
+    const main = screen.getByRole("main", { name: "All Projects" });
+    const heading = screen.getByRole("heading", {
+      name: "All Projects",
+      level: 1,
+    });
+    expect(main.getAttribute("aria-labelledby")).toBe(heading.id);
+    expect(main.querySelector("header")).not.toBeNull();
   });
 
   it("exposes accessible search input, Cmd/Ctrl+K focus, compact sort menu, and Tauri version when projects exist", async () => {

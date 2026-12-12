@@ -54,6 +54,11 @@ import {
   WandSparklesIcon,
 } from "lucide-react";
 import { GithubMark } from "@/components/ui/github-mark";
+import {
+  ViewShell,
+  ViewShellHeading,
+  ViewShellMain,
+} from "@/components/ui/view-shell";
 import type { LucideIcon } from "lucide-react";
 import { useProjectStore } from "@/stores/project-store";
 import { useCareerStore } from "@/stores/career-store";
@@ -1030,8 +1035,12 @@ export function ProjectPicker() {
   }
 
   return (
-    <div className="flex h-full bg-background text-foreground">
+    <ViewShell
+      skipToMainLabel="Skip to projects"
+      className="flex h-full bg-background text-foreground"
+    >
       <aside
+        aria-label="Projects sidebar"
         className={cn(
           "flex shrink-0 flex-col border-sidebar-border border-r bg-sidebar text-sidebar-foreground transition-[width] duration-200 ease-out",
           isSidebarCollapsed ? "w-12" : "w-56",
@@ -1068,6 +1077,7 @@ export function ProjectPicker() {
         </div>
 
         <nav
+          aria-label="Project navigation"
           className={cn(
             "flex flex-col gap-1",
             isSidebarCollapsed ? "items-center px-0" : "px-2",
@@ -1202,10 +1212,13 @@ export function ProjectPicker() {
         </div>
       </aside>
 
-      <main className="@container flex min-w-0 flex-1 flex-col">
+      <ViewShellMain
+        labelledBy
+        className="@container flex min-w-0 flex-1 flex-col"
+      >
         <header className="flex h-[calc(48px+var(--titlebar-height))] shrink-0 flex-nowrap items-center gap-3 border-border/70 border-b bg-background px-5">
           <div className="mr-auto flex shrink-0 items-center">
-            <h1 className="flex shrink-0 items-center gap-2 font-semibold text-lg leading-none">
+            <ViewShellHeading className="flex shrink-0 items-center gap-2 font-semibold text-lg leading-none">
               {activeSection === "settings" ? (
                 "Settings"
               ) : activeSpace ? (
@@ -1216,7 +1229,7 @@ export function ProjectPicker() {
               ) : (
                 "All Projects"
               )}
-            </h1>
+            </ViewShellHeading>
           </div>
 
           {activeSection === "projects" &&
@@ -1515,7 +1528,7 @@ export function ProjectPicker() {
             </div>
           )}
         </div>
-      </main>
+      </ViewShellMain>
 
       {/* Create / edit space dialog */}
       <Dialog
@@ -1896,7 +1909,7 @@ export function ProjectPicker() {
           </div>
         </div>
       )}
-    </div>
+    </ViewShell>
   );
 }
 

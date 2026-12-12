@@ -1,6 +1,5 @@
 import React, { useState, useRef, useCallback, useEffect } from "react";
 import {
-  XIcon,
   PinIcon,
   FileTextIcon,
   FileCodeIcon,
@@ -8,6 +7,7 @@ import {
   ChevronDownIcon,
 } from "lucide-react";
 import { cn } from "@/lib/utils";
+import { ClosableTabItem } from "@/components/ui/closable-tab-item";
 import { useEditorTabsStore, type EditorTab } from "@/stores/editor-tabs-store";
 import { useDocumentStore } from "@/stores/document-store";
 import {
@@ -50,7 +50,7 @@ interface EditorTabItemProps {
   tab: EditorTab;
   isActive: boolean;
   tabIndex: number;
-  tabRef?: (el: HTMLDivElement | null) => void;
+  tabRef?: (el: HTMLButtonElement | null) => void;
   onFocusTab: () => void;
   onNavigateKey: (key: "ArrowLeft" | "ArrowRight" | "Home" | "End") => void;
   onSelect: () => void;
@@ -81,8 +81,6 @@ const EditorTabItem: React.FC<EditorTabItemProps> = ({
   onDrop,
   index,
 }) => {
-  const [isHovered, setIsHovered] = useState(false);
-
   const handleMouseDown = (e: React.MouseEvent) => {
     if (e.button === 1) {
       e.preventDefault();
@@ -91,7 +89,7 @@ const EditorTabItem: React.FC<EditorTabItemProps> = ({
     }
   };
 
-  const handleKeyDown = (e: React.KeyboardEvent<HTMLDivElement>) => {
+  const handleKeyDown = (e: React.KeyboardEvent<HTMLButtonElement>) => {
     if (e.target !== e.currentTarget) return;
     if (e.key === "Enter" || e.key === " ") {
       e.preventDefault();
@@ -110,11 +108,10 @@ const EditorTabItem: React.FC<EditorTabItemProps> = ({
   return (
     <ContextMenu>
       <ContextMenuTrigger asChild>
-        <div
-          ref={tabRef}
-          role="tab"
-          aria-selected={isActive}
-          tabIndex={tabIndex}
+        <ClosableTabItem
+          isActive={isActive}
+          closeLabel={`Close ${tab.title}`}
+          onClose={() => onClose()}
           data-tab-id={tab.id}
           data-active={isActive}
           data-dirty={tab.isDirty}
@@ -130,25 +127,46 @@ const EditorTabItem: React.FC<EditorTabItemProps> = ({
             onDrop?.(e, index);
           }}
           onMouseDown={handleMouseDown}
-          onClick={(e) => {
-            if (e.button === 0) onSelect();
-          }}
-          onFocus={(e) => {
-            if (e.target === e.currentTarget) {
-              onFocusTab();
-            }
-          }}
-          onKeyDown={handleKeyDown}
-          onMouseEnter={() => setIsHovered(true)}
-          onMouseLeave={() => setIsHovered(false)}
           className={cn(
-            "group relative flex h-full shrink-0 cursor-pointer select-none items-center gap-2 border-border/50 border-r px-3 text-xs transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/50 focus-visible:ring-inset",
+            "h-full shrink-0 cursor-pointer select-none gap-1 border-border/50 border-r pr-1.5 pl-3 text-xs",
             tab.isPinned
               ? "min-w-[36px] max-w-[120px] bg-muted/20"
               : "min-w-[100px] max-w-[200px]",
             isActive
               ? "border-t-2 border-t-primary bg-background font-medium text-foreground shadow-xs"
               : "text-muted-foreground hover:bg-muted/60 hover:text-foreground",
+          )}
+          triggerProps={{
+            ref: tabRef,
+            tabIndex,
+            onClick: (e) => {
+              if (e.button === 0) onSelect();
+            },
+            onFocus: (e) => {
+              if (e.target === e.currentTarget) {
+                onFocusTab();
+              }
+            },
+            onKeyDown: handleKeyDown,
+            className:
+              "h-full cursor-pointer gap-2 focus-visible:ring-ring/50 focus-visible:ring-inset",
+          }}
+          closeSlotIndicator={
+            tab.isDirty ? (
+              <span
+                aria-hidden="true"
+                className="pointer-events-none size-2 rounded-full bg-primary/80 transition-opacity group-focus-within:opacity-0 group-hover:opacity-0"
+                title="Unsaved changes"
+              />
+            ) : undefined
+          }
+          closeButtonClassName={cn(
+            "hover:bg-muted hover:text-foreground focus-visible:ring-ring/50",
+            tab.isDirty
+              ? "opacity-0 group-focus-within:opacity-100 group-hover:opacity-100"
+              : isActive
+                ? "opacity-100"
+                : "opacity-0 group-hover:opacity-100",
           )}
         >
           {getFileIcon(tab.path)}
@@ -160,44 +178,7 @@ const EditorTabItem: React.FC<EditorTabItemProps> = ({
           {tab.isPinned && (
             <PinIcon className="size-3 shrink-0 text-muted-foreground" />
           )}
-
-          {/* Dirty indicator / Close button */}
-          <div className="relative flex size-4 shrink-0 items-center justify-center">
-            {tab.isDirty && (
-              <span
-                aria-hidden="true"
-                className={cn(
-                  "pointer-events-none size-2 rounded-full bg-primary/80 transition-opacity",
-                  isHovered
-                    ? "opacity-0"
-                    : "opacity-100 group-focus-within:opacity-0",
-                )}
-                title="Unsaved changes"
-              />
-            )}
-            <button
-              type="button"
-              aria-label={`Close ${tab.title}`}
-              onClick={(e) => {
-                e.stopPropagation();
-                onClose();
-              }}
-              className={cn(
-                "flex size-4 items-center justify-center rounded-sm transition-opacity hover:bg-muted hover:text-foreground focus-visible:opacity-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/50",
-                tab.isDirty && "absolute inset-0",
-                tab.isDirty
-                  ? isHovered
-                    ? "opacity-100"
-                    : "opacity-0"
-                  : isHovered || isActive
-                    ? "opacity-100"
-                    : "opacity-0 group-hover:opacity-100",
-              )}
-            >
-              <XIcon className="size-3" />
-            </button>
-          </div>
-        </div>
+        </ClosableTabItem>
       </ContextMenuTrigger>
 
       <ContextMenuContent>
@@ -248,7 +229,7 @@ export const EditorTabStrip: React.FC = () => {
   const [rovingTabId, setRovingTabId] = useState<string | null>(activeTabId);
   const dragSourceIndexRef = useRef<number | null>(null);
   const scrollRef = useRef<HTMLDivElement | null>(null);
-  const tabRefs = useRef<Array<HTMLDivElement | null>>([]);
+  const tabRefs = useRef<Array<HTMLButtonElement | null>>([]);
 
   useEffect(() => {
     if (activeTabId) {

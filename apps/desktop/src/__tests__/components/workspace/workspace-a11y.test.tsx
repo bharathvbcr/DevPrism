@@ -314,12 +314,20 @@ describe("Workspace Components Accessibility", () => {
       expect(tabs[2]).toHaveAttribute("tabindex", "-1");
       expect(tabs[0]!.className).toContain("focus-visible:ring-2");
 
-      // Dirty tab close button stays mounted for keyboard users even without hover
+      // Dirty tab close button stays mounted as a sibling 24x24px target (never nested inside role="tab")
       const dirtyCloseBtn = screen.getByRole("button", {
         name: "Close main.tex",
       });
       expect(dirtyCloseBtn).toBeInTheDocument();
       expect(dirtyCloseBtn.className).toContain("focus-visible:opacity-100");
+      expect(dirtyCloseBtn.className).toContain("size-6");
+      expect(dirtyCloseBtn.className).toContain("min-h-6");
+      expect(dirtyCloseBtn.className).toContain("min-w-6");
+
+      for (const tabEl of tabs) {
+        expect(tabEl.querySelector("button, a, input")).toBeNull();
+      }
+      expect(tabs[0]!.contains(dirtyCloseBtn)).toBe(false);
 
       // ArrowRight -> tab 2, End -> tab 3, Home -> tab 1, ArrowLeft -> wraps to tab 3
       tabs[0]!.focus();
@@ -339,6 +347,17 @@ describe("Workspace Components Accessibility", () => {
       expect(document.activeElement).toBe(tabs[0]);
       await user.keyboard("{ArrowLeft}");
       expect(document.activeElement).toBe(tabs[2]);
+
+      // Clicking a non-dirty sibling close button closes that tab
+      const closeIntroBtn = screen.getByRole("button", {
+        name: "Close intro.tex",
+      });
+      expect(closeIntroBtn.className).toContain("size-6");
+      await user.click(closeIntroBtn);
+      expect(useEditorTabsStore.getState().tabs.map((t) => t.id)).toEqual([
+        "tab-1",
+        "tab-3",
+      ]);
     });
   });
 

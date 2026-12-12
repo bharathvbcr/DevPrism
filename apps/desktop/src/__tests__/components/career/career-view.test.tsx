@@ -68,6 +68,12 @@ describe("CareerView", () => {
       screen.getByText(/only available in the DevPrism desktop app/i),
     ).toBeInTheDocument();
     expect(screen.queryByRole("tab", { name: /database/i })).toBeNull();
+
+    expect(screen.getAllByRole("main")).toHaveLength(1);
+    const main = screen.getByRole("main", { name: "Career" });
+    const heading = screen.getByRole("heading", { level: 1, name: "Career" });
+    expect(main.getAttribute("aria-labelledby")).toBe(heading.id);
+    expect(screen.getByRole("banner")).toBeInTheDocument();
   });
 
   it("renders career tabs in the desktop app", () => {
@@ -80,6 +86,12 @@ describe("CareerView", () => {
       screen.getByRole("tab", { name: /synthesize/i }),
     ).toBeInTheDocument();
     expect(screen.getByTestId("tab-database")).toBeInTheDocument();
+
+    expect(screen.getAllByRole("main")).toHaveLength(1);
+    const main = screen.getByRole("main", { name: "Career" });
+    const heading = screen.getByRole("heading", { level: 1, name: "Career" });
+    expect(main.getAttribute("aria-labelledby")).toBe(heading.id);
+    expect(screen.getByRole("banner")).toBeInTheDocument();
   });
 
   it("switches tabs when a tab trigger is clicked", async () => {

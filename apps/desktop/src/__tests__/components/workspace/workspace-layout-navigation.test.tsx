@@ -474,4 +474,58 @@ describe("WorkspaceLayout consolidated Activity Bar navigation", () => {
       "bibliography",
     );
   });
+
+  it("exposes main, nav, aside, and sr-only h1 landmarks and keeps main mounted when panes are hidden", () => {
+    const { container } = render(<WorkspaceLayout />);
+
+    expect(screen.getAllByRole("main")).toHaveLength(1);
+    const main = screen.getByRole("main", { name: "research-paper" });
+    expect(main).toBeInTheDocument();
+
+    const headings = screen.getAllByRole("heading", { level: 1 });
+    expect(headings).toHaveLength(1);
+    expect(headings[0]).toHaveTextContent("research-paper");
+    expect(headings[0]).toHaveClass("sr-only");
+    expect(main.getAttribute("aria-labelledby")).toBe(headings[0]!.id);
+
+    expect(
+      screen.getByRole("navigation", { name: "Workspace navigation" }),
+    ).toBeInTheDocument();
+    expect(
+      screen.getByRole("complementary", { name: "Workspace sidebar" }),
+    ).toBeInTheDocument();
+    expect(
+      screen.getByRole("link", { name: "Skip to workspace" }),
+    ).toHaveAttribute("href", `#${main.id}`);
+
+    // Hiding preview pane via Cmd+\ keeps <main> mounted
+    fireEvent.keyDown(window, { key: "\\", metaKey: true });
+    expect(screen.getAllByRole("main")).toHaveLength(1);
+    expect(screen.queryByTestId("artifact-preview")).toBeNull();
+    expect(screen.getByTestId("latex-editor")).toBeInTheDocument();
+
+    // Opening docked assistant does not wrap ClaudeChatDrawer in a second <aside>
+    fireEvent.click(
+      screen.getByRole("button", { name: "Toggle AI Assistant" }),
+    );
+    const assistantPane = container.querySelector(
+      '[data-workspace-pane="assistant"]',
+    );
+    expect(assistantPane?.tagName).toBe("DIV");
+    expect(assistantPane?.closest("aside")).toBeNull();
+  });
+
+  it("renders a single main landmark and h1 in WorkspaceLoadingSkeleton when uninitialized", () => {
+    useDocumentStore.setState({ initialized: false });
+    render(<WorkspaceLayout />);
+
+    expect(screen.getAllByRole("main")).toHaveLength(1);
+    const main = screen.getByRole("main", { name: "Loading research-paper" });
+    expect(main).toBeInTheDocument();
+
+    const headings = screen.getAllByRole("heading", { level: 1 });
+    expect(headings).toHaveLength(1);
+    expect(headings[0]).toHaveTextContent("Loading research-paper");
+    expect(headings[0]).toHaveClass("sr-only");
+  });
 });

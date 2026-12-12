@@ -2048,7 +2048,7 @@ export function Sidebar({
                   autoFocus
                 />
                 {nameError && (
-                  <p className="text-destructive text-xs">{nameError}</p>
+                  <p className="text-destructive-text text-xs">{nameError}</p>
                 )}
               </div>
               <DialogFooter>
@@ -2088,7 +2088,7 @@ export function Sidebar({
                   autoFocus
                 />
                 {nameError && (
-                  <p className="text-destructive text-xs">{nameError}</p>
+                  <p className="text-destructive-text text-xs">{nameError}</p>
                 )}
               </div>
               <DialogFooter>
@@ -2132,7 +2132,7 @@ export function Sidebar({
                   autoFocus
                 />
                 {projectRenameError && (
-                  <p className="text-destructive text-xs">
+                  <p className="text-destructive-text text-xs">
                     {projectRenameError}
                   </p>
                 )}
@@ -2174,7 +2174,7 @@ export function Sidebar({
                   autoFocus
                 />
                 {nameError && (
-                  <p className="text-destructive text-xs">{nameError}</p>
+                  <p className="text-destructive-text text-xs">{nameError}</p>
                 )}
               </div>
               <DialogFooter>
@@ -2231,7 +2231,7 @@ export function Sidebar({
                 </div>
               )}
               {deleteError && (
-                <p className="rounded-md border border-destructive/30 bg-destructive/10 px-3 py-2 text-destructive-tint-foreground text-xs">
+                <p className="rounded-md border border-destructive/30 bg-destructive/10 px-3 py-2 text-destructive-text text-xs">
                   {deleteError}
                 </p>
               )}
@@ -2411,7 +2411,7 @@ function RowActions({
           e.stopPropagation();
           onDelete();
         }}
-        className="flex size-5 items-center justify-center rounded text-muted-foreground outline-none transition-colors hover:bg-background/70 hover:text-destructive focus-visible:bg-background/70 focus-visible:text-destructive focus-visible:ring-[3px] focus-visible:ring-ring/50 disabled:opacity-40 group-focus-within:pointer-events-auto group-hover:pointer-events-auto"
+        className="flex size-5 items-center justify-center rounded text-muted-foreground outline-none transition-colors hover:bg-background/70 hover:text-destructive-text focus-visible:bg-background/70 focus-visible:text-destructive-text focus-visible:ring-[3px] focus-visible:ring-ring/50 disabled:opacity-40 group-focus-within:pointer-events-auto group-hover:pointer-events-auto"
       >
         <Trash2Icon className="size-3.5" />
       </button>
@@ -3224,7 +3224,7 @@ function DevPrismSkillsDialog({
         </DialogHeader>
 
         {!projectPath && (
-          <p className="rounded-md border border-warning/30 bg-warning/10 px-3 py-2 text-warning text-xs">
+          <p className="rounded-md border border-warning/30 bg-warning/10 px-3 py-2 text-warning-text text-xs">
             Open a project to manage its skills.
           </p>
         )}
@@ -3281,7 +3281,7 @@ function DevPrismSkillsDialog({
                 <code className="rounded bg-muted px-1">{skillSlug}</code>
               </p>
             ) : (
-              <p className="text-[11px] text-warning">
+              <p className="text-[11px] text-warning-text">
                 Name must contain letters or numbers.
               </p>
             ))}
@@ -3360,7 +3360,7 @@ function DevPrismSkillsDialog({
                     <code className="rounded bg-muted px-1">{mdSlug}</code>
                   </p>
                 ) : (
-                  <p className="text-[11px] text-warning">
+                  <p className="text-[11px] text-warning-text">
                     Name must contain letters or numbers.
                   </p>
                 ))}

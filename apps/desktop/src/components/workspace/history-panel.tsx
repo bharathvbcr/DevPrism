@@ -29,6 +29,7 @@ import { toast } from "sonner";
 import { showWorkspaceError } from "@/stores/workspace-banner-store";
 import { cn } from "@/lib/utils";
 import { HistoryPanelSkeleton } from "./history-panel-skeleton";
+import { badgeVariants } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import {
   ContextMenu,
@@ -68,11 +69,15 @@ function formatRelativeTime(timestamp: number): string {
 }
 
 function snapshotTypeBadgeColor(message: string): string {
-  if (isAgentSnapshotMessage(message)) return "bg-ai/15 text-ai";
-  if (message.startsWith("[restore]")) return "bg-warning/15 text-warning";
-  if (message.startsWith("[manual]")) return "bg-info/15 text-info";
-  if (message.startsWith("[compile]")) return "bg-success/15 text-success";
-  return "bg-muted text-muted-foreground";
+  if (isAgentSnapshotMessage(message))
+    return "border-transparent bg-ai/15 text-ai";
+  if (message.startsWith("[restore]"))
+    return badgeVariants({ variant: "warning" });
+  if (message.startsWith("[manual]"))
+    return "border-transparent bg-info/15 text-info";
+  if (message.startsWith("[compile]"))
+    return badgeVariants({ variant: "success" });
+  return "border-transparent bg-muted text-muted-foreground";
 }
 
 // ─── Panel ───
@@ -422,8 +427,8 @@ function SnapshotRow({
               <div className="flex items-center gap-1">
                 <span
                   className={cn(
-                    "rounded px-1.5 py-0.5 font-medium text-xs leading-tight",
                     snapshotTypeBadgeColor(snapshot.message),
+                    "rounded border-0 px-1.5 py-0.5 font-medium text-xs leading-tight",
                   )}
                 >
                   {snapshotTypeLabel(snapshot.message, agentBackend)}
@@ -456,7 +461,7 @@ function SnapshotRow({
                     <button
                       type="button"
                       aria-label={`Remove label ${label}`}
-                      className="ml-0.5 rounded-sm opacity-0 hover:text-destructive focus-visible:opacity-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/50 group-hover:opacity-100"
+                      className="ml-0.5 rounded-sm opacity-0 hover:text-destructive-text focus-visible:opacity-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/50 group-hover:opacity-100"
                       onClick={(e) => {
                         e.stopPropagation();
                         onRemoveLabel(label);

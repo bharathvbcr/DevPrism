@@ -108,7 +108,7 @@ export function UvSetupDialog({ open, onClose }: UvSetupDialogProps) {
                 </div>
               )}
               {error && (
-                <div className="mt-1 break-words text-destructive text-xs">
+                <div className="mt-1 break-words text-destructive-text text-xs">
                   {error}
                 </div>
               )}
@@ -222,7 +222,7 @@ function StatusIcon({
   }
   if (status === "error") {
     return (
-      <div className="flex size-8 shrink-0 items-center justify-center rounded-full bg-destructive/10 text-destructive-tint-foreground">
+      <div className="flex size-8 shrink-0 items-center justify-center rounded-full bg-destructive/10 text-destructive-text">
         <AlertCircleIcon className="size-4" />
       </div>
     );

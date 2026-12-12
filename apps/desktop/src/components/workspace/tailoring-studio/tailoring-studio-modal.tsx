@@ -583,7 +583,7 @@ export function TailoringStudioModal({
 
               {status === "error" && (
                 <div className="rounded-xl border border-destructive/20 bg-destructive/5 p-6 text-center">
-                  <p className="font-medium text-destructive text-xs">
+                  <p className="font-medium text-destructive-text text-xs">
                     An error occurred while executing the tailoring pipeline.
                   </p>
                   <Button

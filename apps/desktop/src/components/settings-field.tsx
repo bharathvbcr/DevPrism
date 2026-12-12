@@ -80,7 +80,7 @@ export function SettingsField({
         <p
           id={errorId}
           role="alert"
-          className="text-[11px] text-destructive leading-snug"
+          className="text-[11px] text-destructive-text leading-snug"
         >
           {error}
         </p>

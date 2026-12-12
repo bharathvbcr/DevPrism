@@ -265,7 +265,7 @@ export function PublicationImportWizard({
               className="min-h-[220px] font-mono text-xs"
             />
             {error && (
-              <p className="text-destructive text-xs" role="alert">
+              <p className="text-destructive-text text-xs" role="alert">
                 {error}
               </p>
             )}

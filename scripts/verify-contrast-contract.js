@@ -8,9 +8,13 @@
  *      unless explicitly allowlisted for decorative or disabled states.
  *   2. Disallows pairing `bg-warning/<N>` tinted backgrounds with
  *      `text-warning-foreground` (which is tuned for solid `bg-warning` fills).
- *   3. Disallows pairing non-interactive tinted `bg-destructive/<N>` (<= 20%)
- *      with bare `text-destructive` instead of `text-destructive-tint-foreground`
- *      (or `text-destructive-text`).
+ *   3. Disallows bare `text-warning`, `text-success`, and `text-destructive`
+ *      foreground classes (including variant prefixes, `!` modifiers, and `/<N>`
+ *      opacity modifiers) regardless of whether the background class is on the
+ *      same line or a parent container — use `text-warning-text`,
+ *      `text-success-text`, and `text-destructive-text` instead.
+ *   4. Disallows opacity modifiers on `text-*-text/<N>` status foreground tokens
+ *      and removed `text-*-tint-foreground` aliases.
  *
  * Run: bun run contrast:verify     (add --verbose to print scan statistics)
  */
@@ -111,27 +115,57 @@ function checkFile(absPath) {
       } else {
         fail(
           location,
-          "pairs tinted `bg-warning/<N>` with `text-warning-foreground` (solid-fill token) — use `text-warning-tint-foreground` (or `text-warning-text`)",
+          "pairs tinted `bg-warning/<N>` with `text-warning-foreground` (solid-fill token) — use `text-warning-text`",
         );
       }
     }
 
-    // Rule 3: Disallow non-hover/non-focus tinted bg-destructive/<N> (<=20%)
-    // paired with bare text-destructive on the same element.
-    const destructiveTintMatch = line.match(
-      /(?:^|[\s"'`])bg-destructive\/(\d+)\b/,
-    );
-    if (
-      destructiveTintMatch &&
-      Number(destructiveTintMatch[1]) <= 20 &&
-      /(?:^|[\s"'`])text-destructive(?=$|[\s"'`])/.test(line)
-    ) {
+    // Rule 3: Disallow bare `text-warning`, `text-success`, and `text-destructive`
+    // classes (including variant prefixes, `!` modifiers, and `/<N>` opacity
+    // modifiers) regardless of where the background class is declared.
+    const bareStatusTextRe =
+      /(?:^|[\s"'`])((?:[^\s"'`]*:)?!?text-(warning|success|destructive)(?:\/\d+)?!?)(?=$|[\s"'`])/g;
+    for (const match of line.matchAll(bareStatusTextRe)) {
       if (location in ALLOWED_EXCEPTIONS) {
         matchedAllowlistKeys.add(location);
       } else {
+        const token = match[1];
+        const status = match[2];
         fail(
           location,
-          `pairs tinted \`bg-destructive/${destructiveTintMatch[1]}\` with bare \`text-destructive\` — use \`text-destructive-tint-foreground\` (or \`text-destructive-text\`) for WCAG AA contrast`,
+          `disallowed status foreground token \`${token}\` — use \`text-${status}-text\` (full opacity) so light and dark surfaces meet WCAG 2.2 AA`,
+        );
+      }
+    }
+
+    // Rule 4: Disallow opacity modifiers on `text-(warning|success|destructive)-text/<N>`
+    // and removed `text-(warning|destructive)-tint-foreground` aliases.
+    const statusTextOpacityRe =
+      /(?:^|[\s"'`])((?:[^\s"'`]*:)?!?text-(warning|success|destructive)-text\/\d+!?)(?=$|[\s"'`])/g;
+    for (const match of line.matchAll(statusTextOpacityRe)) {
+      if (location in ALLOWED_EXCEPTIONS) {
+        matchedAllowlistKeys.add(location);
+      } else {
+        const token = match[1];
+        const status = match[2];
+        fail(
+          location,
+          `disallowed status text opacity modifier \`${token}\` — use full-opacity \`text-${status}-text\``,
+        );
+      }
+    }
+
+    const legacyTintAliasRe =
+      /(?:^|[\s"'`])((?:[^\s"'`]*:)?!?text-(warning|destructive)-tint-foreground(?:\/\d+)?!?)(?=$|[\s"'`])/g;
+    for (const match of line.matchAll(legacyTintAliasRe)) {
+      if (location in ALLOWED_EXCEPTIONS) {
+        matchedAllowlistKeys.add(location);
+      } else {
+        const token = match[1];
+        const status = match[2];
+        fail(
+          location,
+          `removed legacy alias \`${token}\` — use \`text-${status}-text\``,
         );
       }
     }
@@ -175,7 +209,7 @@ function main() {
     console.error(`\nContrast contract failed (${errors.length}):`);
     for (const e of errors) console.error(`- ${e}`);
     console.error(
-      "\nUse calibrated semantic tokens (`text-muted-foreground`, `text-warning-tint-foreground`, `text-destructive-tint-foreground`) so both Light and Dark themes pass WCAG 2.2 AA.",
+      "\nUse calibrated semantic tokens (`text-muted-foreground`, `text-warning-text`, `text-success-text`, `text-destructive-text`) so both Light and Dark themes pass WCAG 2.2 AA.",
     );
     process.exit(1);
   }

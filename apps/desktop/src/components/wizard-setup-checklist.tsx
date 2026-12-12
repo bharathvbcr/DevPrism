@@ -47,9 +47,9 @@ function SetupChip({
       <div
         className={cn(
           "mt-0.5 shrink-0",
-          state === "ready" && "text-success",
+          state === "ready" && "text-success-text",
           state === "loading" && "text-muted-foreground",
-          state === "error" && "text-destructive",
+          state === "error" && "text-destructive-text",
           state === "blocked" && "text-muted-foreground",
         )}
       >
@@ -68,7 +68,9 @@ function SetupChip({
         <div
           className={cn(
             "line-clamp-2 break-words text-[10px] leading-snug",
-            state === "error" ? "text-destructive" : "text-muted-foreground",
+            state === "error"
+              ? "text-destructive-text"
+              : "text-muted-foreground",
           )}
           title={detail}
         >

@@ -89,7 +89,7 @@ export function ApprovalModal({
         onEscapeKeyDown={(e) => e.preventDefault()}
       >
         <DialogHeader>
-          <DialogTitle className="flex items-center gap-2 text-warning">
+          <DialogTitle className="flex items-center gap-2 text-warning-text">
             <ShieldAlertIcon className="size-5 shrink-0" />
             Review Required
           </DialogTitle>
@@ -171,7 +171,7 @@ export function ApprovalModal({
             size="sm"
             onClick={handleReject}
             disabled={submitting}
-            className="text-destructive hover:bg-destructive/10 hover:text-destructive"
+            className="text-destructive-text hover:bg-destructive/10 hover:text-destructive-text"
           >
             <XCircleIcon className="mr-1.5 size-3.5" />
             Reject / Fallback

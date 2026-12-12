@@ -463,7 +463,9 @@ function ScratchForm({
               className="rounded-xl border-border/60 bg-card/30 text-sm focus-visible:bg-card/50"
             />
             {projectNameError && (
-              <p className="text-destructive text-xs">{projectNameError}</p>
+              <p className="text-destructive-text text-xs">
+                {projectNameError}
+              </p>
             )}
           </div>
 
@@ -531,7 +533,7 @@ function ScratchForm({
                             type="button"
                             aria-label={`Remove ${path.split(/[/\\]/).pop()}`}
                             onClick={() => handleRemoveAttachment(path)}
-                            className="flex size-6 shrink-0 items-center justify-center rounded-md text-muted-foreground transition-colors hover:bg-destructive/10 hover:text-destructive"
+                            className="flex size-6 shrink-0 items-center justify-center rounded-md text-muted-foreground transition-colors hover:bg-destructive/10 hover:text-destructive-text"
                           >
                             <XIcon className="size-3" />
                           </button>

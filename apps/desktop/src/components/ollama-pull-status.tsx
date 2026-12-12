@@ -78,13 +78,13 @@ export function OllamaPullStatus({
 
   if (progress?.error) {
     return (
-      <div className="mt-2 rounded-md border border-destructive/30 bg-destructive/10 px-2.5 py-1.5 text-[11px] text-destructive-tint-foreground">
+      <div className="mt-2 rounded-md border border-destructive/30 bg-destructive/10 px-2.5 py-1.5 text-[11px] text-destructive-text">
         <p>Pull failed: {progress.error}</p>
         {onRetry && (
           <button
             type="button"
             onClick={onRetry}
-            className="mt-1.5 font-medium text-destructive-tint-foreground underline underline-offset-2 hover:text-destructive-tint-foreground/80"
+            className="mt-1.5 font-medium text-destructive-text underline underline-offset-2 hover:opacity-80"
           >
             Try again
           </button>

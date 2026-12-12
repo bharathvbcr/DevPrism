@@ -1361,7 +1361,7 @@ export function ProjectPicker() {
                   return null;
                 }
                 return (
-                  <span className="text-[11px] text-warning leading-none">
+                  <span className="text-[11px] text-warning-text leading-none">
                     Not installed — this model may not load
                   </span>
                 );
@@ -2427,7 +2427,7 @@ function ProjectPreviewCard({
               <DropdownMenuSeparator />
               <DropdownMenuItem
                 onClick={onRemove}
-                className="text-destructive focus:text-destructive"
+                className="text-destructive-text focus:text-destructive-text"
               >
                 <Trash2Icon className="size-3.5" />
                 {projectDeleteKind(project.path) === "fsa"
@@ -2439,7 +2439,7 @@ function ProjectPreviewCard({
           <Button
             variant="ghost"
             size="icon"
-            className="size-7 border border-border/60 bg-background/90 text-foreground shadow-sm backdrop-blur-sm hover:bg-background hover:text-destructive"
+            className="size-7 border border-border/60 bg-background/90 text-foreground shadow-sm backdrop-blur-sm hover:bg-background hover:text-destructive-text"
             onClick={onRemove}
             aria-label={`Remove ${project.name}`}
           >
@@ -2617,7 +2617,7 @@ function SpaceNavButton({
           </DropdownMenuItem>
           <DropdownMenuItem
             onClick={onDelete}
-            className="text-destructive focus:text-destructive"
+            className="text-destructive-text focus:text-destructive-text"
           >
             <Trash2Icon className="size-3.5" />
             Delete space

@@ -288,7 +288,7 @@ export function VersionOverview({
                               <Button
                                 variant="ghost"
                                 size="icon"
-                                className="size-7 text-destructive hover:text-destructive"
+                                className="size-7 text-destructive-text hover:text-destructive-text"
                                 title="Delete"
                                 aria-label="Delete version"
                                 onClick={() => setConfirmDelete(v)}

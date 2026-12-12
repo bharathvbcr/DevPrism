@@ -175,7 +175,7 @@ export function ContextUsageIndicator({
       aria-label={usageLabel}
       className={cn(
         "flex min-w-0 max-w-[11rem] flex-col gap-0.5",
-        nearLimit && "text-warning",
+        nearLimit && "text-warning-text",
       )}
       title={usageLabel}
     >
@@ -207,7 +207,7 @@ export function ContextUsageIndicator({
         </div>
       )}
       {compactionWarning && (
-        <span className="truncate text-[9px] text-warning/90">
+        <span className="truncate text-[9px] text-warning-text">
           {compactionDetail
             ? `Older context compacted (${compactionDetail.used.toLocaleString()} / ${compactionDetail.limit.toLocaleString()} tokens)`
             : "Older context compacted"}
@@ -215,7 +215,7 @@ export function ContextUsageIndicator({
       )}
       {truncation && (
         <span
-          className="truncate text-[9px] text-warning/90"
+          className="truncate text-[9px] text-warning-text"
           title={truncation.dropped.join(", ")}
         >
           Dropped: {truncation.dropped.join(", ")}

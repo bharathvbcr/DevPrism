@@ -31,7 +31,7 @@ export function OllamaModelBadges({
           className={cn(
             badgeClass,
             "px-1 font-medium text-[9px] uppercase tracking-wide",
-            source === "heuristic" && "border-warning/40 text-warning",
+            source === "heuristic" && "border-warning/40 text-warning-text",
           )}
           role="img"
           aria-label={

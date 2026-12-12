@@ -38,10 +38,10 @@ function getFileIcon(path: string) {
     return <FileCodeIcon className="size-3.5 shrink-0 text-info" />;
   }
   if (path.endsWith(".tex")) {
-    return <FileCodeIcon className="size-3.5 shrink-0 text-success" />;
+    return <FileCodeIcon className="size-3.5 shrink-0 text-success-text" />;
   }
   if (path.endsWith(".bib")) {
-    return <FileTextIcon className="size-3.5 shrink-0 text-warning" />;
+    return <FileTextIcon className="size-3.5 shrink-0 text-warning-text" />;
   }
   return <FileTextIcon className="size-3.5 shrink-0 text-muted-foreground" />;
 }

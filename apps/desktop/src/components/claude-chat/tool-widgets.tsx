@@ -95,7 +95,7 @@ const StatusIcon: FC<{ result?: ContentBlock }> = ({ result }) => {
   if (result.is_error) {
     return (
       <AlertCircleIcon
-        className="size-3.5 text-destructive"
+        className="size-3.5 text-destructive-text"
         role="img"
         aria-label="Failed"
       />
@@ -103,7 +103,7 @@ const StatusIcon: FC<{ result?: ContentBlock }> = ({ result }) => {
   }
   return (
     <CheckIcon
-      className="size-3.5 text-success"
+      className="size-3.5 text-success-text"
       role="img"
       aria-label="Completed"
     />
@@ -188,10 +188,10 @@ const EditWidget: FC<{ input: any; result?: ContentBlock }> = ({
       </ToolRowButton>
       {expanded && input?.old_string && (
         <div className="border-border border-t px-3 py-2 font-mono text-xs">
-          <div className="mb-1 text-destructive">
+          <div className="mb-1 text-destructive-text">
             - {truncate(input.old_string, 200)}
           </div>
-          <div className="text-success">
+          <div className="text-success-text">
             + {truncate(input.new_string, 200)}
           </div>
         </div>
@@ -240,8 +240,8 @@ const BashWidget: FC<{
         onClick={() => setExpanded(!expanded)}
       >
         <StatusIcon result={result} />
-        <TerminalIcon className="size-3.5 shrink-0 text-success" />
-        <code className="min-w-0 truncate text-success text-xs">
+        <TerminalIcon className="size-3.5 shrink-0 text-success-text" />
+        <code className="min-w-0 truncate text-success-text text-xs">
           {prefix} {truncate(command, 80)}
         </code>
         {result && <DisclosureChevron expanded={expanded} />}
@@ -331,7 +331,7 @@ const CompileWidget: FC<{ input: any; result?: ContentBlock }> = ({
         <div className="max-h-48 overflow-auto border-border/50 border-t px-3 py-2">
           <pre
             className={`whitespace-pre-wrap font-mono text-xs ${
-              failed ? "text-destructive" : "text-muted-foreground"
+              failed ? "text-destructive-text" : "text-muted-foreground"
             }`}
           >
             {truncate(resultContent, 3000)}
@@ -378,7 +378,7 @@ export const ToolGroupWidget: FC<{
         onClick={() => setExpanded(!expanded)}
       >
         {allDone ? (
-          <CheckIcon className="size-3.5 shrink-0 text-success" />
+          <CheckIcon className="size-3.5 shrink-0 text-success-text" />
         ) : (
           <LoaderIcon className="size-3.5 shrink-0 animate-spin text-muted-foreground" />
         )}
@@ -866,7 +866,7 @@ const TodoWriteWidget: FC<{ input: any; result?: ContentBlock }> = ({
   const statusIcon = (status: string) => {
     switch (status) {
       case "completed":
-        return <CheckIcon className="size-3.5 text-success" />;
+        return <CheckIcon className="size-3.5 text-success-text" />;
       case "in_progress":
         return <ClockIcon className="size-3.5 animate-pulse text-blue-500" />;
       default:

@@ -110,7 +110,7 @@ export function CompilerSelect() {
       </Select>
 
       {isTexlive && notFound && (
-        <span className="px-1 text-destructive text-xs">
+        <span className="px-1 text-destructive-text text-xs">
           TeX Live not found
         </span>
       )}

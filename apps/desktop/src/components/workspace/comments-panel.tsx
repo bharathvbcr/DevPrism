@@ -60,7 +60,7 @@ export function CommentsHeader() {
         <MessageSquareIcon className="size-3" />
         <span>Comments</span>
         {openCount > 0 && (
-          <span className="rounded bg-warning/20 px-1.5 py-0.5 font-mono text-[10px] text-warning">
+          <span className="rounded bg-warning/20 px-1.5 py-0.5 font-mono text-[10px] text-warning-text">
             {openCount}
           </span>
         )}
@@ -685,7 +685,7 @@ function CommentRow({ comment, isFocused, isActive }: CommentRowProps) {
           <MessageSquareIcon
             className={cn(
               "size-3 shrink-0",
-              isClaude ? "text-ai" : "text-warning",
+              isClaude ? "text-ai" : "text-warning-text",
             )}
           />
         )}

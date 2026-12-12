@@ -535,12 +535,12 @@ export function BibliographyPanel() {
                   placeholder="smith2024"
                 />
                 {!keyValid && (
-                  <span className="text-[10px] text-destructive">
+                  <span className="text-[10px] text-destructive-text">
                     Only letters, digits, _ : - allowed
                   </span>
                 )}
                 {keyValid && keyDup && (
-                  <span className="text-[10px] text-destructive">
+                  <span className="text-[10px] text-destructive-text">
                     Key already exists in this file
                   </span>
                 )}
@@ -679,7 +679,7 @@ export function BibliographyPanel() {
               target file are skipped.
             </p>
             {pasteImportError && (
-              <p className="rounded-md border border-destructive/30 bg-destructive/10 px-2.5 py-1.5 text-destructive-tint-foreground text-xs">
+              <p className="rounded-md border border-destructive/30 bg-destructive/10 px-2.5 py-1.5 text-destructive-text text-xs">
                 {pasteImportError}
               </p>
             )}
@@ -766,7 +766,8 @@ function EntryEditor({
           variant={confirmDelete ? "destructive" : "ghost"}
           className={cn(
             "ml-auto h-7 text-xs",
-            !confirmDelete && "text-destructive hover:text-destructive",
+            !confirmDelete &&
+              "text-destructive-text hover:text-destructive-text",
           )}
           onClick={() => {
             if (confirmDelete) {

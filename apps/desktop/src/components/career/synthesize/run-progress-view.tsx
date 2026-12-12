@@ -319,7 +319,7 @@ export function RunProgressView({
 
       {(error || stageId === "error") && (
         <div className="border-border/50 border-b bg-destructive/5 px-3 py-2">
-          <p className="flex items-start gap-1.5 text-destructive text-xs">
+          <p className="flex items-start gap-1.5 text-destructive-text text-xs">
             <XCircleIcon className="mt-0.5 size-3.5 shrink-0" />
             <span>{error ?? stage?.detail ?? "Synthesis failed"}</span>
           </p>
@@ -388,7 +388,7 @@ export function RunProgressView({
                               active
                                 ? "font-medium text-foreground"
                                 : "text-muted-foreground",
-                              failed && "font-medium text-destructive",
+                              failed && "font-medium text-destructive-text",
                               !done && !active && !failed && "opacity-60",
                             )}
                           >
@@ -433,7 +433,7 @@ export function RunProgressView({
                               key={`${e.type}-${e.at}-${ei}`}
                               className={cn(
                                 "truncate text-[10px] text-muted-foreground",
-                                e.type === "error" && "text-destructive",
+                                e.type === "error" && "text-destructive-text",
                               )}
                             >
                               {formatEventLine(e)}
@@ -569,7 +569,7 @@ function StageStatusIcon({
 }) {
   if (failed) {
     return (
-      <XCircleIcon className="mt-0.5 size-3.5 shrink-0 text-destructive" />
+      <XCircleIcon className="mt-0.5 size-3.5 shrink-0 text-destructive-text" />
     );
   }
   if (active) {
@@ -579,7 +579,7 @@ function StageStatusIcon({
   }
   if (done) {
     return (
-      <CheckCircle2Icon className="mt-0.5 size-3.5 shrink-0 text-success" />
+      <CheckCircle2Icon className="mt-0.5 size-3.5 shrink-0 text-success-text" />
     );
   }
   return (
@@ -617,9 +617,9 @@ function BlockRewriteRows({
             {b.status === "active" ? (
               <Loader2Icon className="size-3 shrink-0 animate-spin text-primary" />
             ) : b.status === "done" ? (
-              <CheckCircle2Icon className="size-3 shrink-0 text-success" />
+              <CheckCircle2Icon className="size-3 shrink-0 text-success-text" />
             ) : b.status === "error" ? (
-              <AlertTriangleIcon className="size-3 shrink-0 text-warning" />
+              <AlertTriangleIcon className="size-3 shrink-0 text-warning-text" />
             ) : (
               <CircleIcon className="size-3 shrink-0 text-muted-foreground" />
             )}
@@ -635,7 +635,7 @@ function BlockRewriteRows({
               <Badge
                 key={`${b.blockId}-${label}`}
                 variant="outline"
-                className="border-warning/40 bg-warning/10 px-1 py-0 text-[9px] text-warning"
+                className="border-warning/40 bg-warning/10 px-1 py-0 text-[9px] text-warning-text"
               >
                 {label}
               </Badge>

@@ -121,7 +121,7 @@ export function MatchReportPanel({
               Compile verified
             </Badge>
           ) : (
-            <Badge variant="outline" className="gap-1 text-warning">
+            <Badge variant="outline" className="gap-1 text-warning-text">
               <AlertTriangleIcon className="size-3" />
               Compile needs review
             </Badge>
@@ -235,7 +235,7 @@ export function MatchReportPanel({
             )}
           </p>
           {report.critique.programmaticFlags.length > 0 && (
-            <ul className="space-y-1 text-warning text-xs">
+            <ul className="space-y-1 text-warning-text text-xs">
               {report.critique.programmaticFlags.map((f) => (
                 <li key={f}>• {f}</li>
               ))}
@@ -471,18 +471,24 @@ function CoverageHeatmap({ report }: { report: MatchReport }) {
         {rows.map((row) => {
           const level = coverageHeatLevel(row);
           return (
-            <span
+            <Badge
               key={row.skill}
               title={coverageHeatLabel(level)}
+              variant={
+                level === "selection"
+                  ? "success"
+                  : level === "uncovered"
+                    ? "warning"
+                    : "outline"
+              }
               className={cn(
-                "inline-flex items-center rounded-md px-2 py-0.5 font-medium text-[10px]",
-                level === "selection" && "bg-success/15 text-success",
-                level === "rewrite" && "bg-info/15 text-info",
-                level === "uncovered" && "bg-warning/15 text-warning",
+                "text-[10px]",
+                level === "rewrite" &&
+                  "border-transparent bg-info/15 text-info",
               )}
             >
               {row.skill}
-            </span>
+            </Badge>
           );
         })}
       </div>
@@ -771,7 +777,7 @@ export function AtsParsePanel({
         {warnings.length > 0 && (
           <Badge
             variant="outline"
-            className="border-warning/40 text-[9px] text-warning"
+            className="border-warning/40 text-[9px] text-warning-text"
           >
             {warnings.length} warning{warnings.length === 1 ? "" : "s"}
           </Badge>
@@ -808,11 +814,11 @@ export function AtsParsePanel({
           ]
             .map(([label, ok]) =>
               ok ? (
-                <span key={String(label)} className="text-success">
+                <span key={String(label)} className="text-success-text">
                   ✓ {label}{" "}
                 </span>
               ) : (
-                <span key={String(label)} className="text-destructive">
+                <span key={String(label)} className="text-destructive-text">
                   ✗ {label}{" "}
                 </span>
               ),
@@ -820,7 +826,7 @@ export function AtsParsePanel({
             .concat(
               contact.linkCount > 0
                 ? [
-                    <span key="links" className="text-success">
+                    <span key="links" className="text-success-text">
                       ✓ {contact.linkCount} link
                       {contact.linkCount === 1 ? "" : "s"}
                     </span>,
@@ -849,7 +855,7 @@ export function AtsParsePanel({
       {heatmap && heatmap.missingCriticalKeywords.length > 0 && (
         <p className="text-[11px]">
           <span className="font-medium">Critical keywords absent:</span>{" "}
-          <span className="text-destructive">
+          <span className="text-destructive-text">
             {heatmap.missingCriticalKeywords.join(", ")}
           </span>
         </p>
@@ -898,9 +904,9 @@ function GapStatusBadge({ status }: { status: GapCoverageStatus }) {
       variant="outline"
       className={cn(
         "text-[9px]",
-        status === "covered" && "border-success/40 text-success",
-        status === "weak" && "border-warning/40 text-warning",
-        status === "missing" && "border-destructive/40 text-destructive",
+        status === "covered" && "border-success/40 text-success-text",
+        status === "weak" && "border-warning/40 text-warning-text",
+        status === "missing" && "border-destructive/40 text-destructive-text",
       )}
     >
       {label}

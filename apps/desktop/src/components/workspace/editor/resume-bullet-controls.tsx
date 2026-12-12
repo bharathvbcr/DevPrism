@@ -47,10 +47,10 @@ export interface ResumeBulletControlsProps {
 }
 
 function scoreColor(score: number): string {
-  if (score >= 85) return "text-success";
+  if (score >= 85) return "text-success-text";
   if (score >= 65) return "text-info";
-  if (score >= 45) return "text-warning";
-  return "text-destructive";
+  if (score >= 45) return "text-warning-text";
+  return "text-destructive-text";
 }
 
 export function ResumeBulletControls({
@@ -167,8 +167,8 @@ export function ResumeBulletControls({
                 className={cn(
                   "rounded-full px-2 py-0.5 text-[10px] leading-snug",
                   clickable
-                    ? "bg-warning/10 text-warning hover:bg-warning/20"
-                    : "text-warning",
+                    ? "bg-warning/10 text-warning-text hover:bg-warning/20"
+                    : "text-warning-text",
                   clickable &&
                     "cursor-pointer focus-visible:ring-2 focus-visible:ring-ring/50",
                   !clickable && "cursor-default",
@@ -300,7 +300,7 @@ export function ResumeBulletControls({
                 >
                   <span className="text-foreground">{item.index}.</span>{" "}
                   {item.preview}
-                  <span className="text-warning">
+                  <span className="text-warning-text">
                     {" "}
                     — {item.issues.map(formatBulletIssue).join(", ")}
                   </span>

@@ -2810,7 +2810,7 @@ export function LatexEditor() {
                 </button>
                 <button
                   onClick={rejectCurrentChunk}
-                  className="rounded p-0.5 text-destructive transition-colors hover:bg-destructive/10"
+                  className="rounded p-0.5 text-destructive-text transition-colors hover:bg-destructive/10"
                   title="Reject this change"
                   aria-label="Reject this change"
                 >

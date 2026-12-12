@@ -310,7 +310,7 @@ export function ResumeImportWizard({
               </div>
             )}
             {error && (
-              <p className="text-destructive text-xs" role="alert">
+              <p className="text-destructive-text text-xs" role="alert">
                 {error}
               </p>
             )}

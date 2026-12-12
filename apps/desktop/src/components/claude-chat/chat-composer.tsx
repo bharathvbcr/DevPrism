@@ -2218,7 +2218,7 @@ const ChatComposerInner: FC<{ isOpen?: boolean }> = ({ isOpen }) => {
                           </button>
                           <button
                             type="button"
-                            className="flex size-6 items-center justify-center rounded-md text-muted-foreground transition-colors hover:bg-destructive/10 hover:text-destructive focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                            className="flex size-6 items-center justify-center rounded-md text-muted-foreground transition-colors hover:bg-destructive/10 hover:text-destructive-text focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
                             aria-label={`Delete ${displayName}`}
                             title="Delete provider"
                             disabled={!!deletingProviderId}
@@ -2394,7 +2394,7 @@ const ChatComposerInner: FC<{ isOpen?: boolean }> = ({ isOpen }) => {
                             </div>
                           )}
                           {ollamaModelsError && (
-                            <div className="px-3 py-2 text-destructive text-xs leading-relaxed">
+                            <div className="px-3 py-2 text-destructive-text text-xs leading-relaxed">
                               {ollamaModelsError}
                             </div>
                           )}
@@ -2588,7 +2588,7 @@ const ChatComposerInner: FC<{ isOpen?: boolean }> = ({ isOpen }) => {
                             </button>
                           ))}
                           {providerModelError && (
-                            <div className="px-3 py-1 text-warning text-xs">
+                            <div className="px-3 py-1 text-warning-text text-xs">
                               {providerModelError}
                             </div>
                           )}
@@ -2851,7 +2851,7 @@ const ChatComposerInner: FC<{ isOpen?: boolean }> = ({ isOpen }) => {
                   <button
                     type="button"
                     aria-label="Remove queued guidance"
-                    className="flex size-6 shrink-0 items-center justify-center rounded-md text-muted-foreground transition-colors hover:bg-destructive/10 hover:text-destructive"
+                    className="flex size-6 shrink-0 items-center justify-center rounded-md text-muted-foreground transition-colors hover:bg-destructive/10 hover:text-destructive-text"
                     onClick={() => {
                       void cleanupTemporaryFilePaths(
                         guidance.contextOverride?.temporaryFilePaths,
@@ -2961,19 +2961,19 @@ const ChatComposerInner: FC<{ isOpen?: boolean }> = ({ isOpen }) => {
         )}
 
         {imageCompatibilityError && (
-          <div className="mx-1 mb-1 rounded-lg border border-destructive/30 bg-destructive/8 px-2.5 py-1.5 text-destructive-tint-foreground text-xs leading-relaxed">
+          <div className="mx-1 mb-1 rounded-lg border border-destructive/30 bg-destructive/8 px-2.5 py-1.5 text-destructive-text text-xs leading-relaxed">
             {imageCompatibilityError}
           </div>
         )}
         {isNativeOllama && (ollamaStatusError || ollamaModelsError) && (
-          <div className="mx-1 mb-1 flex items-start gap-2 rounded-lg border border-destructive/30 bg-destructive/8 px-2.5 py-1.5 text-destructive-tint-foreground text-xs leading-relaxed">
+          <div className="mx-1 mb-1 flex items-start gap-2 rounded-lg border border-destructive/30 bg-destructive/8 px-2.5 py-1.5 text-destructive-text text-xs leading-relaxed">
             <span className="min-w-0 flex-1">
               {ollamaStatusError || ollamaModelsError}
             </span>
             <button
               type="button"
               aria-label="Retry loading Ollama models"
-              className="inline-flex shrink-0 items-center gap-1 underline underline-offset-2 hover:text-destructive-tint-foreground/80"
+              className="inline-flex shrink-0 items-center gap-1 underline underline-offset-2 hover:opacity-80"
               onClick={() => refreshOllamaModels()}
             >
               <RefreshCwIcon className="size-3" aria-hidden />
@@ -2987,7 +2987,7 @@ const ChatComposerInner: FC<{ isOpen?: boolean }> = ({ isOpen }) => {
               "mx-1 mb-1 rounded-lg border px-2.5 py-1.5 text-xs leading-relaxed",
               chatOnlyMode
                 ? "border-info/30 bg-info/8 text-info"
-                : "border-warning/30 bg-warning/8 text-warning",
+                : "border-warning/30 bg-warning/8 text-warning-text",
             )}
           >
             {chatOnlyMode && (
@@ -3084,7 +3084,7 @@ const ChatComposerInner: FC<{ isOpen?: boolean }> = ({ isOpen }) => {
                 className={cn(
                   "size-9 shrink-0 rounded-full transition-all",
                   isStreaming && !hasInput
-                    ? "border-destructive/40 text-destructive hover:bg-destructive/10 hover:text-destructive"
+                    ? "border-destructive/40 text-destructive-text hover:bg-destructive/10 hover:text-destructive-text"
                     : hasInput
                       ? "shadow-sm"
                       : "opacity-50",

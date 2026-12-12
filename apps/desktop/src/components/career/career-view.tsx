@@ -206,13 +206,13 @@ export function CareerView() {
     return (
       <div className="flex h-full flex-col bg-background text-foreground">
         <CareerHeader onBack={closeCareer} />
-        <div className="mx-auto max-w-lg p-8">
+        <main className="mx-auto max-w-lg p-8">
           <InlineBanner
             kind="info"
             title="Desktop required"
             message="The Career database uses local SQLite and is only available in the DevPrism desktop app."
           />
-        </div>
+        </main>
       </div>
     );
   }
@@ -234,7 +234,7 @@ export function CareerView() {
           </div>
         </div>
       )}
-      <div className="flex min-h-0 flex-1 flex-col px-5 pb-5">
+      <main className="flex min-h-0 flex-1 flex-col px-5 pb-5">
         {error && (
           <InlineBanner
             className="mb-3"
@@ -289,7 +289,7 @@ export function CareerView() {
             <CareerSynthesizeTab />
           </TabsContent>
         </Tabs>
-      </div>
+      </main>
     </div>
   );
 }

@@ -1,8 +1,9 @@
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useId, useMemo, useState } from "react";
 import { invoke } from "@tauri-apps/api/core";
 import {
   AlertCircleIcon,
   CheckCircle2Icon,
+  ChevronDownIcon,
   CircleIcon,
   Loader2Icon,
 } from "lucide-react";
@@ -11,6 +12,7 @@ import { useClaudeSetupStore } from "@/stores/claude-setup-store";
 import { useUvSetupStore } from "@/stores/uv-setup-store";
 import { useSettingsStore } from "@/stores/settings-store";
 import { isNativeBackend } from "@/lib/agent-backend";
+import { isTauri } from "@/lib/runtime/is-tauri";
 import { cn } from "@/lib/utils";
 
 interface SkillsStatus {
@@ -117,8 +119,15 @@ export function WizardSetupChecklist({
 
   const [skillsStatus, setSkillsStatus] = useState<SkillsStatus | null>(null);
   const [skillsChecking, setSkillsChecking] = useState(true);
+  const [showOptionalTools, setShowOptionalTools] = useState(false);
+  const optionalToolsId = useId();
 
   const checkSkills = useCallback(async () => {
+    if (!isTauri()) {
+      setSkillsStatus(null);
+      setSkillsChecking(false);
+      return;
+    }
     setSkillsChecking(true);
     try {
       const status = await invoke<SkillsStatus>("check_skills_installed", {
@@ -146,8 +155,15 @@ export function WizardSetupChecklist({
   const needsUvSetup = !isUvReady;
   const allReady = (isNative || isClaudeReady) && isUvReady;
 
-  const items = useMemo(() => {
-    const list: Array<{
+  const { requiredItems, optionalItems } = useMemo(() => {
+    const required: Array<{
+      key: string;
+      state: ItemState;
+      label: string;
+      detail: string;
+      action?: { label: string; onClick: () => void; loading?: boolean };
+    }> = [];
+    const optional: Array<{
       key: string;
       state: ItemState;
       label: string;
@@ -156,7 +172,7 @@ export function WizardSetupChecklist({
     }> = [];
 
     if (!isNative) {
-      list.push({
+      required.push({
         key: "claude",
         state:
           isClaudeInstalling || claudeStatus === "checking"
@@ -185,7 +201,7 @@ export function WizardSetupChecklist({
       });
     }
 
-    list.push({
+    required.push({
       key: "uv",
       state:
         isUvInstalling || uvStatus === "checking"
@@ -214,7 +230,7 @@ export function WizardSetupChecklist({
     });
 
     if (!skillsChecking && !isSkillsReady) {
-      list.push({
+      optional.push({
         key: "skills",
         state: "blocked",
         label: "Scientific skills",
@@ -222,7 +238,7 @@ export function WizardSetupChecklist({
       });
     }
 
-    return list;
+    return { requiredItems: required, optionalItems: optional };
   }, [
     checkClaude,
     claudeError,
@@ -277,7 +293,7 @@ export function WizardSetupChecklist({
         )}
       </div>
       <div className="grid gap-2 sm:grid-cols-2">
-        {items.map((item) => (
+        {requiredItems.map((item) => (
           <SetupChip
             key={item.key}
             state={item.state}
@@ -287,6 +303,44 @@ export function WizardSetupChecklist({
           />
         ))}
       </div>
+      {optionalItems.length > 0 && (
+        <div className="mt-2">
+          <button
+            type="button"
+            aria-expanded={showOptionalTools}
+            aria-controls={optionalToolsId}
+            onClick={() => setShowOptionalTools((prev) => !prev)}
+            className="inline-flex items-center gap-1 rounded-md px-1 py-0.5 font-medium text-muted-foreground text-xs transition-colors hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+          >
+            <ChevronDownIcon
+              className={cn(
+                "size-3.5 transition-transform duration-200",
+                showOptionalTools && "rotate-180",
+              )}
+              aria-hidden="true"
+            />
+            {showOptionalTools
+              ? "Hide optional tools"
+              : `Show optional tools (${optionalItems.length})`}
+          </button>
+          {showOptionalTools && (
+            <div
+              id={optionalToolsId}
+              className="mt-2 grid gap-2 sm:grid-cols-2"
+            >
+              {optionalItems.map((item) => (
+                <SetupChip
+                  key={item.key}
+                  state={item.state}
+                  label={item.label}
+                  detail={item.detail}
+                  action={item.action}
+                />
+              ))}
+            </div>
+          )}
+        </div>
+      )}
     </div>
   );
 }

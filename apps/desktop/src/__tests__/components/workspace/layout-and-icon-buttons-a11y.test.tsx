@@ -11,7 +11,8 @@ vi.mock("@tauri-apps/api/event", () => ({
 }));
 
 // Lightweight child stubs for WorkspaceLayout so we can assert all 3 resize handles cleanly
-vi.mock("@/components/workspace/sidebar", () => ({
+vi.mock("@/components/workspace/sidebar", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@/components/workspace/sidebar")>()),
   Sidebar: () => <div data-testid="mock-sidebar" />,
 }));
 vi.mock("@/components/workspace/editor-tab-strip", () => ({

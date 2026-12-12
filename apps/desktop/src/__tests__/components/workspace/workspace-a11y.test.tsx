@@ -115,7 +115,7 @@ describe("Workspace Components Accessibility", () => {
       autoCompile: true,
       pdfDarkMode: false,
       aiCompileAssist: false,
-      nativeAgentEnabled: false,
+      agentBackend: "claude-code",
     });
     useDocumentStore.setState({
       projectRoot: "/mock/project",

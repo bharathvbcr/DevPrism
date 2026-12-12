@@ -11,7 +11,7 @@ describe("WizardSetupChecklist", () => {
     vi.clearAllMocks();
 
     useSettingsStore.setState({
-      nativeAgentEnabled: false,
+      agentBackend: "claude-code",
     });
 
     useClaudeSetupStore.setState({

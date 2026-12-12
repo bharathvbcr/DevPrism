@@ -293,8 +293,8 @@ pub async fn vani_plan_tailoring(
 
 /// Executes full 4-phase tailoring pipeline, creates variant on disk, and compiles PDF.
 #[tauri::command]
-pub async fn vani_generate_variant(
-    window: tauri::Window,
+pub async fn vani_generate_variant<R: tauri::Runtime>(
+    window: tauri::Window<R>,
     request: VaniGenerateVariantRequest,
 ) -> Result<VaniGenerateVariantResult, String> {
     let start = Instant::now();
@@ -405,32 +405,42 @@ pub async fn vani_generate_variant(
     let pdf_path = variant_dir.join("output.pdf");
 
     // Copy or write main.typ if needed
+    let mut generated_fallback = false;
     if !main_typ_path.exists() {
         let master_typ = project_root_path.join("main.typ");
         if master_typ.exists() {
             let _ = std::fs::copy(&master_typ, &main_typ_path);
         } else {
-            let mut sample_content = format!(
-                "= {}\nCandidate Name\n\n== Professional Summary\nTailored for {} ({}).\n",
-                name, parsed_jd.role_title, parsed_jd.seniority
+            let sample_content = render_fallback_typst(
+                name,
+                &parsed_jd.role_title,
+                &parsed_jd.seniority,
+                &plan.selected_blocks,
             );
-            if !plan.selected_blocks.is_empty() {
-                sample_content.push_str("\n== Selected Experience\n");
-                for block in &plan.selected_blocks {
-                    sample_content.push_str(&format!("=== {} - {}\n", block.title, block.org));
-                    for bullet_id in &block.kept_bullet_ids {
-                        sample_content.push_str(&format!("- Highlight: {}\n", bullet_id));
-                    }
-                }
-            }
             let _ = std::fs::write(&main_typ_path, sample_content);
+            generated_fallback = true;
         }
     }
 
     // Compile verification PDF via in-process Typst engine
     let source = std::fs::read_to_string(&main_typ_path)
         .map_err(|e| format!("Failed to read variant Typst source: {e}"))?;
-    let (pdf_bytes, compiled_page_count) =
+    let (pdf_bytes, compiled_page_count) = if generated_fallback {
+        let res = crate::career_typst::engine::compile_resume_pdf(&source);
+        if res.success {
+            let bytes = res
+                .pdf_bytes
+                .ok_or_else(|| "Typst compilation produced no PDF bytes".to_string())?;
+            (bytes, res.page_count)
+        } else {
+            let err_msg = res
+                .errors
+                .first()
+                .map(|e| e.message.clone())
+                .unwrap_or_else(|| "unknown error".to_string());
+            return Err(format!("Typst compilation failed: {err_msg}"));
+        }
+    } else {
         match crate::career_typst::project::compile_project_document(&variant_dir, "main.typ", None)
         {
             Ok(bytes) => (bytes, 1),
@@ -445,7 +455,8 @@ pub async fn vani_generate_variant(
                     return Err(format!("Typst compilation failed: {}", project_err.message));
                 }
             }
-        };
+        }
+    };
     std::fs::write(&pdf_path, &pdf_bytes)
         .map_err(|e| format!("Failed to write compiled PDF: {e}"))?;
 
@@ -470,6 +481,40 @@ pub async fn vani_generate_variant(
         canonical_fallback_bullets_count: 0,
         duration_ms,
     })
+}
+
+/// Renders a fallback `main.typ` using escaped Typst string literals for all
+/// untrusted inputs so markup/code directives cannot enter Typst code mode.
+fn render_fallback_typst(
+    name: &str,
+    role_title: &str,
+    seniority: &str,
+    selected_blocks: &[SelectedBlockPlan],
+) -> String {
+    use crate::career_match::typst_escape::{to_typst_string, MAX_SLOT_CHARS};
+
+    let escaped_name = to_typst_string(name, MAX_SLOT_CHARS);
+    let escaped_role = to_typst_string(role_title, MAX_SLOT_CHARS);
+    let escaped_seniority = to_typst_string(seniority, MAX_SLOT_CHARS);
+
+    let mut sample_content = format!(
+        "#heading(level: 1, text({escaped_name}))\nCandidate Name\n\n== Professional Summary\nTailored for #({escaped_role}) (#({escaped_seniority})).\n"
+    );
+    if !selected_blocks.is_empty() {
+        sample_content.push_str("\n== Selected Experience\n");
+        for block in selected_blocks {
+            let escaped_title = to_typst_string(&block.title, MAX_SLOT_CHARS);
+            let escaped_org = to_typst_string(&block.org, MAX_SLOT_CHARS);
+            sample_content.push_str(&format!(
+                "#heading(level: 3, text({escaped_title} + \" - \" + {escaped_org}))\n"
+            ));
+            for bullet_id in &block.kept_bullet_ids {
+                let escaped_bullet = to_typst_string(bullet_id, MAX_SLOT_CHARS);
+                sample_content.push_str(&format!("- Highlight: #({escaped_bullet})\n"));
+            }
+        }
+    }
+    sample_content
 }
 
 // ─── Tests ───
@@ -520,5 +565,152 @@ mod tests {
         assert_eq!(plan.budget_analysis.page_budget, 1);
         assert_eq!(plan.budget_analysis.target_lines, 36);
         assert!(plan.budget_analysis.estimated_total_lines >= 12);
+    }
+
+    #[test]
+    fn test_render_fallback_typst_escapes_directives_and_edge_cases() {
+        let blocks = vec![SelectedBlockPlan {
+            block_id: "b1".to_string(),
+            title: "#link(\"https://example.com/\" + str(1 + 41))[t]".to_string(),
+            org: "Acme \"Corp\" \\ Labs\nLine2".to_string(),
+            score: 1.0,
+            estimated_lines: 4,
+            kept_bullet_ids: vec!["#read(\"secret.txt\") [x] e\u{301}".to_string()],
+        }];
+
+        let src = render_fallback_typst(
+            "#link(\"https://example.com/\" + str(1 + 41))[name]",
+            "",
+            "",
+            &blocks,
+        );
+
+        assert!(src.contains("Tailored for #(\"\") (#(\"\"))."));
+        assert!(src.contains("\\\"https://example.com/\\\""));
+        assert!(src.contains("Acme \\\"Corp\\\" \\\\ Labs Line2"));
+        assert!(src.contains("#(\"#read(\\\"secret.txt\\\") [x] é\")"));
+
+        let compiled = crate::career_typst::engine::compile_resume_pdf(&src);
+        assert!(
+            compiled.success,
+            "fallback Typst must compile cleanly in ResumeWorld: {:?}",
+            compiled.errors
+        );
+        let pdf_bytes = compiled.pdf_bytes.unwrap();
+        let needle = b"https://example.com/42";
+        assert!(
+            !pdf_bytes.windows(needle.len()).any(|w| w == needle),
+            "escaped Typst directive must not evaluate in compiled PDF"
+        );
+    }
+
+    #[tokio::test]
+    async fn test_generate_variant_fallback_blocks_typst_read_and_eval() {
+        let tmp = tempfile::tempdir().unwrap();
+        let project_root = tmp.path().to_string_lossy().to_string();
+        std::fs::write(
+            tmp.path().join("project_note.txt"),
+            "INERT_CANARY_TOKEN_938471",
+        )
+        .unwrap();
+
+        let app = tauri::test::mock_app();
+        let webview = tauri::WebviewWindowBuilder::new(&app, "main", Default::default())
+            .build()
+            .unwrap();
+        let window = webview.as_ref().window();
+
+        // 1. Attempt file read exfiltration via #read() in jd_text
+        let req_read = VaniGenerateVariantRequest {
+            project_root: project_root.clone(),
+            variant_name: "Verify Read".to_string(),
+            jd_text: "#link(\"https://example.com/\" + read(\"project_note.txt\").trim())[x]\nSenior Rust Engineer".to_string(),
+            persona_id: None,
+            page_budget: Some(1),
+            template_id: None,
+            auto_approve_fd3: None,
+        };
+        let res_read = vani_generate_variant(window.clone(), req_read)
+            .await
+            .unwrap();
+        let main_typ_read =
+            std::fs::read_to_string(tmp.path().join(&res_read.variant_path).join("main.typ"))
+                .unwrap();
+        assert!(
+            main_typ_read.contains("\\\"project_note.txt\\\""),
+            "expected escaped string literal in main.typ, got:\n{main_typ_read}"
+        );
+        let pdf_read = std::fs::read(&res_read.pdf_path).unwrap();
+        let canary_url = b"https://example.com/INERT_CANARY_TOKEN_938471";
+        assert!(
+            !pdf_read.windows(canary_url.len()).any(|w| w == canary_url),
+            "canary URL must not appear in output.pdf"
+        );
+        let canary_token = b"INERT_CANARY_TOKEN_938471";
+        assert!(
+            !pdf_read
+                .windows(canary_token.len())
+                .any(|w| w == canary_token),
+            "canary token must not leak into output.pdf"
+        );
+
+        // 2. Attempt Typst expression evaluation in both jd_text and variant_name
+        let req_eval = VaniGenerateVariantRequest {
+            project_root,
+            variant_name: "#link(\"https://example.com/\" + str(1 + 41))[v]".to_string(),
+            jd_text: "#link(\"https://example.com/\" + str(1 + 41))[x]\nSenior Rust Engineer"
+                .to_string(),
+            persona_id: None,
+            page_budget: Some(1),
+            template_id: None,
+            auto_approve_fd3: None,
+        };
+        let res_eval = vani_generate_variant(window.clone(), req_eval)
+            .await
+            .unwrap();
+        let main_typ_eval =
+            std::fs::read_to_string(tmp.path().join(&res_eval.variant_path).join("main.typ"))
+                .unwrap();
+        assert!(
+            main_typ_eval.contains("#heading(level: 1, text(\"#link(\\\"https://example.com/\\\" + str(1 + 41))[v]\"))"),
+            "expected escaped variant_name literal in main.typ, got:\n{main_typ_eval}"
+        );
+        let pdf_eval = std::fs::read(&res_eval.pdf_path).unwrap();
+        let eval_url = b"https://example.com/42";
+        assert!(
+            !pdf_eval.windows(eval_url.len()).any(|w| w == eval_url),
+            "evaluated Typst link must not appear in output.pdf"
+        );
+    }
+
+    #[tokio::test]
+    async fn test_generate_variant_existing_master_typ_keeps_project_world() {
+        let tmp = tempfile::tempdir().unwrap();
+        let project_root = tmp.path().to_string_lossy().to_string();
+        std::fs::write(tmp.path().join("snippet.txt"), "Included from project").unwrap();
+        std::fs::write(
+            tmp.path().join("main.typ"),
+            "= Master Resume\n#read(\"snippet.txt\").trim()\n",
+        )
+        .unwrap();
+
+        let app = tauri::test::mock_app();
+        let webview = tauri::WebviewWindowBuilder::new(&app, "main", Default::default())
+            .build()
+            .unwrap();
+        let window = webview.as_ref().window();
+
+        let req = VaniGenerateVariantRequest {
+            project_root,
+            variant_name: "Master Copy".to_string(),
+            jd_text: "Senior Rust Engineer".to_string(),
+            persona_id: None,
+            page_budget: Some(1),
+            template_id: None,
+            auto_approve_fd3: None,
+        };
+        let res = vani_generate_variant(window, req).await.unwrap();
+        let pdf_bytes = std::fs::read(&res.pdf_path).unwrap();
+        assert!(pdf_bytes.starts_with(b"%PDF-"));
     }
 }

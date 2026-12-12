@@ -6,6 +6,7 @@ import {
   type ClaudeStreamMessage,
 } from "@/stores/claude-chat-store";
 import { useSettingsStore } from "@/stores/settings-store";
+import { isNativeBackend } from "@/lib/agent-backend";
 import { cn } from "@/lib/utils";
 
 // Fallback only: old persisted histories predate the structured
@@ -96,7 +97,8 @@ export function ContextUsageIndicator({
    */
   modelContextLength?: number | null;
 }) {
-  const nativeAgentEnabled = useSettingsStore((s) => s.nativeAgentEnabled);
+  const agentBackend = useSettingsStore((s) => s.agentBackend);
+  const isNative = isNativeBackend(agentBackend);
   const numCtxSetting = useSettingsStore((s) => s.nativeNumCtx);
   const messages = useClaudeChatStore((s) => s.messages);
   const isStreaming = useClaudeChatStore((s) => s.isStreaming);
@@ -137,13 +139,13 @@ export function ContextUsageIndicator({
   );
 
   const modelCapped =
-    nativeAgentEnabled &&
+    isNative &&
     modelContextLength != null &&
     modelContextLength > 0 &&
     modelContextLength < numCtxSetting;
   // Native (Ollama) path: min(configured num_ctx, model's real window).
   // Claude path: the CLI's models share a ~200k window.
-  const numCtx = nativeAgentEnabled
+  const numCtx = isNative
     ? modelCapped
       ? modelContextLength
       : numCtxSetting

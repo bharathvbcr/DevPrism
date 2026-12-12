@@ -49,7 +49,7 @@ describe("inlineEditChatPrompt", () => {
 describe("canUseDirectInlineTransform", () => {
   beforeEach(() => {
     useSettingsStore.setState({
-      nativeAgentEnabled: false,
+      agentBackend: "claude-code",
       aiAssistEnabled: true,
     });
     useClaudeChatStore.setState({

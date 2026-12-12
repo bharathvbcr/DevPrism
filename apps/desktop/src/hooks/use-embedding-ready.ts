@@ -1,5 +1,6 @@
 import { useMemo } from "react";
 import { useSettingsStore } from "@/stores/settings-store";
+import { isNativeBackend } from "@/lib/agent-backend";
 import { useClaudeSetupStore } from "@/stores/claude-setup-store";
 import { getOllamaBaseUrl, resolveOllamaCredential } from "@/lib/ollama";
 import { useOllamaStatus } from "@/hooks/use-ollama-status";
@@ -7,7 +8,7 @@ import { useOllamaStatus } from "@/hooks/use-ollama-status";
 /** Whether local embedding models are available for semantic search. */
 export function useEmbeddingReady(pollMs = 45_000) {
   const aiSemanticSearch = useSettingsStore((s) => s.aiSemanticSearch);
-  const nativeAgentEnabled = useSettingsStore((s) => s.nativeAgentEnabled);
+  const agentBackend = useSettingsStore((s) => s.agentBackend);
   const openAiCredentials = useClaudeSetupStore((s) => s.openAiCredentials);
 
   const baseUrl = useMemo(
@@ -15,7 +16,7 @@ export function useEmbeddingReady(pollMs = 45_000) {
     [openAiCredentials],
   );
 
-  const enabled = aiSemanticSearch && nativeAgentEnabled;
+  const enabled = aiSemanticSearch && isNativeBackend(agentBackend);
   const { status, loading, refresh } = useOllamaStatus(
     baseUrl,
     enabled,

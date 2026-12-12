@@ -88,6 +88,7 @@ function findSourceSpan(
   return null;
 }
 import { useSettingsStore } from "@/stores/settings-store";
+import { isNativeBackend } from "@/lib/agent-backend";
 import {
   canUseAiAssist,
   explainCompileErrorsStream,
@@ -388,7 +389,8 @@ export function PdfPreview() {
   );
   const [explainingCompile, setExplainingCompile] = useState(false);
   const aiCompileAssist = useSettingsStore((s) => s.aiCompileAssist);
-  const nativeAgentEnabled = useSettingsStore((s) => s.nativeAgentEnabled);
+  const agentBackend = useSettingsStore((s) => s.agentBackend);
+  const isNative = isNativeBackend(agentBackend);
   const aiSummarize = useSettingsStore((s) => s.aiSummarize);
   const aiVisionCaption = useSettingsStore((s) => s.aiVisionCaption);
   const [pageSummary, setPageSummary] = useState<string | null>(null);
@@ -1509,7 +1511,7 @@ export function PdfPreview() {
               </div>
             )}
             <div className="mt-3 flex flex-wrap items-center gap-2">
-              {(aiCompileAssist || nativeAgentEnabled) && canUseAiAssist() && (
+              {(aiCompileAssist || isNative) && canUseAiAssist() && (
                 <Button
                   variant="default"
                   size="sm"
@@ -1520,7 +1522,7 @@ export function PdfPreview() {
                   Fix with AI
                 </Button>
               )}
-              {(aiCompileAssist || nativeAgentEnabled) && canUseAiAssist() && (
+              {(aiCompileAssist || isNative) && canUseAiAssist() && (
                 <Button
                   variant="outline"
                   size="sm"
@@ -1533,7 +1535,7 @@ export function PdfPreview() {
                   ) : (
                     <SparklesIcon className="size-3.5" />
                   )}
-                  {nativeAgentEnabled ? "Explain (local)" : "Explain with AI"}
+                  {isNative ? "Explain (local)" : "Explain with AI"}
                 </Button>
               )}
               <Button
@@ -1672,7 +1674,7 @@ export function PdfPreview() {
             )}
 
             <div className="mt-2.5 flex flex-wrap items-center gap-1.5 border-border/50 border-t pt-1">
-              {(aiCompileAssist || nativeAgentEnabled) && canUseAiAssist() && (
+              {(aiCompileAssist || isNative) && canUseAiAssist() && (
                 <Button
                   variant="default"
                   size="sm"
@@ -1683,7 +1685,7 @@ export function PdfPreview() {
                   Fix with AI
                 </Button>
               )}
-              {(aiCompileAssist || nativeAgentEnabled) && canUseAiAssist() && (
+              {(aiCompileAssist || isNative) && canUseAiAssist() && (
                 <Button
                   variant="outline"
                   size="sm"
@@ -1696,7 +1698,7 @@ export function PdfPreview() {
                   ) : (
                     <SparklesIcon className="size-3" />
                   )}
-                  {nativeAgentEnabled ? "Explain" : "Explain AI"}
+                  {isNative ? "Explain" : "Explain AI"}
                 </Button>
               )}
               <Button

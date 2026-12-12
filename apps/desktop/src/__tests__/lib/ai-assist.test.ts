@@ -30,7 +30,7 @@ vi.mock("@/stores/settings-store", () => ({
   useSettingsStore: {
     getState: vi.fn(() => ({
       aiAssistEnabled: true,
-      nativeAgentEnabled: false,
+      agentBackend: "claude-code",
       nativeNumCtx: null,
       nativeTemperature: null,
       nativeOllamaModel: null,
@@ -88,7 +88,7 @@ describe("resolveAiProvider CLI backends", () => {
     } as never);
     vi.mocked(useSettingsStore.getState).mockReturnValue({
       aiAssistEnabled: true,
-      nativeAgentEnabled: true,
+      agentBackend: "native-ollama",
       nativeNumCtx: null,
       nativeTemperature: null,
       nativeOllamaModel: "llama3.2",

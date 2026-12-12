@@ -10,6 +10,7 @@ import { Button } from "@/components/ui/button";
 import { useClaudeSetupStore } from "@/stores/claude-setup-store";
 import { useUvSetupStore } from "@/stores/uv-setup-store";
 import { useSettingsStore } from "@/stores/settings-store";
+import { isNativeBackend } from "@/lib/agent-backend";
 import { cn } from "@/lib/utils";
 
 interface SkillsStatus {
@@ -100,7 +101,8 @@ export function WizardSetupChecklist({
   className?: string;
   onOpenSettings?: () => void;
 }) {
-  const nativeAgentEnabled = useSettingsStore((s) => s.nativeAgentEnabled);
+  const agentBackend = useSettingsStore((s) => s.agentBackend);
+  const isNative = isNativeBackend(agentBackend);
   const claudeStatus = useClaudeSetupStore((s) => s.status);
   const claudeError = useClaudeSetupStore((s) => s.error);
   const isClaudeInstalling = useClaudeSetupStore((s) => s.isInstalling);
@@ -140,9 +142,9 @@ export function WizardSetupChecklist({
   const isUvReady = uvStatus === "ready";
   const isSkillsReady = Boolean(skillsStatus?.installed);
 
-  const needsAiSetup = !nativeAgentEnabled && !isClaudeReady;
+  const needsAiSetup = !isNative && !isClaudeReady;
   const needsUvSetup = !isUvReady;
-  const allReady = (nativeAgentEnabled || isClaudeReady) && isUvReady;
+  const allReady = (isNative || isClaudeReady) && isUvReady;
 
   const items = useMemo(() => {
     const list: Array<{
@@ -153,7 +155,7 @@ export function WizardSetupChecklist({
       action?: { label: string; onClick: () => void; loading?: boolean };
     }> = [];
 
-    if (!nativeAgentEnabled) {
+    if (!isNative) {
       list.push({
         key: "claude",
         state:
@@ -232,7 +234,7 @@ export function WizardSetupChecklist({
     isSkillsReady,
     isUvInstalling,
     isUvReady,
-    nativeAgentEnabled,
+    isNative,
     skillsChecking,
     uvError,
     uvStatus,

@@ -1,6 +1,13 @@
 import { describe, it, expect, vi, beforeEach } from "vitest";
-import { render, screen, waitFor } from "@testing-library/react";
+import {
+  act,
+  fireEvent,
+  render,
+  screen,
+  waitFor,
+} from "@testing-library/react";
 import { App } from "@/App";
+import { dispatchOpenSettings } from "@/lib/home-flow-events";
 import { useDocumentStore } from "@/stores/document-store";
 import { useCareerStore } from "@/stores/career-store";
 import { isTauri } from "@/lib/runtime/is-tauri";
@@ -68,6 +75,9 @@ describe("App root rendering", () => {
     });
     useSpacesStore.setState({
       pendingPickerSection: null,
+      pendingSettingsDetailSection: null,
+      settingsModalOpen: false,
+      settingsModalSection: null,
     });
     useDocumentStore.setState({
       projectRoot: null,
@@ -111,5 +121,94 @@ describe("App root rendering", () => {
     await waitFor(() => {
       expect(document.body).toBeInTheDocument();
     });
+  });
+
+  it("opens Settings in a root modal over the active workspace without closing the project", async () => {
+    useDocumentStore.setState({
+      projectRoot: "/test/project",
+      initialized: true,
+      files: [
+        {
+          id: "main.tex",
+          name: "main.tex",
+          relativePath: "main.tex",
+          absolutePath: "/test/project/main.tex",
+          type: "tex",
+          content: "\\documentclass{article} unsaved edit",
+          isDirty: true,
+        },
+      ],
+      activeFileId: "main.tex",
+    });
+
+    render(<App />);
+
+    act(() => {
+      dispatchOpenSettings("editor");
+    });
+
+    const dialog = await screen.findByRole("dialog", { name: "Settings" });
+    expect(dialog).toBeInTheDocument();
+    expect(screen.getByRole("tab", { name: "Editor" })).toHaveAttribute(
+      "aria-selected",
+      "true",
+    );
+    // Active project and dirty file state remain completely intact
+    expect(useDocumentStore.getState().projectRoot).toBe("/test/project");
+    expect(useDocumentStore.getState().files[0]?.isDirty).toBe(true);
+    expect(useDocumentStore.getState().files[0]?.content).toContain(
+      "unsaved edit",
+    );
+
+    fireEvent.click(screen.getByRole("button", { name: "Close dialog" }));
+
+    await waitFor(() => {
+      expect(screen.queryByRole("dialog", { name: "Settings" })).toBeNull();
+    });
+    expect(useDocumentStore.getState().projectRoot).toBe("/test/project");
+    expect(useDocumentStore.getState().files[0]?.isDirty).toBe(true);
+  });
+
+  it("opens Settings AI tab above CareerView and returns cleanly to CareerView on close", async () => {
+    useDocumentStore.setState({
+      projectRoot: "/test/project",
+      initialized: true,
+      files: [],
+    });
+    useCareerStore.setState({
+      careerOpen: true,
+      activeTab: "database",
+      blocks: [],
+      personas: [],
+      loadAll: vi.fn(async () => {}),
+      closeCareer: vi.fn(),
+    });
+
+    render(<App />);
+    expect(
+      await screen.findByText(/Master experience database/i),
+    ).toBeInTheDocument();
+
+    act(() => {
+      dispatchOpenSettings("ai");
+    });
+
+    expect(
+      await screen.findByRole("dialog", { name: "Settings" }),
+    ).toBeInTheDocument();
+    expect(screen.getByRole("tab", { name: "AI Features" })).toHaveAttribute(
+      "aria-selected",
+      "true",
+    );
+
+    fireEvent.click(screen.getByRole("button", { name: "Close dialog" }));
+
+    await waitFor(() => {
+      expect(screen.queryByRole("dialog", { name: "Settings" })).toBeNull();
+    });
+    // CareerView and background project both stay intact
+    expect(useCareerStore.getState().careerOpen).toBe(true);
+    expect(useDocumentStore.getState().projectRoot).toBe("/test/project");
+    expect(screen.getByText(/Master experience database/i)).toBeInTheDocument();
   });
 });

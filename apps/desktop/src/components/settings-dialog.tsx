@@ -52,7 +52,10 @@ import {
   isCursorCliBackend,
 } from "@/lib/agent-backend";
 import { GROQ_DEFAULT_MODEL } from "@/stores/groq-setup-store";
-import { useSpacesStore } from "@/stores/spaces-store";
+import {
+  type SettingsDetailSection,
+  useSpacesStore,
+} from "@/stores/spaces-store";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import {
@@ -70,15 +73,6 @@ import { ClaudeSetup } from "./claude-setup";
 import { GroqSetup } from "./groq-setup";
 import { CursorSetup } from "./cursor-setup";
 import { cn } from "@/lib/utils";
-
-type SettingsDetailSection =
-  | "provider"
-  | "environment"
-  | "editor"
-  | "compilation"
-  | "appearance"
-  | "ai"
-  | "personalization";
 
 const SETTINGS_NAV: Array<{
   id: SettingsDetailSection;
@@ -150,15 +144,23 @@ const SETTINGS_NAV_BY_ID = Object.fromEntries(
 interface SettingsDialogProps {
   open: boolean;
   appVersion: string;
+  /** Render inside ProjectPicker ("embedded", default) or inside the root modal ("modal"). */
+  variant?: "embedded" | "modal";
+  /** Optional section to focus when opened (used by the root Settings modal). */
+  initialSection?: SettingsDetailSection | null;
 }
 
 /**
- * The Settings view previously inlined in ProjectPicker. It stays mounted even
- * while hidden (rendering null when `open` is false) so the selected section,
- * search query, and Ollama model/status polling behave exactly as they did
- * when this state lived in ProjectPicker itself.
+ * Settings content shared between the embedded ProjectPicker view and the
+ * root Settings modal overlay. Ollama model/status polling is gated on `open`
+ * so hidden instances perform no background network work.
  */
-export function SettingsDialog({ open, appVersion }: SettingsDialogProps) {
+export function SettingsDialog({
+  open,
+  appVersion,
+  variant = "embedded",
+  initialSection = null,
+}: SettingsDialogProps) {
   const { theme, setTheme } = useTheme();
   const [settingsDetailSection, setSettingsDetailSection] =
     useState<SettingsDetailSection>("provider");
@@ -235,16 +237,30 @@ export function SettingsDialog({ open, appVersion }: SettingsDialogProps) {
   }, [filteredSettingsNav, settingsDetailSection]);
 
   useEffect(() => {
-    if (!open) return;
+    if (!open) {
+      if (variant === "modal") {
+        setSettingsSearchQuery("");
+      }
+      return;
+    }
+    if (initialSection) {
+      setSettingsSearchQuery("");
+      setSettingsDetailSection(initialSection);
+      return;
+    }
     const pending = useSpacesStore.getState().pendingSettingsDetailSection;
     if (pending) {
+      setSettingsSearchQuery("");
       setSettingsDetailSection(pending);
       useSpacesStore.getState().setPendingSettingsDetailSection(null);
     }
-  }, [open]);
+  }, [open, initialSection, variant]);
+
+  const shouldPollOllama =
+    open && nativeAgentEnabled && settingsDetailSection === "provider";
 
   useEffect(() => {
-    if (!nativeAgentEnabled || settingsDetailSection !== "provider") return;
+    if (!shouldPollOllama) return;
 
     let cancelled = false;
     setSettingsOllamaModelsLoading(true);
@@ -268,17 +284,14 @@ export function SettingsDialog({ open, appVersion }: SettingsDialogProps) {
     return () => {
       cancelled = true;
     };
-  }, [nativeAgentEnabled, settingsDetailSection, settingsOllamaBaseUrl]);
+  }, [shouldPollOllama, settingsOllamaBaseUrl]);
 
   const chatOllamaModels = useMemo(
     () => (settingsOllamaModels ?? []).filter((model) => model.chatCapable),
     [settingsOllamaModels],
   );
   const { status: settingsOllamaStatus, refresh: refreshSettingsOllamaStatus } =
-    useOllamaStatus(
-      settingsOllamaBaseUrl,
-      nativeAgentEnabled && settingsDetailSection === "provider",
-    );
+    useOllamaStatus(settingsOllamaBaseUrl, shouldPollOllama);
 
   const reloadSettingsOllamaModels = useCallback(() => {
     setSettingsOllamaModelsLoading(true);
@@ -302,7 +315,14 @@ export function SettingsDialog({ open, appVersion }: SettingsDialogProps) {
     !chatOllamaModels.some((model) => model.name === nativeOllamaModel);
 
   return (
-    <div className="mx-auto flex w-full max-w-6xl flex-col gap-6 px-6 py-6 sm:px-8 sm:py-7">
+    <div
+      className={cn(
+        "flex w-full flex-col",
+        variant === "modal"
+          ? "gap-5 px-5 py-4 sm:px-6 sm:py-5"
+          : "mx-auto max-w-6xl gap-6 px-6 py-6 sm:px-8 sm:py-7",
+      )}
+    >
       <Tabs
         value={settingsDetailSection}
         onValueChange={(value) =>

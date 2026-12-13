@@ -233,7 +233,7 @@ describe("SettingsDialog top tabs and SettingsField primitives", () => {
     expect(describedBy.split(" ")).toContain(errorEl.id);
   });
 
-  it("preserves mounted-while-hidden lifecycle and pendingSettingsDetailSection routing", async () => {
+  it("preserves mounted-while-hidden lifecycle, skips Ollama polling while hidden, and supports pendingSettingsDetailSection routing", async () => {
     useSpacesStore.setState({ pendingSettingsDetailSection: "editor" });
 
     const { rerender } = render(
@@ -243,6 +243,14 @@ describe("SettingsDialog top tabs and SettingsField primitives", () => {
     );
 
     expect(screen.queryByRole("tablist")).toBeNull();
+    expect(mockInvoke).not.toHaveBeenCalledWith(
+      "list_ollama_models",
+      expect.anything(),
+    );
+    expect(mockInvoke).not.toHaveBeenCalledWith(
+      "ollama_status",
+      expect.anything(),
+    );
 
     rerender(
       <TooltipProvider>
@@ -257,5 +265,62 @@ describe("SettingsDialog top tabs and SettingsField primitives", () => {
       );
     });
     expect(screen.getByText("Vim / Spell check")).toBeInTheDocument();
+  });
+
+  it("supports modal variant with initialSection routing and clears stale search query", async () => {
+    const user = userEvent.setup();
+    const { rerender } = render(
+      <TooltipProvider>
+        <SettingsDialog
+          open={true}
+          appVersion="1.4.0"
+          variant="modal"
+          initialSection="compilation"
+        />
+      </TooltipProvider>,
+    );
+
+    await waitFor(() => {
+      expect(screen.getByRole("tab", { name: "Compilation" })).toHaveAttribute(
+        "aria-selected",
+        "true",
+      );
+    });
+
+    const searchInput = screen.getByRole("searchbox", {
+      name: "Search settings",
+    });
+    await user.type(searchInput, "tectonic");
+    expect(screen.queryByRole("tab", { name: "AI Features" })).toBeNull();
+
+    // Closing and reopening to a different section clears the prior search filter
+    rerender(
+      <TooltipProvider>
+        <SettingsDialog
+          open={false}
+          appVersion="1.4.0"
+          variant="modal"
+          initialSection={null}
+        />
+      </TooltipProvider>,
+    );
+
+    rerender(
+      <TooltipProvider>
+        <SettingsDialog
+          open={true}
+          appVersion="1.4.0"
+          variant="modal"
+          initialSection="ai"
+        />
+      </TooltipProvider>,
+    );
+
+    await waitFor(() => {
+      expect(screen.getByRole("tab", { name: "AI Features" })).toHaveAttribute(
+        "aria-selected",
+        "true",
+      );
+    });
   });
 });

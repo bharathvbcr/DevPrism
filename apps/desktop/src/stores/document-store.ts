@@ -268,7 +268,7 @@ export interface DocumentState {
 
   openProject: (rootPath: string) => Promise<void>;
   renameProject: (newName: string) => Promise<void>;
-  closeProject: () => void;
+  closeProject: () => Promise<void>;
   setActiveFile: (id: string) => void;
   /** Switch the PDF preview to a compile root without changing the active editor file. */
   setPreviewRoot: (rootId: string) => void;
@@ -808,18 +808,32 @@ export const useDocumentStore = create<DocumentState>()((set, get) => ({
     await get().openProject(newRoot);
   },
 
-  closeProject: () => {
+  closeProject: async () => {
     log.info("Closing project");
-    openSeq++;
+    const closeSeq = ++openSeq;
+    flushPendingEditorEdits();
+    if (autoSaveTimer) {
+      clearTimeout(autoSaveTimer);
+      autoSaveTimer = null;
+    }
+    const hasDirtyFiles = get().files.some(
+      (f) => f.isDirty && f.content != null,
+    );
+    if (hasDirtyFiles) {
+      try {
+        await get().saveAllFiles();
+      } catch (err) {
+        log.warn("Failed to save dirty files before closing project", {
+          error: String(err),
+        });
+      }
+      if (openSeq !== closeSeq) return;
+    }
     const hadDesktopProject =
       Boolean(get().projectRoot) &&
       !isBrowserProjectPath(get().projectRoot ?? "") &&
       isTauri();
     void stopProjectWatcher(hadDesktopProject);
-    if (autoSaveTimer) {
-      clearTimeout(autoSaveTimer);
-      autoSaveTimer = null;
-    }
     void clearDocCache().then(() => resetMupdfClient());
     clearScrollPositionCache();
     clearZoomCache();

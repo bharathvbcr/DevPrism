@@ -1766,4 +1766,61 @@ describe("useDocumentStore", () => {
       expect(finalState.contentGeneration).toBe(genAfterOpen);
     });
   });
+
+  describe("closeProject", () => {
+    it("flushes debounced editor edits and awaits saveAllFiles before clearing files", async () => {
+      const mainFile = makeFile({
+        id: "main.tex",
+        absolutePath: "/project/main.tex",
+        content: "initial content",
+        isDirty: false,
+      });
+
+      useDocumentStore.setState({
+        projectRoot: "/project",
+        files: [mainFile],
+        activeFileId: "main.tex",
+        initialized: true,
+      });
+
+      let resolveWrite!: () => void;
+      const writeGate = new Promise<void>((res) => {
+        resolveWrite = res;
+      });
+      vi.mocked(writeTextFile).mockImplementation(async () => {
+        await writeGate;
+      });
+
+      // Simulate buffered CodeMirror keystrokes not yet pushed to the store
+      let pendingContent: string | null = "initial content + unsaved typing";
+      registerEditorContentFlush(() => {
+        if (pendingContent === null) return;
+        const next = pendingContent;
+        pendingContent = null;
+        useDocumentStore.getState().updateFileContent("main.tex", next);
+      });
+
+      try {
+        const closePromise = useDocumentStore.getState().closeProject();
+
+        // Flush ran synchronously and kicked off writeTextFile before files cleared
+        expect(writeTextFile).toHaveBeenCalledWith(
+          "/project/main.tex",
+          "initial content + unsaved typing",
+        );
+        expect(useDocumentStore.getState().projectRoot).toBe("/project");
+        expect(useDocumentStore.getState().files).toHaveLength(1);
+
+        resolveWrite();
+        await closePromise;
+
+        expect(useDocumentStore.getState().projectRoot).toBeNull();
+        expect(useDocumentStore.getState().files).toEqual([]);
+        expect(useDocumentStore.getState().activeFileId).toBe("");
+        expect(useDocumentStore.getState().initialized).toBe(false);
+      } finally {
+        registerEditorContentFlush(null);
+      }
+    });
+  });
 });

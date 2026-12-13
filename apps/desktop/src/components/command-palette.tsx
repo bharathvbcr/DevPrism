@@ -14,6 +14,7 @@ import {
 import { requestCompile } from "@/lib/compile-events";
 import { dispatchOpenSettings } from "@/lib/home-flow-events";
 import { useCareerStore } from "@/stores/career-store";
+import { useSpacesStore } from "@/stores/spaces-store";
 import {
   FALLBACK_EMBED_MODEL,
   getOllamaBaseUrl,
@@ -249,7 +250,7 @@ function buildActions(): PaletteAction[] {
         "project cards",
         "date",
       ],
-      hint: "Home",
+      hint: "Settings",
       managesFocus: true,
       run: () => dispatchOpenSettings("appearance"),
     },
@@ -266,7 +267,7 @@ function buildActions(): PaletteAction[] {
         "line numbers",
         "autocomplete",
       ],
-      hint: "Home",
+      hint: "Settings",
       managesFocus: true,
       run: () => dispatchOpenSettings("editor"),
     },
@@ -282,7 +283,7 @@ function buildActions(): PaletteAction[] {
         "latex",
         "build",
       ],
-      hint: "Home",
+      hint: "Settings",
       managesFocus: true,
       run: () => dispatchOpenSettings("compilation"),
     },
@@ -299,7 +300,7 @@ function buildActions(): PaletteAction[] {
         "summarize",
         "features",
       ],
-      hint: "Home",
+      hint: "Settings",
       managesFocus: true,
       run: () => dispatchOpenSettings("ai"),
     },
@@ -315,7 +316,7 @@ function buildActions(): PaletteAction[] {
         "interests",
         "writing style",
       ],
-      hint: "Home",
+      hint: "Settings",
       managesFocus: true,
       run: () => dispatchOpenSettings("personalization"),
     },
@@ -467,6 +468,9 @@ export function CommandPalette() {
   useEffect(() => {
     const handler = (e: KeyboardEvent) => {
       if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === "k") {
+        if (!open && useSpacesStore.getState().settingsModalOpen) {
+          return;
+        }
         e.preventDefault();
         e.stopPropagation();
         if (open) {

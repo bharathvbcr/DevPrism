@@ -79,7 +79,7 @@ export async function deleteProjectFromApp(path: string): Promise<void> {
 
   const currentRoot = useDocumentStore.getState().projectRoot;
   if (currentRoot && isSameProjectPath(currentRoot, normalized)) {
-    useDocumentStore.getState().closeProject();
+    await useDocumentStore.getState().closeProject();
   }
 
   await purgeBrowserProjectStorage(normalized);

@@ -1,8 +1,13 @@
 import { useState, useCallback, useEffect, useRef } from "react";
-import { open } from "@tauri-apps/plugin-dialog";
-import { mkdir } from "@tauri-apps/plugin-fs";
-import { getCurrentWebview } from "@tauri-apps/api/webview";
-import { homeDir } from "@tauri-apps/api/path";
+import { pickProjectFiles, pickProjectFolder } from "@/lib/platform-dialog";
+import { isTauri } from "@/lib/runtime/is-tauri";
+import { listenWebviewDragDrop } from "@/lib/runtime/webview-drag-drop";
+import {
+  FSA_SCHEME,
+  isBrowserProjectPath,
+  OPFS_SCHEME,
+} from "@/lib/browser-project/constants";
+import { getPersistedFsaFolderName } from "@/lib/browser-project/fsa-persistence";
 import { toast } from "sonner";
 import {
   ChevronLeftIcon,
@@ -36,7 +41,7 @@ import { useDocumentStore } from "@/stores/document-store";
 import { getTemplateById } from "@/lib/template-registry";
 import { getTemplatePdfUrl } from "@/lib/template-preview-cache";
 import { getMupdfClient } from "@/lib/mupdf/mupdf-client";
-import { join } from "@/lib/tauri/fs";
+import { createDirectory, join } from "@/lib/tauri/fs";
 import {
   setupNewProjectInSpace,
   formatNewProjectSetupToast,
@@ -114,6 +119,12 @@ export function TemplatePreview({
   const lastProjectFolder = useProjectStore((s) => s.lastProjectFolder);
   const setLastProjectFolder = useProjectStore((s) => s.setLastProjectFolder);
   const openProject = useDocumentStore((s) => s.openProject);
+  const [linkedFolderName, setLinkedFolderName] = useState<string | null>(null);
+
+  const isBrowserRuntime = !isTauri();
+  const isOpfsLocation =
+    projectFolder === OPFS_SCHEME || projectFolder === "opfs:";
+  const isFsaLocation = Boolean(projectFolder?.startsWith(FSA_SCHEME));
 
   // ── Dialog open/close ──
   const handleOpenChange = useCallback(
@@ -197,13 +208,26 @@ export function TemplatePreview({
   // Default project folder
   useEffect(() => {
     if (projectFolder) return;
-    if (lastProjectFolder) {
+    if (!isTauri()) {
+      if (
+        lastProjectFolder &&
+        (lastProjectFolder === OPFS_SCHEME ||
+          lastProjectFolder.startsWith(FSA_SCHEME))
+      ) {
+        setProjectFolder(lastProjectFolder);
+      } else {
+        setProjectFolder(OPFS_SCHEME);
+      }
+      return;
+    }
+    if (lastProjectFolder && !isBrowserProjectPath(lastProjectFolder)) {
       setProjectFolder(lastProjectFolder);
     } else {
-      homeDir()
+      void import("@tauri-apps/api/path")
+        .then(({ homeDir }) => homeDir())
         .then((home) => join(home, "Documents", "DevPrism"))
         .then(async (dir) => {
-          await mkdir(dir, { recursive: true }).catch(() => {});
+          await createDirectory(dir).catch(() => {});
           setProjectFolder(dir);
         })
         .catch((err) =>
@@ -211,6 +235,25 @@ export function TemplatePreview({
         );
     }
   }, []); // eslint-disable-line react-hooks/exhaustive-deps
+
+  useEffect(() => {
+    if (!projectFolder?.startsWith(FSA_SCHEME)) {
+      setLinkedFolderName(null);
+      return;
+    }
+    const id = projectFolder.slice(FSA_SCHEME.length).split("/")[0];
+    if (!id) {
+      setLinkedFolderName(null);
+      return;
+    }
+    let cancelled = false;
+    void getPersistedFsaFolderName(id).then((name) => {
+      if (!cancelled) setLinkedFolderName(name);
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, [projectFolder]);
 
   // Auto-focus the project name field when the dialog opens
   useEffect(() => {
@@ -364,52 +407,36 @@ export function TemplatePreview({
   // ── Drag-drop for reference files ──
   useEffect(() => {
     if (!previewTemplateId) return;
-    let unlisten: (() => void) | undefined;
-    let cancelled = false;
-
-    getCurrentWebview()
-      .onDragDropEvent((event) => {
-        if (cancelled) return;
-        const { type } = event.payload;
-        if (type === "enter") {
-          setIsDragOver(true);
-          setRefFilesOpen(true);
-        } else if (type === "drop") {
-          setIsDragOver(false);
-          const paths = (event.payload as { paths: string[] }).paths;
-          if (paths?.length > 0) {
-            setAttachments((prev) => [
-              ...prev,
-              ...paths.filter((p) => !prev.includes(p)),
-            ]);
-          }
-        } else if (type === "leave") {
-          setIsDragOver(false);
+    return listenWebviewDragDrop((event) => {
+      const { type } = event.payload;
+      if (type === "enter") {
+        setIsDragOver(true);
+        setRefFilesOpen(true);
+      } else if (type === "drop") {
+        setIsDragOver(false);
+        const paths = (event.payload as { paths: string[] }).paths;
+        if (paths?.length > 0) {
+          setAttachments((prev) => [
+            ...prev,
+            ...paths.filter((p) => !prev.includes(p)),
+          ]);
         }
-      })
-      .then((fn) => {
-        if (cancelled) fn();
-        else unlisten = fn;
-      })
-      .catch(() => {});
-
-    return () => {
-      cancelled = true;
-      unlisten?.();
-    };
+      } else if (type === "leave") {
+        setIsDragOver(false);
+      }
+    });
   }, [previewTemplateId]);
 
   // ── File handlers ──
   const handleAddAttachments = useCallback(async () => {
-    const selected = await open({
+    const selected = await pickProjectFiles({
       multiple: true,
       title: "Add Reference Files",
     });
     if (selected) {
-      const paths = Array.isArray(selected) ? selected : [selected];
       setAttachments((prev) => [
         ...prev,
-        ...paths.filter((p) => !prev.includes(p)),
+        ...selected.filter((p) => !prev.includes(p)),
       ]);
     }
   }, []);
@@ -419,9 +446,7 @@ export function TemplatePreview({
   };
 
   const handleChooseFolder = useCallback(async () => {
-    const selected = await open({
-      directory: true,
-      multiple: false,
+    const selected = await pickProjectFolder({
       title: "Choose Location for New Project",
     });
     if (selected) {
@@ -473,6 +498,14 @@ export function TemplatePreview({
       setIsCreating(false);
     }
   };
+
+  const normalizedName = normalizeProjectName(projectName);
+  const browserStorageBase = isFsaLocation
+    ? (linkedFolderName ?? "Linked folder")
+    : "Browser storage";
+  const browserTargetPreview = normalizedName
+    ? `${browserStorageBase} / ${normalizedName}`
+    : browserStorageBase;
 
   const canCreate = Boolean(
     template && projectFolder && !getProjectNameError(projectName),
@@ -578,7 +611,9 @@ export function TemplatePreview({
                       )}
                     </span>
                     <p className="mt-0.5 text-muted-foreground text-xs leading-relaxed">
-                      This becomes the folder name on disk.
+                      {isBrowserRuntime && isOpfsLocation
+                        ? "This names your project in browser storage."
+                        : "This becomes the folder name on disk."}
                     </p>
                   </div>
                   <Input
@@ -721,37 +756,96 @@ export function TemplatePreview({
 
                   {/* Project location */}
                   <div>
-                    <button
-                      type="button"
-                      onClick={() => setLocationOpen(!locationOpen)}
-                      aria-expanded={locationOpen}
-                      className="flex w-full items-center gap-3 px-4 py-2.5 text-left transition-colors hover:bg-muted/30 focus-visible:bg-muted/30 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset"
-                    >
-                      <div className="flex size-6 shrink-0 items-center justify-center rounded-md bg-muted/50">
-                        <MapPinIcon className="size-3 text-muted-foreground" />
+                    {isBrowserRuntime ? (
+                      <div className="space-y-1.5 px-4 py-2.5">
+                        <div className="flex w-full items-center justify-between gap-2">
+                          <button
+                            type="button"
+                            onClick={() => setLocationOpen(!locationOpen)}
+                            aria-expanded={locationOpen}
+                            className="flex shrink-0 items-center gap-2.5 text-left transition-colors hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                          >
+                            <div className="flex size-6 shrink-0 items-center justify-center rounded-md bg-muted/50">
+                              <MapPinIcon className="size-3 text-muted-foreground" />
+                            </div>
+                            <span className="whitespace-nowrap font-medium text-sm">
+                              Project location
+                            </span>
+                          </button>
+                          <div className="flex min-w-0 items-center gap-1.5">
+                            <span className="inline-flex shrink-0 items-center whitespace-nowrap rounded-full border border-border/60 bg-muted/50 px-2 py-0.5 font-medium text-[11px] text-foreground/80">
+                              {isFsaLocation
+                                ? "Linked folder"
+                                : "In-browser storage"}
+                            </span>
+                            <button
+                              type="button"
+                              aria-label="Toggle project location details"
+                              aria-expanded={locationOpen}
+                              onClick={() => setLocationOpen(!locationOpen)}
+                              className="shrink-0 text-muted-foreground transition-colors hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                            >
+                              <ChevronDownIcon
+                                className={`size-4 transition-transform duration-200 ${locationOpen ? "rotate-180" : ""}`}
+                              />
+                            </button>
+                          </div>
+                        </div>
+                        {!locationOpen && (
+                          <div className="flex items-center justify-between gap-2 pl-8.5">
+                            <span
+                              className="min-w-0 truncate font-mono text-[11px] text-muted-foreground"
+                              title={browserTargetPreview}
+                            >
+                              {browserTargetPreview}
+                            </span>
+                            <button
+                              type="button"
+                              onClick={() => void handleChooseFolder()}
+                              className="shrink-0 whitespace-nowrap font-medium text-foreground/80 text-xs transition-colors hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                            >
+                              {isFsaLocation ? "Change folder" : "Link folder"}
+                            </button>
+                          </div>
+                        )}
                       </div>
-                      <div className="min-w-0 flex-1">
-                        <span className="font-medium text-sm">
-                          Project location
-                        </span>
-                      </div>
-                      {!locationOpen && projectFolder && projectName.trim() && (
-                        <span className="min-w-0 max-w-35 truncate rounded-md bg-muted/40 px-2 py-0.5 font-mono text-[11px] text-muted-foreground">
-                          .../{projectFolder.split(/[/\\]/).pop()}/
-                          {normalizeProjectName(projectName)}
-                        </span>
-                      )}
-                      <ChevronDownIcon
-                        className={`size-4 text-muted-foreground transition-transform duration-200 ${locationOpen ? "rotate-180" : ""}`}
-                      />
-                    </button>
+                    ) : (
+                      <button
+                        type="button"
+                        onClick={() => setLocationOpen(!locationOpen)}
+                        aria-expanded={locationOpen}
+                        className="flex w-full items-center gap-3 px-4 py-2.5 text-left transition-colors hover:bg-muted/30 focus-visible:bg-muted/30 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset"
+                      >
+                        <div className="flex size-6 shrink-0 items-center justify-center rounded-md bg-muted/50">
+                          <MapPinIcon className="size-3 text-muted-foreground" />
+                        </div>
+                        <div className="min-w-0 flex-1">
+                          <span className="font-medium text-sm">
+                            Project location
+                          </span>
+                        </div>
+                        {!locationOpen &&
+                          projectFolder &&
+                          projectName.trim() && (
+                            <span className="min-w-0 max-w-35 truncate rounded-md bg-muted/40 px-2 py-0.5 font-mono text-[11px] text-muted-foreground">
+                              .../{projectFolder.split(/[/\\]/).pop()}/
+                              {normalizeProjectName(projectName)}
+                            </span>
+                          )}
+                        <ChevronDownIcon
+                          className={`size-4 text-muted-foreground transition-transform duration-200 ${locationOpen ? "rotate-180" : ""}`}
+                        />
+                      </button>
+                    )}
                     {locationOpen && (
                       <div className="space-y-2 px-4 pb-3">
                         <div className="flex items-center gap-2">
                           <p className="min-w-0 flex-1 truncate rounded-md bg-muted/30 px-2.5 py-1.5 font-mono text-[11px] text-muted-foreground">
-                            {projectFolder
-                              ? `${projectFolder}/${normalizeProjectName(projectName) || "..."}`
-                              : "Choose a location"}
+                            {isBrowserRuntime
+                              ? browserTargetPreview
+                              : projectFolder
+                                ? `${projectFolder}/${normalizeProjectName(projectName) || "..."}`
+                                : "Choose a location"}
                           </p>
                           <Button
                             variant="outline"
@@ -760,9 +854,27 @@ export function TemplatePreview({
                             onClick={handleChooseFolder}
                           >
                             <FolderOpenIcon className="size-3.5" />
-                            {projectFolder ? "Change" : "Choose"}
+                            {isBrowserRuntime
+                              ? isFsaLocation
+                                ? "Change folder"
+                                : "Link folder"
+                              : projectFolder
+                                ? "Change"
+                                : "Choose"}
                           </Button>
                         </div>
+                        {isBrowserRuntime && isFsaLocation && (
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setProjectFolder(OPFS_SCHEME);
+                              setLastProjectFolder(OPFS_SCHEME);
+                            }}
+                            className="font-medium text-muted-foreground text-xs underline decoration-border underline-offset-2 transition-colors hover:text-foreground"
+                          >
+                            Switch back to in-browser storage
+                          </button>
+                        )}
                       </div>
                     )}
                   </div>

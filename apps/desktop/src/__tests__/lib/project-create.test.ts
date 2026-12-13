@@ -2,17 +2,19 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 
 const mockExists = vi.fn();
 const mockJoin = vi.fn((...parts: string[]) => parts.join("/"));
-const mockWriteTextFile = vi.fn();
-const mockMkdir = vi.fn();
-
-vi.mock("@tauri-apps/plugin-fs", () => ({
-  writeTextFile: (...args: unknown[]) => mockWriteTextFile(...args),
-  mkdir: (...args: unknown[]) => mockMkdir(...args),
-}));
+const mockWriteTexFileContent = vi.fn();
+const mockCreateDirectory = vi.fn();
+const mockOpfsProjectExists = vi.fn();
 
 vi.mock("@/lib/tauri/fs", () => ({
   exists: (path: string) => mockExists(path),
   join: (...parts: string[]) => mockJoin(...parts),
+  writeTexFileContent: (...args: unknown[]) => mockWriteTexFileContent(...args),
+  createDirectory: (...args: unknown[]) => mockCreateDirectory(...args),
+}));
+
+vi.mock("@/lib/browser-project/opfs-store", () => ({
+  opfsProjectExists: (id: string) => mockOpfsProjectExists(id),
 }));
 
 vi.mock("@/stores/claude-chat-store", () => ({
@@ -47,6 +49,7 @@ function makeTemplate(): TemplateDefinition {
 describe("createTemplateProject", () => {
   beforeEach(() => {
     vi.clearAllMocks();
+    mockOpfsProjectExists.mockResolvedValue(false);
     // Only the project folder itself exists; every file inside is new.
     mockExists.mockImplementation(
       (path: string) =>
@@ -77,7 +80,8 @@ describe("createTemplateProject", () => {
       purpose: "A study of tide pools",
     });
 
-    const written = mockWriteTextFile.mock.calls.map((c) => c[0]);
+    const written = mockWriteTexFileContent.mock.calls.map((c) => c[0]);
+    expect(mockCreateDirectory).toHaveBeenCalledWith("/target/My Paper");
     // Both agent context files must be written — the template-gallery path
     // historically skipped them.
     expect(written).toContain("/target/My Paper/CLAUDE.md");
@@ -85,6 +89,46 @@ describe("createTemplateProject", () => {
     expect(written).toContain("/target/My Paper/main.tex");
     expect(written).toContain("/target/My Paper/references.bib");
     expect(result.projectPath).toBe("/target/My Paper");
+  });
+
+  it("allocates opfs://<name> and checks opfsProjectExists for in-browser storage", async () => {
+    mockExists.mockResolvedValue(false);
+    mockOpfsProjectExists.mockResolvedValue(false);
+
+    const result = await createTemplateProject({
+      projectFolder: "opfs://",
+      projectName: "my-browser-paper",
+      template: makeTemplate(),
+      attachments: [],
+      purpose: "",
+    });
+
+    expect(mockOpfsProjectExists).toHaveBeenCalledWith("my-browser-paper");
+    expect(mockCreateDirectory).toHaveBeenCalledWith("opfs://my-browser-paper");
+    const written = mockWriteTexFileContent.mock.calls.map((c) => c[0]);
+    expect(written).toContain("opfs://my-browser-paper/CLAUDE.md");
+    expect(written).toContain("opfs://my-browser-paper/AGENTS.md");
+    expect(written).toContain("opfs://my-browser-paper/main.tex");
+    expect(written).toContain("opfs://my-browser-paper/references.bib");
+    expect(result.projectPath).toBe("opfs://my-browser-paper");
+    expect(result.mainTexPath).toBe("opfs://my-browser-paper/main.tex");
+  });
+
+  it("throws ProjectFolderExistsError when an OPFS project with the same name already exists", async () => {
+    mockOpfsProjectExists.mockResolvedValue(true);
+
+    await expect(
+      createTemplateProject({
+        projectFolder: "opfs://",
+        projectName: "existing-paper",
+        template: makeTemplate(),
+        attachments: [],
+        purpose: "",
+      }),
+    ).rejects.toBeInstanceOf(ProjectFolderExistsError);
+
+    expect(mockCreateDirectory).not.toHaveBeenCalled();
+    expect(mockWriteTexFileContent).not.toHaveBeenCalled();
   });
 });
 

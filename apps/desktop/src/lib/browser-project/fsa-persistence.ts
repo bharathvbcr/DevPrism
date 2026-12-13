@@ -158,7 +158,8 @@ export function displayProjectPathLabel(
     return path.slice(OPFS_SCHEME.length).split("/")[0] ?? "Imported project";
   }
   if (path.startsWith(FSA_SCHEME)) {
-    return "Linked folder";
+    const parts = path.slice(FSA_SCHEME.length).split("/").filter(Boolean);
+    return parts.length > 1 ? parts[parts.length - 1]! : "Linked folder";
   }
   return path.split(/[/\\]/).pop() || path;
 }

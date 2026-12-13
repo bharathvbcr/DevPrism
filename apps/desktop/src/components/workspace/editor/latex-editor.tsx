@@ -105,7 +105,7 @@ import {
 import { ProposedChangesPanel } from "@/components/claude-chat/proposed-changes-panel";
 import { ImagePreview } from "./image-preview";
 import { filterImagePaths, insertDroppedImages } from "./image-drop";
-import { getCurrentWebview } from "@tauri-apps/api/webview";
+import { listenWebviewDragDrop } from "@/lib/runtime/webview-drag-drop";
 import { toast } from "sonner";
 import { SearchPanel } from "./search-panel";
 import { EditorStatusBar } from "./editor-status-bar";
@@ -1358,9 +1358,6 @@ export function LatexEditor() {
   // it lands over the editor's scroller, copy any images into images/, and
   // insert a figure environment at the drop position.
   useEffect(() => {
-    let unlisten: (() => void) | undefined;
-    let cancelled = false;
-
     const isOverEditor = (physX: number, physY: number): boolean => {
       const scroller = viewRef.current?.scrollDOM;
       if (!scroller) return false;
@@ -1370,83 +1367,67 @@ export function LatexEditor() {
       return !!el && scroller.contains(el);
     };
 
-    getCurrentWebview()
-      .onDragDropEvent(async (event) => {
-        if (cancelled) return;
-        const { type } = event.payload;
+    return listenWebviewDragDrop(async (event) => {
+      const { type } = event.payload;
 
-        if (type === "over" || type === "enter") {
-          const { position } = event.payload as {
-            position: { x: number; y: number };
-          };
-          setIsImageDropActive(
-            !isMergeActiveRef.current && isOverEditor(position.x, position.y),
-          );
-        } else if (type === "leave") {
-          setIsImageDropActive(false);
-        } else if (type === "drop") {
-          setIsImageDropActive(false);
-          const { paths, position } = event.payload as {
-            paths: string[];
-            position: { x: number; y: number };
-          };
-          const view = viewRef.current;
-          if (!view || isMergeActiveRef.current) return;
-          if (!isOverEditor(position.x, position.y)) return;
-          // Only intercept image drops; leave other files to the sidebar/chat.
-          if (filterImagePaths(paths).length === 0) return;
-          // Only the LaTeX/text editor accepts figure insertion.
-          const docState = useDocumentStore.getState();
-          const file = docState.files.find(
-            (f) => f.id === docState.activeFileId,
-          );
-          if (file?.type !== "tex") return;
+      if (type === "over" || type === "enter") {
+        const { position } = event.payload as {
+          position: { x: number; y: number };
+        };
+        setIsImageDropActive(
+          !isMergeActiveRef.current && isOverEditor(position.x, position.y),
+        );
+      } else if (type === "leave") {
+        setIsImageDropActive(false);
+      } else if (type === "drop") {
+        setIsImageDropActive(false);
+        const { paths, position } = event.payload as {
+          paths: string[];
+          position: { x: number; y: number };
+        };
+        const view = viewRef.current;
+        if (!view || isMergeActiveRef.current) return;
+        if (!isOverEditor(position.x, position.y)) return;
+        // Only intercept image drops; leave other files to the sidebar/chat.
+        if (filterImagePaths(paths).length === 0) return;
+        // Only the LaTeX/text editor accepts figure insertion.
+        const docState = useDocumentStore.getState();
+        const file = docState.files.find((f) => f.id === docState.activeFileId);
+        if (file?.type !== "tex") return;
 
-          // Claim the drop so the chat composer doesn't also attach the files.
+        // Claim the drop so the chat composer doesn't also attach the files.
+        (
+          window as Window & { __sidebarHandledDrop?: boolean }
+        ).__sidebarHandledDrop = true;
+        setTimeout(() => {
           (
             window as Window & { __sidebarHandledDrop?: boolean }
-          ).__sidebarHandledDrop = true;
-          setTimeout(() => {
-            (
-              window as Window & { __sidebarHandledDrop?: boolean }
-            ).__sidebarHandledDrop = false;
-          }, 200);
+          ).__sidebarHandledDrop = false;
+        }, 200);
 
-          const logicalX = position.x / window.devicePixelRatio;
-          const logicalY = position.y / window.devicePixelRatio;
-          const dropPos =
-            view.posAtCoords({ x: logicalX, y: logicalY }) ??
-            view.state.selection.main.head;
+        const logicalX = position.x / window.devicePixelRatio;
+        const logicalY = position.y / window.devicePixelRatio;
+        const dropPos =
+          view.posAtCoords({ x: logicalX, y: logicalY }) ??
+          view.state.selection.main.head;
 
-          try {
-            const count = await insertDroppedImages(view, paths, dropPos);
-            if (count > 0) {
-              toast.success(
-                count === 1 ? "Image inserted" : `${count} images inserted`,
-              );
-            }
-          } catch (err) {
-            log.error("image drop failed", { error: String(err) });
-            showWorkspaceError(
-              "Image insert failed",
-              "The dropped image could not be added to the document.",
-              { dedupeKey: "editor-image-drop" },
+        try {
+          const count = await insertDroppedImages(view, paths, dropPos);
+          if (count > 0) {
+            toast.success(
+              count === 1 ? "Image inserted" : `${count} images inserted`,
             );
           }
+        } catch (err) {
+          log.error("image drop failed", { error: String(err) });
+          showWorkspaceError(
+            "Image insert failed",
+            "The dropped image could not be added to the document.",
+            { dedupeKey: "editor-image-drop" },
+          );
         }
-      })
-      .then((fn) => {
-        if (cancelled) fn();
-        else unlisten = fn;
-      })
-      .catch(() => {
-        // Not running inside Tauri (e.g. plain browser dev) — no native drops.
-      });
-
-    return () => {
-      cancelled = true;
-      unlisten?.();
-    };
+      }
+    });
   }, []);
 
   // Watch for proposed changes → activate/deactivate/update merge view

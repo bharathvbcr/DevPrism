@@ -74,20 +74,38 @@ export async function fsaFileExists(
   }
 }
 
+export async function fsaPathExists(
+  handleId: string,
+  relativePath: string,
+): Promise<boolean> {
+  if (!relativePath) {
+    try {
+      await getFsaDirectoryAtRelativePath(handleId, "", false);
+      return true;
+    } catch {
+      return false;
+    }
+  }
+  if (await fsaFileExists(handleId, relativePath)) {
+    return true;
+  }
+  try {
+    await getFsaDirectoryAtRelativePath(handleId, relativePath, false);
+    return true;
+  } catch {
+    return false;
+  }
+}
+
 export async function walkFsaProject(
   handleId: string,
   visitor: (
     relativePath: string,
     kind: "file" | "directory",
   ) => void | Promise<void>,
+  subPath = "",
 ): Promise<void> {
-  const { getFsaRoot } = await import("./registry");
-  const root = getFsaRoot(handleId);
-  if (!root) {
-    throw new Error(
-      "This folder session expired. Open the project folder again.",
-    );
-  }
+  const root = await getFsaDirectoryAtRelativePath(handleId, subPath, false);
 
   async function walk(
     dir: FileSystemDirectoryHandle,

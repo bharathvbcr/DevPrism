@@ -134,7 +134,7 @@ import {
   WandSparklesIcon,
 } from "lucide-react";
 import { open as openDialog } from "@tauri-apps/plugin-dialog";
-import { getCurrentWebview } from "@tauri-apps/api/webview";
+import { listenWebviewDragDrop } from "@/lib/runtime/webview-drag-drop";
 import { useUvSetupStore } from "@/stores/uv-setup-store";
 import { UvSetupDialog } from "@/components/uv-setup";
 import { triggerForwardSync } from "@/lib/forward-sync";
@@ -830,96 +830,77 @@ export function Sidebar({
   const [nativeDragOver, setNativeDragOver] = useState<string | null>(null);
 
   useEffect(() => {
-    let unlisten: (() => void) | undefined;
-    let cancelled = false;
+    return listenWebviewDragDrop(async (event) => {
+      const { type } = event.payload;
 
-    getCurrentWebview()
-      .onDragDropEvent(async (event) => {
-        if (cancelled) return;
-        const { type } = event.payload;
+      if (type === "over" || type === "enter") {
+        const payload = event.payload as {
+          position: { x: number; y: number };
+        };
+        const { x, y } = payload.position;
+        // Tauri reports physical pixels; elementFromPoint expects logical (CSS) pixels
+        const logicalX = x / window.devicePixelRatio;
+        const logicalY = y / window.devicePixelRatio;
 
-        if (type === "over" || type === "enter") {
-          const payload = event.payload as {
-            position: { x: number; y: number };
-          };
-          const { x, y } = payload.position;
-          // Tauri reports physical pixels; elementFromPoint expects logical (CSS) pixels
-          const logicalX = x / window.devicePixelRatio;
-          const logicalY = y / window.devicePixelRatio;
+        const el = document.elementFromPoint(logicalX, logicalY);
+        const filesArea = sidebarFilesRef.current;
 
-          const el = document.elementFromPoint(logicalX, logicalY);
-          const filesArea = sidebarFilesRef.current;
-
-          if (!filesArea || !el || !filesArea.contains(el)) {
-            // Not over the sidebar file tree
-            if (nativeDropTargetRef.current !== null) {
-              nativeDropTargetRef.current = null;
-              setNativeDragOver(null);
-            }
-            return;
-          }
-
-          // Walk up from the hovered element to find the closest drop-folder target
-          const folderEl = el.closest(
-            "[data-drop-folder]",
-          ) as HTMLElement | null;
-          const folder = folderEl?.dataset.dropFolder ?? "__root__";
-          nativeDropTargetRef.current = folder;
-          setNativeDragOver(folder);
-        } else if (type === "drop") {
-          const payload = event.payload as {
-            paths: string[];
-            position: { x: number; y: number };
-          };
-          const { paths, position } = payload;
-          const logicalX = position.x / window.devicePixelRatio;
-          const logicalY = position.y / window.devicePixelRatio;
-
-          const el = document.elementFromPoint(logicalX, logicalY);
-          const filesArea = sidebarFilesRef.current;
-
-          if (!filesArea || !el || !filesArea.contains(el)) {
-            setNativeDragOver(null);
+        if (!filesArea || !el || !filesArea.contains(el)) {
+          // Not over the sidebar file tree
+          if (nativeDropTargetRef.current !== null) {
             nativeDropTargetRef.current = null;
-            return;
+            setNativeDragOver(null);
           }
-
-          const targetFolder =
-            nativeDropTargetRef.current === "__root__"
-              ? undefined
-              : (nativeDropTargetRef.current ?? undefined);
-
-          // Mark as handled so chat-composer doesn't also process it
-          (window as any).__sidebarHandledDrop = true;
-          setTimeout(() => {
-            (window as any).__sidebarHandledDrop = false;
-          }, 200);
-
-          try {
-            await importFiles(paths, targetFolder);
-          } catch (err) {
-            log.error("Native drop import failed", { error: String(err) });
-          }
-
-          setNativeDragOver(null);
-          nativeDropTargetRef.current = null;
-        } else if (type === "leave") {
-          setNativeDragOver(null);
-          nativeDropTargetRef.current = null;
+          return;
         }
-      })
-      .then((fn) => {
-        if (cancelled) fn();
-        else unlisten = fn;
-      })
-      .catch(() => {
-        // Not in Tauri environment (dev mode)
-      });
 
-    return () => {
-      cancelled = true;
-      unlisten?.();
-    };
+        // Walk up from the hovered element to find the closest drop-folder target
+        const folderEl = el.closest("[data-drop-folder]") as HTMLElement | null;
+        const folder = folderEl?.dataset.dropFolder ?? "__root__";
+        nativeDropTargetRef.current = folder;
+        setNativeDragOver(folder);
+      } else if (type === "drop") {
+        const payload = event.payload as {
+          paths: string[];
+          position: { x: number; y: number };
+        };
+        const { paths, position } = payload;
+        const logicalX = position.x / window.devicePixelRatio;
+        const logicalY = position.y / window.devicePixelRatio;
+
+        const el = document.elementFromPoint(logicalX, logicalY);
+        const filesArea = sidebarFilesRef.current;
+
+        if (!filesArea || !el || !filesArea.contains(el)) {
+          setNativeDragOver(null);
+          nativeDropTargetRef.current = null;
+          return;
+        }
+
+        const targetFolder =
+          nativeDropTargetRef.current === "__root__"
+            ? undefined
+            : (nativeDropTargetRef.current ?? undefined);
+
+        // Mark as handled so chat-composer doesn't also process it
+        (window as any).__sidebarHandledDrop = true;
+        setTimeout(() => {
+          (window as any).__sidebarHandledDrop = false;
+        }, 200);
+
+        try {
+          await importFiles(paths, targetFolder);
+        } catch (err) {
+          log.error("Native drop import failed", { error: String(err) });
+        }
+
+        setNativeDragOver(null);
+        nativeDropTargetRef.current = null;
+      } else if (type === "leave") {
+        setNativeDragOver(null);
+        nativeDropTargetRef.current = null;
+      }
+    });
   }, [importFiles]);
 
   // Track selected folder for paste target

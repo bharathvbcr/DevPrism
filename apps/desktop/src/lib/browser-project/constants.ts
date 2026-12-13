@@ -30,8 +30,21 @@ export function isBrowserProjectPath(path: string): boolean {
 }
 
 export function browserJoin(...parts: string[]): string {
-  const normalized = parts
-    .filter(Boolean)
+  const nonEmpty = parts.filter(Boolean);
+  if (nonEmpty.length === 0) return "";
+  const [first, ...rest] = nonEmpty;
+  const firstNorm = first!.replace(/\\/g, "/");
+  const schemeMatch = firstNorm.match(/^([a-zA-Z][a-zA-Z0-9+.-]*:\/\/)(.*)$/);
+  if (schemeMatch) {
+    const [, scheme, firstRest] = schemeMatch;
+    const joined = [firstRest ?? "", ...rest]
+      .map((p) => p.replace(/\\/g, "/").replace(/^\/+|\/+$/g, ""))
+      .filter(Boolean)
+      .join("/")
+      .replace(/\/+/g, "/");
+    return `${scheme}${joined}`;
+  }
+  const normalized = nonEmpty
     .map((p, i) => {
       let s = p.replace(/\\/g, "/");
       if (i > 0) s = s.replace(/^\/+/, "");
@@ -64,7 +77,10 @@ export function relativeFromBrowserAbsolute(
   rootPath: string,
   absolutePath: string,
 ): string {
-  const prefix = rootPath.endsWith("/") ? rootPath : `${rootPath}/`;
+  const cleanRoot = rootPath.replace(/\/+$/, "");
+  const cleanAbs = absolutePath.replace(/\/+$/, "");
+  if (cleanAbs === cleanRoot) return "";
+  const prefix = `${cleanRoot}/`;
   if (!absolutePath.startsWith(prefix)) {
     throw new Error(`Path is outside project root: ${absolutePath}`);
   }

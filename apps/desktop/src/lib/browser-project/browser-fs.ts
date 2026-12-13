@@ -11,18 +11,18 @@ import {
   parseBrowserRoot,
   relativeFromBrowserAbsolute,
 } from "./constants";
-import { walkFsaProject } from "./fsa-store";
 import {
-  fsaFileExists,
+  fsaPathExists,
   mkdirFsa,
   readFsaFile,
   removeFsaEntry,
   statFsaFile,
+  walkFsaProject,
   writeFsaFile,
 } from "./fsa-store";
 import {
   mkdirOpfs,
-  opfsFileExists,
+  opfsPathExists,
   readOpfsFile,
   removeOpfsEntry,
   statOpfsFile,
@@ -50,12 +50,14 @@ async function walkBrowserProject(
     kind: "file" | "directory",
   ) => void | Promise<void>,
 ): Promise<void> {
-  const parsed = parseBrowserRoot(rootPath);
+  const { rootPath: baseRoot, relativePath } =
+    splitBrowserAbsolutePath(rootPath);
+  const parsed = parseBrowserRoot(baseRoot);
   if (!parsed) throw new Error(`Invalid browser project root: ${rootPath}`);
   if (parsed.scheme === "opfs") {
-    await walkOpfsProject(parsed.id, visitor);
+    await walkOpfsProject(parsed.id, visitor, relativePath);
   } else {
-    await walkFsaProject(parsed.id, visitor);
+    await walkFsaProject(parsed.id, visitor, relativePath);
   }
 }
 
@@ -143,9 +145,9 @@ export async function browserPathExists(
     const parsed = parseBrowserRoot(rootPath);
     if (!parsed) return false;
     if (parsed.scheme === "opfs") {
-      return opfsFileExists(parsed.id, relativePath);
+      return opfsPathExists(parsed.id, relativePath);
     }
-    return fsaFileExists(parsed.id, relativePath);
+    return fsaPathExists(parsed.id, relativePath);
   } catch {
     return false;
   }

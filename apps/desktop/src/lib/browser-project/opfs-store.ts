@@ -101,6 +101,24 @@ export async function opfsFileExists(
   }
 }
 
+export async function opfsPathExists(
+  projectId: string,
+  relativePath: string,
+): Promise<boolean> {
+  if (!relativePath) {
+    return opfsProjectExists(projectId);
+  }
+  if (await opfsFileExists(projectId, relativePath)) {
+    return true;
+  }
+  try {
+    await getOpfsDirectoryAtRelativePath(projectId, relativePath, false);
+    return true;
+  } catch {
+    return false;
+  }
+}
+
 export async function removeOpfsProject(projectId: string): Promise<void> {
   const root = await opfsProjectsRoot();
   await root.removeEntry(projectId, { recursive: true });
@@ -125,6 +143,7 @@ export async function walkOpfsProject(
     relativePath: string,
     kind: "file" | "directory",
   ) => void | Promise<void>,
+  subPath = "",
 ): Promise<void> {
   async function walk(
     dir: FileSystemDirectoryHandle,
@@ -140,7 +159,9 @@ export async function walkOpfsProject(
       }
     }
   }
-  const root = await getOpfsProjectDir(projectId);
+  const root = subPath
+    ? await getOpfsDirectoryAtRelativePath(projectId, subPath)
+    : await getOpfsProjectDir(projectId);
   await walk(root, "");
 }
 

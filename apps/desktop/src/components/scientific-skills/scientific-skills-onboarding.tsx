@@ -1,305 +1,142 @@
-import { useCallback, useEffect, useRef, useState } from "react";
-import { invoke } from "@tauri-apps/api/core";
-import { listen } from "@tauri-apps/api/event";
-import { open } from "@tauri-apps/plugin-dialog";
-import { toast } from "sonner";
+import { useState } from "react";
 import {
-  FlaskConicalIcon,
-  DownloadIcon,
-  CheckCircle2Icon,
   AlertCircleIcon,
-  RefreshCwIcon,
-  ExternalLinkIcon,
-  Trash2Icon,
-  Loader2Icon,
+  CheckCircle2Icon,
+  ChevronDownIcon,
   ChevronLeftIcon,
+  ChevronRightIcon,
+  DownloadIcon,
+  ExternalLinkIcon,
+  FlaskConicalIcon,
   FolderPlusIcon,
+  Loader2Icon,
+  RefreshCwIcon,
+  Trash2Icon,
   XIcon,
 } from "lucide-react";
+import { Badge } from "@/components/ui/badge";
+import { Button } from "@/components/ui/button";
 import {
   Dialog,
   DialogContent,
+  DialogDescription,
   DialogHeader,
   DialogTitle,
-  DialogDescription,
 } from "@/components/ui/dialog";
-import { Button } from "@/components/ui/button";
-import { Badge } from "@/components/ui/badge";
-import { Separator } from "@/components/ui/separator";
+import { InlineBanner } from "@/components/ui/inline-banner";
 import { ScrollArea } from "@/components/ui/scroll-area";
+import { Separator } from "@/components/ui/separator";
+import { Skeleton } from "@/components/ui/skeleton";
+import type {
+  SkillCategoryData,
+  SkillCommandError,
+  SkillEntryData,
+} from "@/lib/tauri/skills";
 import { cn } from "@/lib/utils";
-import {
-  type SkillCategoryData,
-  type SkillEntryData,
-  ICON_MAP,
-} from "./skill-category-card";
 import { InstallProgress } from "./install-progress";
-
-const STORAGE_KEY = "scientific-skills-installed";
-
-interface InstallResult {
-  success: boolean;
-  skills_installed: number;
-  target_dir: string;
-  message: string;
-}
-
-interface SkillsStatus {
-  installed: boolean;
-  skill_count: number;
-  location: string;
-}
-
-interface SkillInfo {
-  id: string;
-  name: string;
-  domain: string;
-  description: string;
-  folder: string;
-}
+import { ICON_MAP } from "./skill-category-card";
+import {
+  type SkillActionKind,
+  useScientificSkills,
+} from "./use-scientific-skills";
 
 interface ScientificSkillsOnboardingProps {
   onClose: () => void;
 }
 
+const ACTION_ERROR_TITLES: Record<SkillActionKind, string> = {
+  import: "Couldn't import skill",
+  delete: "Couldn't delete skill",
+  uninstall: "Couldn't uninstall skills",
+};
+
+function ErrorDetailDisclosure({
+  detail,
+}: {
+  detail: string | null | undefined;
+}) {
+  const [expanded, setExpanded] = useState(false);
+
+  if (!detail) return null;
+
+  return (
+    <div className="mt-1.5">
+      <button
+        type="button"
+        aria-expanded={expanded}
+        onClick={() => setExpanded((prev) => !prev)}
+        className="inline-flex items-center gap-1 font-medium text-[11px] opacity-80 transition-opacity hover:opacity-100"
+      >
+        {expanded ? (
+          <ChevronDownIcon className="size-3" />
+        ) : (
+          <ChevronRightIcon className="size-3" />
+        )}
+        {expanded ? "Hide technical details" : "Show technical details"}
+      </button>
+      {expanded && (
+        <pre className="mt-1.5 max-h-28 overflow-auto whitespace-pre-wrap break-all rounded border border-current/20 bg-background/60 p-2 font-mono text-[10px] leading-relaxed">
+          {detail}
+        </pre>
+      )}
+    </div>
+  );
+}
+
 export function ScientificSkillsOnboarding({
   onClose,
 }: ScientificSkillsOnboardingProps) {
-  const [categories, setCategories] = useState<SkillCategoryData[]>([]);
-  const [selectedId, setSelectedId] = useState<string | null>(null);
-  const [isInstalling, setIsInstalling] = useState(false);
-  const [isComplete, setIsComplete] = useState(false);
-  const [installLogs, setInstallLogs] = useState<string[]>([]);
-  const [installResult, setInstallResult] = useState<InstallResult | null>(
-    null,
-  );
-  const [error, setError] = useState<string | null>(null);
-  const [status, setStatus] = useState<SkillsStatus | null>(null);
-  const [installedSkills, setInstalledSkills] = useState<SkillInfo[]>([]);
-  const [isUninstalling, setIsUninstalling] = useState(false);
-  const [isImporting, setIsImporting] = useState(false);
+  const {
+    displayCategories,
+    selectedCategory,
+    selectedCategoryId,
+    status,
+    installedSkillFolders,
+    totalSkills,
+    isInstalled,
+    isLoadingStatus,
+    isLoadingCategories,
+    loadError,
+    actionError,
+    installState,
+    isImporting,
+    isUninstalling,
+    deletingSkillFolder,
+    selectedSkill,
+    skillContent,
+    isLoadingContent,
+    contentError,
+    selectCategory,
+    retryLoad,
+    startInstall,
+    resetInstall,
+    uninstallAll,
+    importSkill,
+    deleteSkill,
+    retryActionError,
+    dismissLoadError,
+    dismissActionError,
+    selectSkill,
+    clearSelectedSkill,
+    retrySkillContent,
+  } = useScientificSkills();
+
   const [confirmUninstallAllOpen, setConfirmUninstallAllOpen] = useState(false);
   const [deleteTarget, setDeleteTarget] = useState<SkillEntryData | null>(null);
-  const [deletingSkillFolder, setDeletingSkillFolder] = useState<string | null>(
-    null,
-  );
-  const mountedRef = useRef(true);
-  const installBackendLogSeenRef = useRef(false);
 
-  useEffect(() => {
-    mountedRef.current = true;
-    return () => {
-      mountedRef.current = false;
-    };
-  }, []);
-
-  useEffect(() => {
-    const unlisten = listen<string>("skills-install-log", (event) => {
-      installBackendLogSeenRef.current = true;
-      setInstallLogs((previous) => {
-        const last = previous[previous.length - 1];
-        if (last === event.payload) return previous;
-        return [...previous, event.payload];
-      });
-    });
-
-    return () => {
-      unlisten.then((fn) => fn());
-    };
-  }, []);
-
-  // Skills are global Claude Code assets under ~/.claude/skills.
-  const checkStatus = useCallback(async () => {
-    try {
-      const [gs, skills] = await Promise.all([
-        invoke<SkillsStatus>("check_skills_installed", {
-          projectPath: null,
-        }),
-        invoke<SkillInfo[]>("list_installed_skills", {
-          projectPath: null,
-        }),
-      ]);
-      setStatus(gs);
-      setInstalledSkills(skills);
-    } catch {
-      setStatus(null);
-      setInstalledSkills([]);
-    }
-  }, []);
-
-  useEffect(() => {
-    checkStatus();
-  }, [checkStatus]);
-
-  useEffect(() => {
-    invoke<SkillCategoryData[]>("get_skill_categories")
-      .then((cats) => {
-        setCategories(cats);
-        if (cats.length > 0) setSelectedId(cats[0].id);
-      })
-      .catch(console.error);
-  }, []);
-
-  const knownSkillFolders = new Set(
-    categories.flatMap((category) =>
-      category.skills.map((skill) => skill.folder),
-    ),
-  );
-  const importedSkills = installedSkills.filter(
-    (skill) => !knownSkillFolders.has(skill.folder),
-  );
-  const installedSkillFolders = new Set(
-    installedSkills.map((skill) => skill.folder),
-  );
-  const displayCategories: SkillCategoryData[] =
-    importedSkills.length > 0
-      ? [
-          ...categories,
-          {
-            id: "imported",
-            name: "Imported Skills",
-            icon: "settings",
-            skill_count: importedSkills.length,
-            skills: importedSkills.map((skill) => ({
-              name: skill.name,
-              folder: skill.folder,
-            })),
-          },
-        ]
-      : categories;
-
-  const totalSkills = displayCategories.reduce(
-    (sum, c) => sum + c.skill_count,
-    0,
-  );
-  const selected =
-    displayCategories.find((c) => c.id === selectedId) ??
-    displayCategories[0] ??
-    null;
-  const isInstalled = status?.installed ?? false;
-
-  const handleInstall = useCallback(async () => {
-    installBackendLogSeenRef.current = false;
-    let noBackendLogTimer: number | undefined;
-    setInstallLogs(["Preparing installer..."]);
-    setIsInstalling(true);
-    setIsComplete(false);
-    setInstallResult(null);
-    setError(null);
-
-    try {
-      noBackendLogTimer = window.setTimeout(() => {
-        if (installBackendLogSeenRef.current || !mountedRef.current) return;
-        setInstallLogs((previous) => {
-          const hasBackendLog = previous.some(
-            (line) => !line.startsWith("Preparing installer"),
-          );
-          if (hasBackendLog) return previous;
-          return [...previous, "Waiting for the installer command to start..."];
-        });
-      }, 2500);
-
-      await new Promise((resolve) => window.setTimeout(resolve, 150));
-      if (!mountedRef.current) return;
-
-      const result = await invoke<InstallResult>(
-        "install_scientific_skills_global",
-        {},
-      );
-      if (noBackendLogTimer !== undefined) {
-        window.clearTimeout(noBackendLogTimer);
-      }
-      if (!mountedRef.current) return;
-      setInstallResult(result);
-      setIsComplete(true);
-      localStorage.setItem(STORAGE_KEY, "true");
-      await checkStatus();
-    } catch (e) {
-      if (noBackendLogTimer !== undefined) {
-        window.clearTimeout(noBackendLogTimer);
-      }
-      if (!mountedRef.current) return;
-      const message = String(e);
-      setInstallLogs((previous) => [...previous, message]);
-      setError(message);
-      setIsInstalling(false);
-    }
-  }, [checkStatus]);
-
-  const handleUninstall = useCallback(async () => {
-    setIsUninstalling(true);
-    try {
-      await invoke("uninstall_scientific_skills", {
-        projectPath: null,
-      });
-      await checkStatus();
-      const gsAfter = await invoke<SkillsStatus>("check_skills_installed", {
-        projectPath: null,
-      });
-      if (!gsAfter.installed) {
-        localStorage.removeItem(STORAGE_KEY);
-      }
-      toast.success("All skills uninstalled");
-    } catch (e) {
-      console.error("Failed to uninstall:", e);
-      setError(String(e));
-    } finally {
-      setIsUninstalling(false);
-    }
-  }, [checkStatus]);
-
-  const handleImportSkill = useCallback(async () => {
-    setIsImporting(true);
-    try {
-      const selectedFolder = await open({
-        directory: true,
-        multiple: false,
-        title: "Import Claude Skill Folder",
-      });
-
-      if (typeof selectedFolder !== "string") return;
-
-      const skills = await invoke<SkillInfo[]>("import_skill_from_folder", {
-        sourcePath: selectedFolder,
-      });
-
-      localStorage.setItem(STORAGE_KEY, "true");
-      await checkStatus();
-      setSelectedId("imported");
-      toast.success("Skill imported", {
-        description:
-          skills.length === 1
-            ? skills[0]?.name
-            : `${skills.length} skills imported`,
-      });
-    } catch (e) {
-      setError(String(e));
-    } finally {
-      setIsImporting(false);
-    }
-  }, [checkStatus]);
-
-  const handleConfirmDeleteSkill = useCallback(async () => {
+  const handleConfirmDeleteSkill = async () => {
     if (!deleteTarget) return;
-    setDeletingSkillFolder(deleteTarget.folder);
-    try {
-      await invoke("delete_installed_skill", {
-        skillFolder: deleteTarget.folder,
-      });
-      toast.success("Skill deleted", {
-        description: deleteTarget.name,
-      });
-      setDeleteTarget(null);
-      await checkStatus();
-    } catch (e) {
-      setError(String(e));
-    } finally {
-      setDeletingSkillFolder(null);
-    }
-  }, [checkStatus, deleteTarget]);
+    await deleteSkill(deleteTarget);
+    setDeleteTarget(null);
+  };
 
-  // ─── Installing / Complete state ───
-  if (isInstalling || isComplete || error) {
+  // ─── Installing / Complete / Install Failed state ───
+  if (installState.status !== "idle") {
+    const isInstalling = installState.status === "installing";
+    const isComplete = installState.status === "complete";
+    const installError =
+      installState.status === "install_failed" ? installState.error : null;
+
     return (
       <Dialog
         open
@@ -327,20 +164,20 @@ export function ScientificSkillsOnboarding({
             <DialogTitle className="flex items-center gap-2 text-sm">
               {isComplete ? (
                 <CheckCircle2Icon className="size-5 text-foreground" />
-              ) : error ? (
+              ) : installError ? (
                 <AlertCircleIcon className="size-5 text-destructive" />
               ) : (
                 <FlaskConicalIcon className="size-5 text-muted-foreground" />
               )}
               {isComplete
                 ? "Installation Complete"
-                : error
+                : installError
                   ? "Installation Failed"
                   : "Installing Skills"}
             </DialogTitle>
             {isComplete && (
               <DialogDescription>
-                {installResult?.skills_installed ?? 0} scientific skills are now
+                {installState.result.skills_installed} scientific skills are now
                 available.
               </DialogDescription>
             )}
@@ -349,32 +186,45 @@ export function ScientificSkillsOnboarding({
           <InstallProgress
             isInstalling={isInstalling}
             isComplete={isComplete}
-            error={error}
-            logs={installLogs}
+            error={installError?.user_message ?? null}
+            logs={installState.logs}
           />
 
-          {error && (
-            <div className="flex items-start gap-2 rounded-lg border border-destructive/30 bg-destructive/5 p-3">
-              <AlertCircleIcon className="mt-0.5 size-4 shrink-0 text-destructive" />
-              <p className="text-muted-foreground text-xs leading-relaxed">
-                {error}
-              </p>
-            </div>
+          {installError && (
+            <InlineBanner
+              kind="error"
+              title="Installation failed"
+              message={installError.user_message}
+              className="rounded-lg border"
+            >
+              <ErrorDetailDisclosure detail={installError.technical_detail} />
+            </InlineBanner>
           )}
 
           <div className="flex justify-end gap-2 pt-2">
-            {error && (
+            {installError && (
               <Button
                 variant="outline"
                 size="sm"
-                onClick={handleInstall}
+                onClick={resetInstall}
+                className="gap-1.5"
+              >
+                <ChevronLeftIcon className="size-3.5" />
+                Back to Skills
+              </Button>
+            )}
+            {installError?.retryable && (
+              <Button
+                variant="outline"
+                size="sm"
+                onClick={() => void startInstall()}
                 className="gap-1.5"
               >
                 <RefreshCwIcon className="size-3.5" />
                 Retry
               </Button>
             )}
-            {(isComplete || error) && (
+            {(isComplete || installError) && (
               <Button size="sm" onClick={onClose}>
                 {isComplete ? "Done" : "Close"}
               </Button>
@@ -404,22 +254,36 @@ export function ScientificSkillsOnboarding({
               <div className="min-w-0 flex-1">
                 <DialogTitle className="text-sm">Skills</DialogTitle>
                 <DialogDescription className="mt-0.5 text-xs">
-                  {totalSkills} skills across {displayCategories.length} groups
-                  - install curated scientific skills or import a local Claude
-                  skill. Curated set powered by{" "}
-                  <a
-                    href="https://github.com/K-Dense-AI/scientific-agent-skills"
-                    target="_blank"
-                    rel="noopener noreferrer"
-                    className="inline-flex items-center gap-0.5 underline decoration-border underline-offset-2 hover:text-foreground"
-                  >
-                    K-Dense
-                    <ExternalLinkIcon className="size-2.5" />
-                  </a>
+                  {isLoadingCategories ? (
+                    "Loading skill catalog..."
+                  ) : (
+                    <>
+                      {totalSkills} skills across {displayCategories.length}{" "}
+                      groups - install curated scientific skills or import a
+                      local Claude skill. Curated set powered by{" "}
+                      <a
+                        href="https://github.com/K-Dense-AI/scientific-agent-skills"
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        className="inline-flex items-center gap-0.5 underline decoration-border underline-offset-2 hover:text-foreground"
+                      >
+                        K-Dense
+                        <ExternalLinkIcon className="size-2.5" />
+                      </a>
+                    </>
+                  )}
                 </DialogDescription>
               </div>
               <div className="flex shrink-0 items-center gap-2">
-                {isInstalled ? (
+                {isLoadingStatus ? (
+                  <div
+                    className="flex items-center gap-2"
+                    data-testid="skills-status-skeleton"
+                  >
+                    <Skeleton className="h-6 w-20 rounded-full" />
+                    <Skeleton className="h-8 w-24" />
+                  </div>
+                ) : isInstalled ? (
                   <>
                     <Badge variant="secondary" className="gap-1 text-xs">
                       <CheckCircle2Icon className="size-3" />
@@ -428,7 +292,7 @@ export function ScientificSkillsOnboarding({
                     <Button
                       variant="outline"
                       size="sm"
-                      onClick={handleInstall}
+                      onClick={() => void startInstall()}
                       className="gap-1.5"
                     >
                       <RefreshCwIcon className="size-3.5" />
@@ -450,7 +314,11 @@ export function ScientificSkillsOnboarding({
                     </Button>
                   </>
                 ) : (
-                  <Button size="sm" onClick={handleInstall} className="gap-1.5">
+                  <Button
+                    size="sm"
+                    onClick={() => void startInstall()}
+                    className="gap-1.5"
+                  >
                     <DownloadIcon className="size-3.5" />
                     Install All
                   </Button>
@@ -458,8 +326,8 @@ export function ScientificSkillsOnboarding({
                 <Button
                   variant="outline"
                   size="sm"
-                  onClick={handleImportSkill}
-                  disabled={isImporting || isInstalling || isUninstalling}
+                  onClick={() => void importSkill()}
+                  disabled={isImporting || isUninstalling}
                   className="gap-1.5 border-border/70 bg-muted/30 text-foreground shadow-none hover:bg-muted/60 hover:text-foreground"
                 >
                   {isImporting ? (
@@ -473,56 +341,136 @@ export function ScientificSkillsOnboarding({
             </div>
           </DialogHeader>
 
+          {loadError && (
+            <InlineBanner
+              kind="error"
+              title="Couldn't load skills"
+              message={loadError.user_message}
+              actionLabel={loadError.retryable ? "Retry" : undefined}
+              onAction={
+                loadError.retryable ? () => void retryLoad() : undefined
+              }
+              onDismiss={dismissLoadError}
+            >
+              <ErrorDetailDisclosure detail={loadError.technical_detail} />
+            </InlineBanner>
+          )}
+
+          {actionError && (
+            <InlineBanner
+              kind="error"
+              title={ACTION_ERROR_TITLES[actionError.action]}
+              message={actionError.error.user_message}
+              actionLabel={actionError.error.retryable ? "Retry" : undefined}
+              onAction={
+                actionError.error.retryable
+                  ? () => void retryActionError()
+                  : undefined
+              }
+              onDismiss={dismissActionError}
+            >
+              <ErrorDetailDisclosure
+                detail={actionError.error.technical_detail}
+              />
+            </InlineBanner>
+          )}
+
           {/* Body — sidebar + detail */}
           <div className="flex flex-1 overflow-hidden">
             {/* Category sidebar */}
             <nav className="w-64 max-w-64 shrink-0 overflow-hidden border-border border-r">
               <ScrollArea className="h-full w-full overflow-hidden [&_[data-slot=scroll-area-scrollbar]]:hidden">
                 <div className="box-border flex w-full min-w-0 flex-col gap-0.5 overflow-x-hidden p-2">
-                  {displayCategories.map((cat) => {
-                    const Icon = ICON_MAP[cat.icon] || FlaskConicalIcon;
-                    const isActive = selectedId === cat.id;
-                    return (
-                      <button
-                        key={cat.id}
-                        onClick={() => setSelectedId(cat.id)}
-                        aria-current={isActive ? "true" : undefined}
-                        className={cn(
-                          "box-border grid w-full min-w-0 max-w-full grid-cols-[1rem_minmax(0,1fr)] items-center gap-2.5 overflow-hidden rounded-lg px-3 py-2 text-left text-sm transition-colors",
-                          isActive
-                            ? "bg-accent font-medium text-accent-foreground"
-                            : "text-muted-foreground hover:bg-accent/50 hover:text-foreground",
-                        )}
-                        title={cat.name}
-                      >
-                        <Icon className="size-4 shrink-0" />
-                        <span className="block min-w-0 truncate">
-                          {cat.name}
-                        </span>
-                      </button>
-                    );
-                  })}
+                  {isLoadingCategories ? (
+                    <div
+                      className="space-y-2 p-1"
+                      data-testid="skills-categories-skeleton"
+                    >
+                      {Array.from({ length: 8 }).map((_, idx) => (
+                        <Skeleton
+                          key={`cat-skeleton-${idx}`}
+                          className="h-8 w-full rounded-lg"
+                        />
+                      ))}
+                    </div>
+                  ) : (
+                    displayCategories.map((cat) => {
+                      const Icon = ICON_MAP[cat.icon] || FlaskConicalIcon;
+                      const isActive = selectedCategoryId === cat.id;
+                      return (
+                        <button
+                          key={cat.id}
+                          type="button"
+                          onClick={() => selectCategory(cat.id)}
+                          aria-current={isActive ? "true" : undefined}
+                          className={cn(
+                            "box-border grid w-full min-w-0 max-w-full grid-cols-[1rem_minmax(0,1fr)] items-center gap-2.5 overflow-hidden rounded-lg px-3 py-2 text-left text-sm transition-colors",
+                            isActive
+                              ? "bg-accent font-medium text-accent-foreground"
+                              : "text-muted-foreground hover:bg-accent/50 hover:text-foreground",
+                          )}
+                          title={cat.name}
+                        >
+                          <Icon className="size-4 shrink-0" />
+                          <span className="block min-w-0 truncate">
+                            {cat.name}
+                          </span>
+                        </button>
+                      );
+                    })
+                  )}
                 </div>
               </ScrollArea>
             </nav>
 
             {/* Detail panel */}
             <div className="flex flex-1 flex-col overflow-hidden">
-              {selected ? (
+              {isLoadingCategories ? (
+                <div
+                  className="space-y-4 p-6"
+                  data-testid="skills-detail-skeleton"
+                >
+                  <div className="flex items-center gap-3">
+                    <Skeleton className="size-10 rounded-xl" />
+                    <div className="space-y-2">
+                      <Skeleton className="h-4 w-44" />
+                      <Skeleton className="h-5 w-20 rounded-full" />
+                    </div>
+                  </div>
+                  <Separator />
+                  <div className="grid grid-cols-2 gap-2">
+                    {Array.from({ length: 6 }).map((_, idx) => (
+                      <Skeleton
+                        key={`skill-skeleton-${idx}`}
+                        className="h-9 w-full rounded-lg"
+                      />
+                    ))}
+                  </div>
+                </div>
+              ) : selectedCategory ? (
                 <ScrollArea className="flex-1">
                   <div className="p-6">
                     <CategoryDetail
-                      category={selected}
+                      category={selectedCategory}
                       isInstalled={isInstalled}
                       installedSkillFolders={installedSkillFolders}
                       deletingSkillFolder={deletingSkillFolder}
+                      selectedSkill={selectedSkill}
+                      skillContent={skillContent}
+                      isLoadingContent={isLoadingContent}
+                      contentError={contentError}
+                      onSelectSkill={(skill) => void selectSkill(skill)}
+                      onClearSelectedSkill={clearSelectedSkill}
+                      onRetrySkillContent={() => void retrySkillContent()}
                       onDeleteSkill={setDeleteTarget}
                     />
                   </div>
                 </ScrollArea>
               ) : (
                 <div className="flex flex-1 items-center justify-center text-muted-foreground text-sm">
-                  Select a category
+                  {loadError
+                    ? "Unable to load skill categories."
+                    : "Select a category"}
                 </div>
               )}
             </div>
@@ -575,7 +523,7 @@ export function ScientificSkillsOnboarding({
               variant="destructive"
               size="sm"
               disabled={deletingSkillFolder !== null}
-              onClick={handleConfirmDeleteSkill}
+              onClick={() => void handleConfirmDeleteSkill()}
               className="gap-1.5"
             >
               {deletingSkillFolder ? (
@@ -620,7 +568,7 @@ export function ScientificSkillsOnboarding({
               size="sm"
               disabled={isUninstalling}
               onClick={async () => {
-                await handleUninstall();
+                await uninstallAll();
                 setConfirmUninstallAllOpen(false);
               }}
               className="gap-1.5"
@@ -646,66 +594,37 @@ function CategoryDetail({
   isInstalled,
   installedSkillFolders,
   deletingSkillFolder,
+  selectedSkill,
+  skillContent,
+  isLoadingContent,
+  contentError,
+  onSelectSkill,
+  onClearSelectedSkill,
+  onRetrySkillContent,
   onDeleteSkill,
 }: {
   category: SkillCategoryData;
   isInstalled: boolean;
   installedSkillFolders: Set<string>;
   deletingSkillFolder: string | null;
+  selectedSkill: SkillEntryData | null;
+  skillContent: string | null;
+  isLoadingContent: boolean;
+  contentError: SkillCommandError | null;
+  onSelectSkill: (skill: SkillEntryData) => void;
+  onClearSelectedSkill: () => void;
+  onRetrySkillContent: () => void;
   onDeleteSkill: (skill: SkillEntryData) => void;
 }) {
   const Icon = ICON_MAP[category.icon] || FlaskConicalIcon;
-  const [selectedSkill, setSelectedSkill] = useState<SkillEntryData | null>(
-    null,
-  );
-  const [skillContent, setSkillContent] = useState<string | null>(null);
-  const [loadingContent, setLoadingContent] = useState(false);
-  const [fetchError, setFetchError] = useState<string | null>(null);
-
-  // Reset when category changes
-  useEffect(() => {
-    setSelectedSkill(null);
-    setSkillContent(null);
-    setFetchError(null);
-  }, [category.id]);
-
-  const handleSkillClick = useCallback(
-    async (skill: SkillEntryData) => {
-      if (selectedSkill?.folder === skill.folder) {
-        setSelectedSkill(null);
-        setSkillContent(null);
-        setFetchError(null);
-        return;
-      }
-      setSelectedSkill(skill);
-      setSkillContent(null);
-      setFetchError(null);
-      setLoadingContent(true);
-      try {
-        const content = await invoke<string>("get_skill_content", {
-          skillFolder: skill.folder,
-          projectPath: null,
-        });
-        setSkillContent(content);
-      } catch (e) {
-        setFetchError(String(e));
-      } finally {
-        setLoadingContent(false);
-      }
-    },
-    [selectedSkill],
-  );
 
   // Viewing a specific skill
   if (selectedSkill) {
     return (
       <div>
         <button
-          onClick={() => {
-            setSelectedSkill(null);
-            setSkillContent(null);
-            setFetchError(null);
-          }}
+          type="button"
+          onClick={onClearSelectedSkill}
           className="mb-3 flex items-center gap-1 text-muted-foreground text-xs transition-colors hover:text-foreground"
         >
           <ChevronLeftIcon className="size-3.5" />
@@ -743,18 +662,27 @@ function CategoryDetail({
 
         <Separator className="my-4" />
 
-        {loadingContent ? (
-          <div className="flex items-center gap-2 py-4 text-muted-foreground text-xs">
-            <Loader2Icon className="size-3.5 animate-spin" />
-            Loading skill content…
+        {isLoadingContent ? (
+          <div
+            className="space-y-2.5 py-2"
+            data-testid="skill-content-skeleton"
+          >
+            <Skeleton className="h-4 w-3/4" />
+            <Skeleton className="h-4 w-full" />
+            <Skeleton className="h-4 w-5/6" />
+            <Skeleton className="h-4 w-2/3" />
           </div>
-        ) : fetchError ? (
-          <div className="flex items-start gap-2 rounded-lg border border-destructive/30 bg-destructive/5 p-3">
-            <AlertCircleIcon className="mt-0.5 size-4 shrink-0 text-destructive" />
-            <p className="text-muted-foreground text-xs leading-relaxed">
-              {fetchError}
-            </p>
-          </div>
+        ) : contentError ? (
+          <InlineBanner
+            kind="error"
+            title="Couldn't load skill documentation"
+            message={contentError.user_message}
+            actionLabel={contentError.retryable ? "Retry" : undefined}
+            onAction={contentError.retryable ? onRetrySkillContent : undefined}
+            className="rounded-lg border"
+          >
+            <ErrorDetailDisclosure detail={contentError.technical_detail} />
+          </InlineBanner>
         ) : skillContent ? (
           <div className="whitespace-pre-wrap rounded-lg border border-border/60 bg-muted/30 p-4 font-mono text-foreground/80 text-xs leading-relaxed">
             {skillContent}
@@ -805,7 +733,7 @@ function CategoryDetail({
               >
                 <button
                   type="button"
-                  onClick={() => handleSkillClick(skill)}
+                  onClick={() => onSelectSkill(skill)}
                   className="flex min-w-0 flex-1 items-center gap-2 px-3 py-2 text-left text-sm"
                 >
                   <span className="size-1.5 shrink-0 rounded-full bg-foreground/40" />

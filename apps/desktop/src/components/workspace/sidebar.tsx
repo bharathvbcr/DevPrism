@@ -51,6 +51,10 @@ import {
 import { GithubMark } from "@/components/ui/github-mark";
 import { invoke } from "@tauri-apps/api/core";
 import {
+  checkSkillsInstalled,
+  parseSkillCommandError,
+} from "@/lib/tauri/skills";
+import {
   DndContext,
   DragOverlay,
   PointerSensor,
@@ -2891,15 +2895,11 @@ function EnvironmentSection({ projectPath }: { projectPath: string | null }) {
 
   const checkSkillsStatus = useCallback(async () => {
     try {
-      const globalStatus = await invoke<SkillsStatus>(
-        "check_skills_installed",
-        {
-          projectPath: null,
-        },
-      );
+      const globalStatus = await checkSkillsInstalled(null);
       setSkillsStatus(globalStatus);
-    } catch {
-      // Ignore errors silently
+    } catch (err) {
+      parseSkillCommandError(err);
+      setSkillsStatus(null);
     }
   }, []);
 

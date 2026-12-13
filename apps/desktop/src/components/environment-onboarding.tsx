@@ -52,6 +52,10 @@ import {
 import { createLogger } from "@/lib/debug/logger";
 import { dispatchOpenProjectWizard } from "@/lib/home-flow-events";
 import { isTauri } from "@/lib/runtime/is-tauri";
+import {
+  checkSkillsInstalled,
+  parseSkillCommandError,
+} from "@/lib/tauri/skills";
 import type { TectonicBundleStatus } from "@/lib/tectonic-bundle";
 import { cn } from "@/lib/utils";
 
@@ -163,13 +167,19 @@ export function EnvironmentOnboarding() {
     setSkillsChecking(true);
     setSkillsError(null);
     try {
-      const status = await invoke<SkillsStatus>("check_skills_installed", {
-        projectPath: null,
-      });
+      const status = await checkSkillsInstalled(null);
       setSkillsStatus(status);
     } catch (err) {
+      const parsed = parseSkillCommandError(
+        err,
+        "Couldn't check skills — click Check to retry",
+      );
       log.error("Failed to check skills status", {
-        error: err instanceof Error ? err.message : String(err),
+        code: parsed.code,
+        error: parsed.user_message,
+        ...(parsed.technical_detail
+          ? { technical_detail: parsed.technical_detail }
+          : {}),
       });
       setSkillsStatus(null);
       setSkillsError("Couldn't check skills — click Check to retry");

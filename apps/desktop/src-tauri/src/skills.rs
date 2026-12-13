@@ -67,6 +67,84 @@ pub struct SkillCategory {
     pub skills: Vec<SkillEntry>,
 }
 
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+pub struct SkillCommandError {
+    pub code: String,
+    pub user_message: String,
+    pub technical_detail: Option<String>,
+    pub retryable: bool,
+}
+
+impl SkillCommandError {
+    pub fn new(
+        code: impl Into<String>,
+        user_message: impl Into<String>,
+        technical_detail: Option<String>,
+        retryable: bool,
+    ) -> Self {
+        Self {
+            code: code.into(),
+            user_message: user_message.into(),
+            technical_detail,
+            retryable,
+        }
+    }
+
+    pub fn validation(
+        code: impl Into<String>,
+        user_message: impl Into<String>,
+        technical_detail: Option<String>,
+    ) -> Self {
+        Self::new(code, user_message, technical_detail, false)
+    }
+
+    pub fn filesystem(
+        code: impl Into<String>,
+        user_message: impl Into<String>,
+        technical_detail: Option<String>,
+    ) -> Self {
+        Self::new(code, user_message, technical_detail, true)
+    }
+
+    pub fn from_io(
+        user_message: impl Into<String>,
+        context: impl Into<String>,
+        err: std::io::Error,
+    ) -> Self {
+        let code = match err.kind() {
+            std::io::ErrorKind::PermissionDenied => "PERMISSION_DENIED",
+            _ => "FILESYSTEM_ERROR",
+        };
+        let detail = format!("{}: {}", context.into(), err);
+        Self::new(code, user_message, Some(detail), true)
+    }
+
+    pub fn network(
+        code: impl Into<String>,
+        user_message: impl Into<String>,
+        technical_detail: Option<String>,
+    ) -> Self {
+        Self::new(code, user_message, technical_detail, true)
+    }
+
+    pub fn not_found(
+        code: impl Into<String>,
+        user_message: impl Into<String>,
+        technical_detail: Option<String>,
+        retryable: bool,
+    ) -> Self {
+        Self::new(code, user_message, technical_detail, retryable)
+    }
+}
+
+impl std::fmt::Display for SkillCommandError {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(f, "{}: {}", self.code, self.user_message)
+    }
+}
+
+impl std::error::Error for SkillCommandError {}
+
 // ─── Skill Categories Data ───
 
 /// Returns the known scientific skill categories with metadata.
@@ -1491,7 +1569,7 @@ pub(crate) fn parse_skill_md(skill_dir: &Path) -> Option<SkillInfo> {
 pub async fn install_scientific_skills(
     window: WebviewWindow,
     project_path: String,
-) -> Result<InstallResult, String> {
+) -> Result<InstallResult, SkillCommandError> {
     let target = skills_dir(Some(&project_path));
     install_skills_with_timeout(&window, &target, Some(&project_path)).await
 }
@@ -1499,35 +1577,40 @@ pub async fn install_scientific_skills(
 #[tauri::command]
 pub async fn install_scientific_skills_global(
     window: WebviewWindow,
-) -> Result<InstallResult, String> {
+) -> Result<InstallResult, SkillCommandError> {
     let target = skills_dir(None);
     install_skills_with_timeout(&window, &target, None).await
 }
 
-#[tauri::command]
-pub async fn import_skill_from_folder(source_path: String) -> Result<Vec<SkillInfo>, String> {
-    let source = PathBuf::from(&source_path);
+fn import_skill_from_folder_into(
+    source: &Path,
+    target_root: &Path,
+) -> Result<Vec<SkillInfo>, SkillCommandError> {
     if !source.is_dir() {
-        return Err("Selected path is not a folder".into());
+        return Err(SkillCommandError::validation(
+            "NOT_A_FOLDER",
+            "The selected path is not a folder. Choose a folder containing a SKILL.md file.",
+            Some(format!("Path is not a directory: {}", source.display())),
+        ));
     }
 
     let mut skill_dirs = Vec::new();
-    collect_skill_dirs(&source, &mut skill_dirs);
+    collect_skill_dirs(source, &mut skill_dirs);
     skill_dirs.sort();
 
     if skill_dirs.is_empty() {
-        return Err(
-            "Selected folder does not contain any Claude skills. A skill must contain SKILL.md."
-                .into(),
-        );
+        return Err(SkillCommandError::validation(
+            "MISSING_SKILL_MD",
+            "No Claude skills were found in that folder. Choose a folder containing SKILL.md.",
+            Some(format!("No SKILL.md found under {}", source.display())),
+        ));
     }
 
-    let target_root = skills_dir(None);
-    std::fs::create_dir_all(&target_root).map_err(|e| {
-        format!(
-            "Failed to create skills dir {}: {}",
-            target_root.display(),
-            e
+    std::fs::create_dir_all(target_root).map_err(|e| {
+        SkillCommandError::from_io(
+            "Could not create the skills directory. Check folder permissions and try again.",
+            format!("Failed to create skills dir {}", target_root.display()),
+            e,
         )
     })?;
 
@@ -1536,45 +1619,90 @@ pub async fn import_skill_from_folder(source_path: String) -> Result<Vec<SkillIn
         let raw_folder_name = skill_dir
             .file_name()
             .and_then(|name| name.to_str())
-            .ok_or_else(|| "Selected skill folder has an invalid name".to_string())?;
+            .ok_or_else(|| {
+                SkillCommandError::validation(
+                    "INVALID_SKILL_NAME",
+                    "The selected skill folder has an invalid name.",
+                    Some(format!("Non-UTF-8 folder name: {}", skill_dir.display())),
+                )
+            })?;
         let folder_name = sanitize_skill_folder_name(raw_folder_name);
         if folder_name.is_empty() {
-            return Err("Selected skill folder has an invalid name".into());
+            return Err(SkillCommandError::validation(
+                "INVALID_SKILL_NAME",
+                "The selected skill folder has an invalid name.",
+                Some(format!(
+                    "Sanitized folder name was empty for '{}'",
+                    raw_folder_name
+                )),
+            ));
         }
 
         let target = target_root.join(folder_name);
-        let source_canon = skill_dir
-            .canonicalize()
-            .map_err(|e| format!("Failed to resolve selected skill folder: {}", e))?;
+        let source_canon = skill_dir.canonicalize().map_err(|e| {
+            SkillCommandError::from_io(
+                "Could not access the selected skill folder. Check folder permissions and try again.",
+                format!("Failed to resolve selected skill folder {}", skill_dir.display()),
+                e,
+            )
+        })?;
 
         if target.exists() {
-            let target_canon = target
-                .canonicalize()
-                .map_err(|e| format!("Failed to resolve existing skill folder: {}", e))?;
+            let target_canon = target.canonicalize().map_err(|e| {
+                SkillCommandError::from_io(
+                    "Could not access the existing skill folder. Check folder permissions and try again.",
+                    format!("Failed to resolve existing skill folder {}", target.display()),
+                    e,
+                )
+            })?;
             if target_canon == source_canon {
                 let info = parse_skill_md(&target).ok_or_else(|| {
-                    "Selected skill folder has an unreadable SKILL.md".to_string()
+                    SkillCommandError::validation(
+                        "UNREADABLE_SKILL_MD",
+                        "The selected skill folder has an unreadable SKILL.md file.",
+                        Some(format!("Failed to parse SKILL.md in {}", target.display())),
+                    )
                 })?;
                 imported.push(info);
                 continue;
             }
 
             std::fs::remove_dir_all(&target).map_err(|e| {
-                format!(
-                    "Failed to replace existing skill {}: {}",
-                    target.display(),
-                    e
+                SkillCommandError::from_io(
+                    "Could not replace the existing skill. Check folder permissions and try again.",
+                    format!("Failed to replace existing skill {}", target.display()),
+                    e,
                 )
             })?;
         }
 
-        copy_dir_recursive(&skill_dir, &target)?;
-        let info = parse_skill_md(&target)
-            .ok_or_else(|| "Imported skill has an unreadable SKILL.md".to_string())?;
+        copy_dir_recursive(&skill_dir, &target).map_err(|e| {
+            SkillCommandError::filesystem(
+                "FILESYSTEM_ERROR",
+                "Could not copy the skill files into the skills directory. Check folder permissions and try again.",
+                Some(e),
+            )
+        })?;
+        let info = parse_skill_md(&target).ok_or_else(|| {
+            SkillCommandError::validation(
+                "UNREADABLE_SKILL_MD",
+                "The imported skill has an unreadable SKILL.md file.",
+                Some(format!("Failed to parse SKILL.md in {}", target.display())),
+            )
+        })?;
         imported.push(info);
     }
 
     Ok(imported)
+}
+
+#[tauri::command]
+pub async fn import_skill_from_folder(
+    source_path: String,
+) -> Result<Vec<SkillInfo>, SkillCommandError> {
+    let source = PathBuf::from(&source_path);
+    let target_root = skills_dir(None);
+    import_skill_from_folder_into(&source, &target_root)
 }
 
 /// Resolve the directory containing DevPrism's bundled custom skill packages.
@@ -1917,7 +2045,7 @@ async fn install_skills_with_timeout(
     window: &WebviewWindow,
     target: &Path,
     project_path: Option<&str>,
-) -> Result<InstallResult, String> {
+) -> Result<InstallResult, SkillCommandError> {
     match tokio::time::timeout(
         std::time::Duration::from_secs(SKILLS_INSTALL_TIMEOUT_SECS),
         install_skills_to(window, target, project_path),
@@ -1926,12 +2054,16 @@ async fn install_skills_with_timeout(
     {
         Ok(result) => result,
         Err(_) => {
-            let message = format!(
-                "Skills installation timed out after {} seconds. Check your network or try again later.",
+            let detail = format!(
+                "Skills installation timed out after {} seconds.",
                 SKILLS_INSTALL_TIMEOUT_SECS
             );
-            emit_log(window, &message);
-            Err(message)
+            emit_log(window, &detail);
+            Err(SkillCommandError::network(
+                "INSTALL_TIMEOUT",
+                "Skills installation timed out. Check your internet connection and try again.",
+                Some(detail),
+            ))
         }
     }
 }
@@ -1941,14 +2073,18 @@ async fn install_skills_to(
     window: &WebviewWindow,
     target: &Path,
     _project_path: Option<&str>,
-) -> Result<InstallResult, String> {
+) -> Result<InstallResult, SkillCommandError> {
     emit_log(window, &format!("Target directory: {}", target.display()));
 
     // Ensure target directory is writable before proceeding
     emit_log(window, "Checking directory permissions...");
     ensure_target_writable(target).await.map_err(|e| {
         emit_log(window, &format!("Permission error: {}", e));
-        e
+        SkillCommandError::filesystem(
+            "PERMISSION_DENIED",
+            "Could not prepare the skills directory due to a permissions error. Check folder permissions and try again.",
+            Some(e),
+        )
     })?;
     emit_log(window, "Directory permissions OK");
 
@@ -1961,9 +2097,13 @@ async fn install_skills_to(
             .as_millis()
     ));
     std::fs::create_dir_all(&tmp_dir).map_err(|e| {
-        let msg = format!("Failed to create temp dir: {}", e);
-        emit_log(window, &msg);
-        msg
+        let detail = format!("Failed to create temp dir {}: {}", tmp_dir.display(), e);
+        emit_log(window, &detail);
+        SkillCommandError::from_io(
+            "Could not create a temporary directory for installation. Check disk space and permissions, then try again.",
+            format!("Failed to create temp dir {}", tmp_dir.display()),
+            e,
+        )
     })?;
 
     let result = async {
@@ -1971,7 +2111,11 @@ async fn install_skills_to(
         emit_log(window, "Downloading skills...");
         download_tarball(window, &tmp_dir).await.map_err(|e| {
             emit_log(window, &format!("Download failed: {}", e));
-            e
+            SkillCommandError::network(
+                "DOWNLOAD_FAILED",
+                "Could not download the scientific skills archive. Check your internet connection and try again.",
+                Some(e),
+            )
         })?;
         emit_log(window, "Download complete");
 
@@ -1981,7 +2125,11 @@ async fn install_skills_to(
         emit_log(window, "Copying skills...");
         let count = copy_skills(&repo_dir, target).map_err(|e| {
             emit_log(window, &format!("Copy failed: {}", e));
-            e
+            SkillCommandError::filesystem(
+                "FILESYSTEM_ERROR",
+                "Could not copy the downloaded skills into the skills directory. Check folder permissions and try again.",
+                Some(e),
+            )
         })?;
         emit_log(window, &format!("Copied {} skills", count));
 
@@ -2005,10 +2153,7 @@ async fn install_skills_to(
     result
 }
 
-#[tauri::command]
-pub async fn check_skills_installed(project_path: Option<String>) -> Result<SkillsStatus, String> {
-    let target = skills_dir(project_path.as_deref());
-
+fn check_skills_installed_in(target: &Path) -> Result<SkillsStatus, SkillCommandError> {
     if !target.exists() {
         return Ok(SkillsStatus {
             installed: false,
@@ -2017,8 +2162,16 @@ pub async fn check_skills_installed(project_path: Option<String>) -> Result<Skil
         });
     }
 
+    std::fs::read_dir(target).map_err(|e| {
+        SkillCommandError::from_io(
+            "Could not inspect the skills directory. Check folder permissions and try again.",
+            format!("Failed to read skills dir {}", target.display()),
+            e,
+        )
+    })?;
+
     let mut skill_dirs = Vec::new();
-    collect_skill_dirs(&target, &mut skill_dirs);
+    collect_skill_dirs(target, &mut skill_dirs);
     let count = skill_dirs.len();
 
     Ok(SkillsStatus {
@@ -2029,16 +2182,29 @@ pub async fn check_skills_installed(project_path: Option<String>) -> Result<Skil
 }
 
 #[tauri::command]
-pub async fn list_installed_skills(project_path: Option<String>) -> Result<Vec<SkillInfo>, String> {
+pub async fn check_skills_installed(
+    project_path: Option<String>,
+) -> Result<SkillsStatus, SkillCommandError> {
     let target = skills_dir(project_path.as_deref());
+    check_skills_installed_in(&target)
+}
 
+fn list_installed_skills_in(target: &Path) -> Result<Vec<SkillInfo>, SkillCommandError> {
     if !target.exists() {
         return Ok(Vec::new());
     }
 
+    std::fs::read_dir(target).map_err(|e| {
+        SkillCommandError::from_io(
+            "Could not list installed skills. Check folder permissions and try again.",
+            format!("Failed to read skills dir {}", target.display()),
+            e,
+        )
+    })?;
+
     let mut skills = Vec::new();
     let mut skill_dirs = Vec::new();
-    collect_skill_dirs(&target, &mut skill_dirs);
+    collect_skill_dirs(target, &mut skill_dirs);
     skill_dirs.sort();
 
     for skill_dir in skill_dirs {
@@ -2052,22 +2218,44 @@ pub async fn list_installed_skills(project_path: Option<String>) -> Result<Vec<S
 }
 
 #[tauri::command]
-pub async fn delete_installed_skill(skill_folder: String) -> Result<(), String> {
+pub async fn list_installed_skills(
+    project_path: Option<String>,
+) -> Result<Vec<SkillInfo>, SkillCommandError> {
+    let target = skills_dir(project_path.as_deref());
+    list_installed_skills_in(&target)
+}
+
+fn delete_installed_skill_in(skill_folder: &str, target: &Path) -> Result<(), SkillCommandError> {
     if skill_folder.trim().is_empty() {
-        return Err("Skill folder cannot be empty".into());
+        return Err(SkillCommandError::validation(
+            "INVALID_SKILL_FOLDER",
+            "Skill folder name is required.",
+            None,
+        ));
     }
 
-    let target = skills_dir(None);
     if !target.exists() {
-        return Err("No global skills directory found".into());
+        return Err(SkillCommandError::not_found(
+            "SKILLS_DIR_NOT_FOUND",
+            "No installed skills directory was found.",
+            Some(format!("Directory does not exist: {}", target.display())),
+            false,
+        ));
     }
 
-    let target_canon = target
-        .canonicalize()
-        .map_err(|e| format!("Failed to resolve global skills directory: {}", e))?;
+    let target_canon = target.canonicalize().map_err(|e| {
+        SkillCommandError::from_io(
+            "Could not access the skills directory. Check folder permissions and try again.",
+            format!(
+                "Failed to resolve global skills directory {}",
+                target.display()
+            ),
+            e,
+        )
+    })?;
 
     let mut skill_dirs = Vec::new();
-    collect_skill_dirs(&target, &mut skill_dirs);
+    collect_skill_dirs(target, &mut skill_dirs);
     let skill_dir = skill_dirs
         .into_iter()
         .find(|dir| {
@@ -2075,59 +2263,110 @@ pub async fn delete_installed_skill(skill_folder: String) -> Result<(), String> 
                 .and_then(|name| name.to_str())
                 .is_some_and(|name| name == skill_folder)
         })
-        .ok_or_else(|| format!("Skill '{}' is not installed", skill_folder))?;
+        .ok_or_else(|| {
+            SkillCommandError::not_found(
+                "SKILL_NOT_FOUND",
+                format!("Skill '{}' is not installed.", skill_folder),
+                None,
+                false,
+            )
+        })?;
 
-    let skill_canon = skill_dir
-        .canonicalize()
-        .map_err(|e| format!("Failed to resolve skill folder: {}", e))?;
+    let skill_canon = skill_dir.canonicalize().map_err(|e| {
+        SkillCommandError::from_io(
+            "Could not access the selected skill folder. Check folder permissions and try again.",
+            format!("Failed to resolve skill folder {}", skill_dir.display()),
+            e,
+        )
+    })?;
     if !skill_canon.starts_with(&target_canon) {
-        return Err("Refusing to delete a skill outside ~/.claude/skills".into());
+        return Err(SkillCommandError::validation(
+            "PATH_OUTSIDE_SKILLS_DIR",
+            "Cannot delete a skill outside the skills directory.",
+            Some(format!(
+                "Resolved path {} is outside {}",
+                skill_canon.display(),
+                target_canon.display()
+            )),
+        ));
     }
 
-    std::fs::remove_dir_all(&skill_canon)
-        .map_err(|e| format!("Failed to delete skill {}: {}", skill_folder, e))?;
+    std::fs::remove_dir_all(&skill_canon).map_err(|e| {
+        SkillCommandError::from_io(
+            format!(
+                "Could not delete '{}'. Check folder permissions and try again.",
+                skill_folder
+            ),
+            format!(
+                "Failed to delete skill {} ({})",
+                skill_folder,
+                skill_canon.display()
+            ),
+            e,
+        )
+    })?;
 
     Ok(())
 }
 
 #[tauri::command]
-pub async fn uninstall_scientific_skills(project_path: Option<String>) -> Result<(), String> {
-    let target = skills_dir(project_path.as_deref());
+pub async fn delete_installed_skill(skill_folder: String) -> Result<(), SkillCommandError> {
+    let target = skills_dir(None);
+    delete_installed_skill_in(&skill_folder, &target)
+}
 
+fn uninstall_scientific_skills_in(target: &Path) -> Result<(), SkillCommandError> {
     if target.exists() {
-        std::fs::remove_dir_all(&target).map_err(|e| format!("Failed to remove skills: {}", e))?;
+        std::fs::remove_dir_all(target).map_err(|e| {
+            SkillCommandError::from_io(
+                "Could not remove installed skills. Check folder permissions and try again.",
+                format!("Failed to remove skills dir {}", target.display()),
+                e,
+            )
+        })?;
     }
 
     Ok(())
 }
 
 #[tauri::command]
-pub fn get_skill_categories() -> Vec<SkillCategory> {
-    skill_categories()
+pub async fn uninstall_scientific_skills(
+    project_path: Option<String>,
+) -> Result<(), SkillCommandError> {
+    let target = skills_dir(project_path.as_deref());
+    uninstall_scientific_skills_in(&target)
 }
 
-/// Read the raw SKILL.md content for a specific skill folder.
-/// Tries local install first, then fetches from GitHub.
 #[tauri::command]
-pub async fn get_skill_content(
-    skill_folder: String,
-    project_path: Option<String>,
-) -> Result<String, String> {
+pub fn get_skill_categories() -> Result<Vec<SkillCategory>, SkillCommandError> {
+    Ok(skill_categories())
+}
+
+async fn get_skill_content_from(
+    skill_folder: &str,
+    locations: &[PathBuf],
+    raw_base_urls: &[&str],
+) -> Result<String, SkillCommandError> {
     // Reject traversal/separators before the name is joined onto a skills dir
     // or interpolated into a GitHub raw URL.
-    let skill_folder = validated_skill_folder(&skill_folder)?;
+    let skill_folder = validated_skill_folder(skill_folder).map_err(|e| {
+        SkillCommandError::validation(
+            "INVALID_SKILL_FOLDER",
+            "The requested skill folder name is invalid.",
+            Some(e),
+        )
+    })?;
 
-    // Try local (project-level first, then global)
-    let locations: Vec<PathBuf> = match project_path.as_deref() {
-        Some(pp) => vec![skills_dir(Some(pp)), skills_dir(None)],
-        None => vec![skills_dir(None)],
-    };
-
-    for base in &locations {
+    for base in locations {
         let skill_dir = base.join(&skill_folder);
         if let Some(skill_md) = find_skill_md(&skill_dir) {
-            return std::fs::read_to_string(&skill_md)
-                .map_err(|e| format!("Failed to read SKILL.md: {}", e));
+            return std::fs::read_to_string(&skill_md).map_err(|e| {
+                SkillCommandError::from_io(
+                    "Could not read the local SKILL.md file. Check file permissions and try again.",
+                    format!("Failed to read {}", skill_md.display()),
+                    e,
+                )
+            });
         }
 
         let mut skill_dirs = Vec::new();
@@ -2139,8 +2378,13 @@ pub async fn get_skill_content(
                 .is_some_and(|name| name == skill_folder)
             {
                 if let Some(skill_md) = find_skill_md(&skill_dir) {
-                    return std::fs::read_to_string(&skill_md)
-                        .map_err(|e| format!("Failed to read SKILL.md: {}", e));
+                    return std::fs::read_to_string(&skill_md).map_err(|e| {
+                        SkillCommandError::from_io(
+                            "Could not read the local SKILL.md file. Check file permissions and try again.",
+                            format!("Failed to read {}", skill_md.display()),
+                            e,
+                        )
+                    });
                 }
             }
         }
@@ -2148,12 +2392,18 @@ pub async fn get_skill_content(
 
     // Fallback: fetch SKILL.md from the pinned scientific-agent-skills commit.
     // The legacy claude-scientific-skills raw path 404s at that commit.
-    let client = build_skills_http_client(SKILL_CONTENT_TIMEOUT_SECS, None)
-        .map_err(|e| format!("Failed to create GitHub client: {}", e))?;
+    let client = build_skills_http_client(SKILL_CONTENT_TIMEOUT_SECS, None).map_err(|e| {
+        SkillCommandError::network(
+            "NETWORK_ERROR",
+            "Could not initialize the network client to load skill documentation.",
+            Some(format!("Failed to create GitHub client: {}", e)),
+        )
+    })?;
 
     let mut last_error = None;
+    let mut saw_retryable_network_error = false;
     let encoded_folder = percent_encode_segment(&skill_folder);
-    for base_url in RAW_SKILL_URLS {
+    for base_url in raw_base_urls {
         for skill_file in ["SKILL.md", "skill.md"] {
             let url = format!("{}/{}/{}", base_url, encoded_folder, skill_file);
             let response = match client
@@ -2164,30 +2414,61 @@ pub async fn get_skill_content(
             {
                 Ok(response) => response,
                 Err(e) => {
+                    saw_retryable_network_error = true;
                     last_error = Some(format!("{}: {}", url, e));
                     continue;
                 }
             };
 
-            if response.status().is_success() {
+            let status = response.status();
+            if status.is_success() {
                 match response.text().await {
                     Ok(text) => return Ok(text),
                     Err(e) => {
+                        saw_retryable_network_error = true;
                         last_error = Some(format!("{}: failed to read response: {}", url, e));
                         continue;
                     }
                 }
             }
 
-            last_error = Some(format!("{}: HTTP {}", url, response.status()));
+            if status.is_server_error() || status == reqwest::StatusCode::TOO_MANY_REQUESTS {
+                saw_retryable_network_error = true;
+            }
+            last_error = Some(format!("{}: HTTP {}", url, status));
         }
     }
 
-    Err(format!(
-        "Skill '{}' not found. Last error: {}",
-        skill_folder,
-        last_error.unwrap_or_else(|| "unknown".to_string())
+    if saw_retryable_network_error {
+        return Err(SkillCommandError::network(
+            "NETWORK_ERROR",
+            "Could not load skill documentation. Check your internet connection and try again.",
+            last_error,
+        ));
+    }
+
+    Err(SkillCommandError::not_found(
+        "SKILL_NOT_FOUND",
+        format!("Documentation for '{}' could not be found.", skill_folder),
+        last_error,
+        false,
     ))
+}
+
+/// Read the raw SKILL.md content for a specific skill folder.
+/// Tries local install first, then fetches from GitHub.
+#[tauri::command]
+pub async fn get_skill_content(
+    skill_folder: String,
+    project_path: Option<String>,
+) -> Result<String, SkillCommandError> {
+    // Try local (project-level first, then global)
+    let locations: Vec<PathBuf> = match project_path.as_deref() {
+        Some(pp) => vec![skills_dir(Some(pp)), skills_dir(None)],
+        None => vec![skills_dir(None)],
+    };
+
+    get_skill_content_from(&skill_folder, &locations, RAW_SKILL_URLS).await
 }
 
 // ─── Tests ───
@@ -3213,5 +3494,180 @@ mod tests {
             let got = std::fs::read(tmp.path().join("repo").join("after-global.bin")).unwrap();
             assert_eq!(got, payload);
         }
+    }
+
+    #[test]
+    fn skill_command_error_serializes_with_expected_schema() {
+        let err = SkillCommandError::validation(
+            "MISSING_SKILL_MD",
+            "Choose a folder containing SKILL.md.",
+            Some("No SKILL.md found under /tmp/empty".to_string()),
+        );
+        let value = serde_json::to_value(&err).unwrap();
+        assert_eq!(value["code"], "MISSING_SKILL_MD");
+        assert_eq!(
+            value["user_message"],
+            "Choose a folder containing SKILL.md."
+        );
+        assert_eq!(
+            value["technical_detail"],
+            "No SKILL.md found under /tmp/empty"
+        );
+        assert_eq!(value["retryable"], false);
+    }
+
+    #[test]
+    fn import_skill_validation_errors_are_non_retryable() {
+        let tmp = tempfile::tempdir().unwrap();
+        let file_path = tmp.path().join("not-a-dir.txt");
+        std::fs::write(&file_path, "hello").unwrap();
+        let target_root = tmp.path().join("skills");
+
+        let not_dir_err = import_skill_from_folder_into(&file_path, &target_root).unwrap_err();
+        assert_eq!(not_dir_err.code, "NOT_A_FOLDER");
+        assert!(!not_dir_err.retryable);
+        assert!(not_dir_err.technical_detail.is_some());
+
+        let empty_dir = tmp.path().join("empty-folder");
+        std::fs::create_dir_all(&empty_dir).unwrap();
+        let missing_err = import_skill_from_folder_into(&empty_dir, &target_root).unwrap_err();
+        assert_eq!(missing_err.code, "MISSING_SKILL_MD");
+        assert!(!missing_err.retryable);
+        assert!(missing_err.user_message.contains("SKILL.md"));
+        assert!(missing_err.technical_detail.is_some());
+    }
+
+    #[test]
+    fn filesystem_and_permission_errors_are_retryable_with_technical_detail() {
+        let perm_err = SkillCommandError::from_io(
+            "Could not delete skill.",
+            "Failed to delete /tmp/skill",
+            std::io::Error::new(std::io::ErrorKind::PermissionDenied, "permission denied"),
+        );
+        assert_eq!(perm_err.code, "PERMISSION_DENIED");
+        assert!(perm_err.retryable);
+        assert!(perm_err
+            .technical_detail
+            .as_deref()
+            .unwrap()
+            .contains("permission denied"));
+
+        let tmp = tempfile::tempdir().unwrap();
+        let blocking_file = tmp.path().join("blocking-file");
+        std::fs::write(&blocking_file, "not a directory").unwrap();
+
+        let check_err = check_skills_installed_in(&blocking_file).unwrap_err();
+        assert_eq!(check_err.code, "FILESYSTEM_ERROR");
+        assert!(check_err.retryable);
+        assert!(check_err.technical_detail.is_some());
+
+        let list_err = list_installed_skills_in(&blocking_file).unwrap_err();
+        assert_eq!(list_err.code, "FILESYSTEM_ERROR");
+        assert!(list_err.retryable);
+
+        let uninstall_err = uninstall_scientific_skills_in(&blocking_file).unwrap_err();
+        assert_eq!(uninstall_err.code, "FILESYSTEM_ERROR");
+        assert!(uninstall_err.retryable);
+        assert!(uninstall_err.technical_detail.is_some());
+
+        let valid_skill = tmp.path().join("valid-skill");
+        std::fs::create_dir_all(&valid_skill).unwrap();
+        std::fs::write(valid_skill.join("SKILL.md"), "# Demo Skill\n\nSummary.\n").unwrap();
+        let import_fs_err =
+            import_skill_from_folder_into(&valid_skill, &blocking_file).unwrap_err();
+        assert_eq!(import_fs_err.code, "FILESYSTEM_ERROR");
+        assert!(import_fs_err.retryable);
+        assert!(import_fs_err.technical_detail.is_some());
+    }
+
+    #[test]
+    fn delete_installed_skill_validation_and_not_found_errors() {
+        let tmp = tempfile::tempdir().unwrap();
+        let empty_err = delete_installed_skill_in("   ", tmp.path()).unwrap_err();
+        assert_eq!(empty_err.code, "INVALID_SKILL_FOLDER");
+        assert!(!empty_err.retryable);
+
+        let missing_dir = tmp.path().join("does-not-exist");
+        let dir_err = delete_installed_skill_in("scanpy", &missing_dir).unwrap_err();
+        assert_eq!(dir_err.code, "SKILLS_DIR_NOT_FOUND");
+        assert!(!dir_err.retryable);
+
+        let not_installed_err = delete_installed_skill_in("scanpy", tmp.path()).unwrap_err();
+        assert_eq!(not_installed_err.code, "SKILL_NOT_FOUND");
+        assert!(!not_installed_err.retryable);
+    }
+
+    #[tokio::test]
+    async fn get_skill_content_returns_structured_validation_not_found_and_network_errors() {
+        use tokio::io::{AsyncReadExt, AsyncWriteExt};
+        use tokio::net::TcpListener;
+
+        let tmp = tempfile::tempdir().unwrap();
+        let locations = vec![tmp.path().to_path_buf()];
+
+        // 1. Validation error (path traversal)
+        let invalid_err = get_skill_content_from("../etc/passwd", &locations, &[])
+            .await
+            .unwrap_err();
+        assert_eq!(invalid_err.code, "INVALID_SKILL_FOLDER");
+        assert!(!invalid_err.retryable);
+        assert!(invalid_err.technical_detail.is_some());
+
+        // 2. HTTP 404 -> SKILL_NOT_FOUND, retryable: false, no raw URL in user_message
+        let listener_404 = TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let addr_404 = listener_404.local_addr().unwrap();
+        let server_404 = tokio::spawn(async move {
+            for _ in 0..2 {
+                if let Ok((mut socket, _)) = listener_404.accept().await {
+                    let mut buf = [0u8; 1024];
+                    let _ = socket.read(&mut buf).await;
+                    let _ = socket
+                        .write_all(b"HTTP/1.1 404 Not Found\r\nContent-Length: 0\r\nConnection: close\r\n\r\n")
+                        .await;
+                }
+            }
+        });
+        let base_404 = format!("http://{}/skills", addr_404);
+        let not_found_err =
+            get_skill_content_from("missing-skill", &locations, &[base_404.as_str()])
+                .await
+                .unwrap_err();
+        let _ = server_404.await;
+        assert_eq!(not_found_err.code, "SKILL_NOT_FOUND");
+        assert!(!not_found_err.retryable);
+        assert!(!not_found_err.user_message.contains("http://"));
+        assert!(not_found_err
+            .technical_detail
+            .as_deref()
+            .unwrap()
+            .contains("HTTP 404"));
+
+        // 3. HTTP 500 -> NETWORK_ERROR, retryable: true, no raw URL in user_message
+        let listener_500 = TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let addr_500 = listener_500.local_addr().unwrap();
+        let server_500 = tokio::spawn(async move {
+            for _ in 0..2 {
+                if let Ok((mut socket, _)) = listener_500.accept().await {
+                    let mut buf = [0u8; 1024];
+                    let _ = socket.read(&mut buf).await;
+                    let _ = socket
+                        .write_all(b"HTTP/1.1 500 Internal Server Error\r\nContent-Length: 0\r\nConnection: close\r\n\r\n")
+                        .await;
+                }
+            }
+        });
+        let base_500 = format!("http://{}/skills", addr_500);
+        let server_err = get_skill_content_from("flaky-skill", &locations, &[base_500.as_str()])
+            .await
+            .unwrap_err();
+        let _ = server_500.await;
+        assert_eq!(server_err.code, "NETWORK_ERROR");
+        assert!(server_err.retryable);
+        assert!(!server_err.user_message.contains("http://"));
+        assert!(server_err
+            .technical_detail
+            .as_deref()
+            .unwrap()
+            .contains("HTTP 500"));
     }
 }

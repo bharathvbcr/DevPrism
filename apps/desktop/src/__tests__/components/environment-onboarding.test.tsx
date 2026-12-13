@@ -304,4 +304,51 @@ describe("EnvironmentOnboarding", () => {
     expect(disclosureButton).toHaveAttribute("aria-expanded", "true");
     expect(screen.getByText("LaTeX engine")).toBeInTheDocument();
   });
+
+  it("handles structured SkillCommandError from check_skills_installed without rendering [object Object]", async () => {
+    vi.mocked(invoke).mockImplementation(async (command) => {
+      if (command === "check_uv_status") {
+        return {
+          installed: true,
+          binary_path: "/usr/bin/uv",
+          version: "0.5.0",
+        };
+      }
+      if (command === "check_claude_status") {
+        return {
+          installed: false,
+          authenticated: false,
+          binary_path: null,
+          version: null,
+          provider_kind: null,
+          account_email: null,
+          provider_model: null,
+          provider_base_url: null,
+          claude_provider_configured: false,
+          missing_git: false,
+        };
+      }
+      if (command === "check_tectonic_bundle") {
+        return { ready: true, cached: true, message: null };
+      }
+      if (command === "check_skills_installed") {
+        throw {
+          code: "PERMISSION_DENIED",
+          user_message: "Could not inspect the skills directory.",
+          technical_detail: "EACCES ~/.claude/skills",
+          retryable: true,
+        };
+      }
+      return null;
+    });
+
+    render(<EnvironmentOnboarding />);
+
+    await waitFor(() => {
+      expect(
+        screen.getByText("Couldn't check skills — click Check to retry"),
+      ).toBeInTheDocument();
+    });
+    expect(document.body.textContent).not.toContain("[object Object]");
+  });
 });

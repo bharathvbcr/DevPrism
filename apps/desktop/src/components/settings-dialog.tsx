@@ -6,7 +6,6 @@ import {
   useMemo,
   useState,
 } from "react";
-import { invoke } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
 import {
   SparklesIcon,
@@ -69,6 +68,10 @@ import { SettingsField, SettingsFieldGroup } from "@/components/settings-field";
 import { ClaudeSetup } from "./claude-setup";
 import { GroqSetup } from "./groq-setup";
 import { CursorSetup } from "./cursor-setup";
+import {
+  checkSkillsInstalled,
+  parseSkillCommandError,
+} from "@/lib/tauri/skills";
 import { cn } from "@/lib/utils";
 
 type SettingsDetailSection =
@@ -922,12 +925,11 @@ function EnvironmentStatus({ appVersion }: { appVersion: string }) {
 
   const checkSkills = useCallback(async () => {
     try {
-      const gs = await invoke<SkillsStatus>("check_skills_installed", {
-        projectPath: null,
-      });
+      const gs = await checkSkillsInstalled(null);
       setSkillsStatus(gs);
-    } catch {
-      // ignore
+    } catch (err) {
+      parseSkillCommandError(err);
+      setSkillsStatus(null);
     }
   }, []);
 

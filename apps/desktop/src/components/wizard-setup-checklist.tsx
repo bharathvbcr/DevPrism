@@ -1,5 +1,4 @@
 import { useCallback, useEffect, useId, useMemo, useState } from "react";
-import { invoke } from "@tauri-apps/api/core";
 import {
   AlertCircleIcon,
   CheckCircle2Icon,
@@ -13,6 +12,10 @@ import { useUvSetupStore } from "@/stores/uv-setup-store";
 import { useSettingsStore } from "@/stores/settings-store";
 import { isNativeBackend } from "@/lib/agent-backend";
 import { isTauri } from "@/lib/runtime/is-tauri";
+import {
+  checkSkillsInstalled,
+  parseSkillCommandError,
+} from "@/lib/tauri/skills";
 import { cn } from "@/lib/utils";
 
 interface SkillsStatus {
@@ -130,11 +133,10 @@ export function WizardSetupChecklist({
     }
     setSkillsChecking(true);
     try {
-      const status = await invoke<SkillsStatus>("check_skills_installed", {
-        projectPath: null,
-      });
+      const status = await checkSkillsInstalled(null);
       setSkillsStatus(status);
-    } catch {
+    } catch (err) {
+      parseSkillCommandError(err);
       setSkillsStatus(null);
     } finally {
       setSkillsChecking(false);

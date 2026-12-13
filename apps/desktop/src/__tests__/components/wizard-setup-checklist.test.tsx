@@ -95,4 +95,50 @@ describe("WizardSetupChecklist", () => {
       screen.getByText("Optional — install later from Settings"),
     ).toBeInTheDocument();
   });
+
+  it("handles structured SkillCommandError from check_skills_installed gracefully", async () => {
+    vi.mocked(invoke).mockImplementation(async (command) => {
+      if (command === "check_claude_status") {
+        return {
+          installed: true,
+          authenticated: true,
+          binary_path: "/usr/bin/claude",
+          version: "1.0.0",
+          provider_kind: "claude-code",
+          account_email: null,
+          provider_model: null,
+          provider_base_url: null,
+          claude_provider_configured: true,
+          missing_git: false,
+        };
+      }
+      if (command === "list_openai_compatible_credentials") {
+        return [];
+      }
+      if (command === "check_uv_status") {
+        return { installed: false, binary_path: null, version: null };
+      }
+      if (command === "check_skills_installed") {
+        throw {
+          code: "PERMISSION_DENIED",
+          user_message: "Could not inspect the skills directory.",
+          technical_detail: "EACCES ~/.claude/skills",
+          retryable: true,
+        };
+      }
+      return null;
+    });
+
+    render(<WizardSetupChecklist />);
+
+    const toggle = await waitFor(() =>
+      screen.getByRole("button", { name: /Show optional tools \(1\)/i }),
+    );
+    fireEvent.click(toggle);
+
+    expect(
+      screen.getByText("Optional — install later from Settings"),
+    ).toBeInTheDocument();
+    expect(document.body.textContent).not.toContain("[object Object]");
+  });
 });

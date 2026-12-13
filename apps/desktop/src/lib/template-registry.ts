@@ -3242,10 +3242,12 @@ export function searchTemplates(query: string): TemplateDefinition[] {
 }
 
 /**
- * Extract the skeleton (preamble only) from a template's content.
- * Keeps everything before \begin{document} (packages, styling, custom commands)
- * and adds an empty document body. The full `content` is preserved for
- * gallery preview / example rendering.
+ * Extract the skeleton (preamble only) from a template's content for
+ * AI-prompted project creation. Keeps everything before \begin{document}
+ * (packages, styling, custom commands) and adds an empty document body so
+ * the initial generation prompt can populate it. Plain project creation
+ * (with no AI prompt) and gallery preview / example rendering use the full
+ * `template.content` directly.
  */
 export function getTemplateSkeleton(template: TemplateDefinition): string {
   const marker = "\\begin{document}";

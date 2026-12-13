@@ -70,9 +70,13 @@ export async function createTemplateProject(
     await writeTextFile(agentMdPath, DEFAULT_AGENT_MD);
   }
 
+  const hasPurpose = args.purpose.trim().length > 0;
   const mainTexPath = await join(projectPath, args.template.mainFileName);
   if (!(await exists(mainTexPath))) {
-    await writeTextFile(mainTexPath, getTemplateSkeleton(args.template));
+    const mainContent = hasPurpose
+      ? getTemplateSkeleton(args.template)
+      : args.template.content;
+    await writeTextFile(mainTexPath, mainContent);
   }
 
   if (args.template.hasBibliography) {

@@ -8,6 +8,18 @@ import {
   type OpenAiCompatibleModelInfo,
   rememberModelListCapabilityMetadata,
 } from "@/lib/model-capabilities";
+import {
+  advanceSteps,
+  appendInstallLog,
+  completeAllSteps,
+  createInitialSteps,
+  failActiveStep,
+  type SetupStatus as BaseSetupStatus,
+  type StepInfo,
+  type StepStatus,
+} from "./cli-setup-shared";
+
+export type { StepInfo, StepStatus };
 
 const log = createLogger("claude-setup");
 const MOONSHOT_OFFICIAL_ORIGIN = "https://api.moonshot.ai";
@@ -34,21 +46,7 @@ export interface OpenAiCompatibleCredentialInfo {
   model: string;
 }
 
-type SetupStatus =
-  | "checking"
-  | "missing-git"
-  | "not-installed"
-  | "not-authenticated"
-  | "ready"
-  | "error";
-
-type StepStatus = "pending" | "active" | "complete" | "error";
-
-export interface StepInfo {
-  id: string;
-  label: string;
-  status: StepStatus;
-}
+type SetupStatus = BaseSetupStatus | "missing-git";
 
 interface ClaudeSetupState {
   status: SetupStatus;
@@ -178,24 +176,6 @@ function canonicalOpenAiCompatibleBaseUrl(url: string) {
   return trimmed;
 }
 
-function advanceSteps(
-  steps: StepInfo[],
-  targetId: string,
-  order: string[],
-): StepInfo[] {
-  const targetIdx = order.indexOf(targetId);
-  return steps.map((s) => {
-    const thisIdx = order.indexOf(s.id);
-    if (thisIdx < targetIdx && s.status !== "error") {
-      return { ...s, status: "complete" as const };
-    }
-    if (s.id === targetId) {
-      return { ...s, status: "active" as const };
-    }
-    return s;
-  });
-}
-
 // ─── Store ───
 
 export const useClaudeSetupStore = create<ClaudeSetupState>((set, get) => ({
@@ -311,10 +291,7 @@ export const useClaudeSetupStore = create<ClaudeSetupState>((set, get) => ({
   },
 
   install: async () => {
-    const initialSteps = INSTALL_STEPS.map((s, i) => ({
-      ...s,
-      status: (i === 0 ? "active" : "pending") as StepStatus,
-    }));
+    const initialSteps = createInitialSteps(INSTALL_STEPS, true);
 
     set({
       isInstalling: true,
@@ -344,10 +321,7 @@ export const useClaudeSetupStore = create<ClaudeSetupState>((set, get) => ({
   },
 
   login: async () => {
-    const initialSteps = LOGIN_STEPS.map((s, i) => ({
-      ...s,
-      status: (i === 0 ? "active" : "pending") as StepStatus,
-    }));
+    const initialSteps = createInitialSteps(LOGIN_STEPS, true);
 
     set({
       isLoggingIn: true,
@@ -545,7 +519,7 @@ export const useClaudeSetupStore = create<ClaudeSetupState>((set, get) => ({
 
   _appendInstallLog: (line: string) => {
     set((state) => ({
-      installLogs: [...state.installLogs, line].slice(-200),
+      installLogs: appendInstallLog(state.installLogs, line),
     }));
   },
 
@@ -561,9 +535,7 @@ export const useClaudeSetupStore = create<ClaudeSetupState>((set, get) => ({
 
   _failCurrentStep: (error: string) => {
     set((state) => ({
-      installSteps: state.installSteps.map((s) =>
-        s.status === "active" ? { ...s, status: "error" as const } : s,
-      ),
+      installSteps: failActiveStep(state.installSteps),
       error,
     }));
   },
@@ -576,9 +548,7 @@ export const useClaudeSetupStore = create<ClaudeSetupState>((set, get) => ({
 
   _failCurrentLoginStep: (error: string) => {
     set((state) => ({
-      loginSteps: state.loginSteps.map((s) =>
-        s.status === "active" ? { ...s, status: "error" as const } : s,
-      ),
+      loginSteps: failActiveStep(state.loginSteps),
       error,
     }));
   },
@@ -597,10 +567,7 @@ export const useClaudeSetupStore = create<ClaudeSetupState>((set, get) => ({
           // Mark all complete
           set((state) => ({
             isInstalling: false,
-            installSteps: state.installSteps.map((step) => ({
-              ...step,
-              status: "complete" as const,
-            })),
+            installSteps: completeAllSteps(state.installSteps),
           }));
           get().checkStatus();
         }, 500);
@@ -620,10 +587,7 @@ export const useClaudeSetupStore = create<ClaudeSetupState>((set, get) => ({
       setTimeout(() => {
         set((state) => ({
           isLoggingIn: false,
-          loginSteps: state.loginSteps.map((step) => ({
-            ...step,
-            status: "complete" as const,
-          })),
+          loginSteps: completeAllSteps(state.loginSteps),
         }));
         get().checkStatus();
       }, 500);

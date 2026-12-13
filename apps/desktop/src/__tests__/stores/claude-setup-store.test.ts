@@ -1,33 +1,11 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { invoke } from "@tauri-apps/api/core";
 import { useClaudeSetupStore } from "@/stores/claude-setup-store";
-
-// advanceSteps is module-private — replicate for testing
-type StepStatus = "pending" | "active" | "complete" | "error";
-
-interface StepInfo {
-  id: string;
-  label: string;
-  status: StepStatus;
-}
-
-function advanceSteps(
-  steps: StepInfo[],
-  targetId: string,
-  order: string[],
-): StepInfo[] {
-  const targetIdx = order.indexOf(targetId);
-  return steps.map((s) => {
-    const thisIdx = order.indexOf(s.id);
-    if (thisIdx < targetIdx && s.status !== "error") {
-      return { ...s, status: "complete" as const };
-    }
-    if (s.id === targetId) {
-      return { ...s, status: "active" as const };
-    }
-    return s;
-  });
-}
+import {
+  advanceSteps,
+  type StepInfo,
+  type StepStatus,
+} from "@/stores/cli-setup-shared";
 
 const INSTALL_ORDER = ["downloading", "installing", "verifying", "complete"];
 

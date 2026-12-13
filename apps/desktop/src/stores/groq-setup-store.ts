@@ -1,29 +1,22 @@
 import { create } from "zustand";
 import { invoke } from "@tauri-apps/api/core";
-import { listen, type UnlistenFn } from "@tauri-apps/api/event";
 import { GROQ_DEFAULT_MODEL, GROQ_PROVIDER_BASE } from "@/lib/agent-backend";
 import { useClaudeSetupStore } from "@/stores/claude-setup-store";
+import {
+  createCliInstallActions,
+  createInitialSteps,
+  type SetupStatus,
+  type StepInfo,
+  type StepStatus,
+} from "./cli-setup-shared";
+
+export type { StepInfo, StepStatus };
 
 interface GroqCliStatus {
   installed: boolean;
   binary_path: string | null;
   version: string | null;
   api_key_configured: boolean;
-}
-
-type SetupStatus =
-  | "checking"
-  | "not-installed"
-  | "not-authenticated"
-  | "ready"
-  | "error";
-
-type StepStatus = "pending" | "active" | "complete" | "error";
-
-export interface StepInfo {
-  id: string;
-  label: string;
-  status: StepStatus;
 }
 
 interface GroqSetupState {
@@ -62,7 +55,7 @@ export const useGroqSetupStore = create<GroqSetupState>((set, get) => ({
   error: null,
   version: null,
   apiKeyConfigured: false,
-  installSteps: INSTALL_STEPS.map((s) => ({ ...s })),
+  installSteps: createInitialSteps(INSTALL_STEPS),
   installLogs: [],
   installLogsVisible: false,
 
@@ -87,32 +80,11 @@ export const useGroqSetupStore = create<GroqSetupState>((set, get) => ({
     }
   },
 
-  install: async () => {
-    set({
-      isInstalling: true,
-      error: null,
-      installLogs: [],
-      installSteps: INSTALL_STEPS.map((s) => ({ ...s })),
-    });
-    get()._advanceInstallStep("installing");
-
-    let unlisten: UnlistenFn | undefined;
-    try {
-      unlisten = await listen<string>("install-output", (event) => {
-        get()._appendInstallLog(event.payload);
-      });
-      await invoke("install_groq_cli");
-      get()._advanceInstallStep("verifying");
-      await get().checkStatus();
-      get()._finishInstall(true);
-    } catch (err: unknown) {
-      const message = err instanceof Error ? err.message : String(err);
-      get()._failCurrentStep(message);
-      get()._finishInstall(false);
-    } finally {
-      unlisten?.();
-    }
-  },
+  ...createCliInstallActions(set, get, {
+    installCommand: "install_groq_cli",
+    installSteps: INSTALL_STEPS,
+    stepOrder: STEP_ORDER,
+  }),
 
   verifyApiKey: async (apiKey) => {
     set({ isVerifyingKey: true, error: null });
@@ -148,46 +120,6 @@ export const useGroqSetupStore = create<GroqSetupState>((set, get) => ({
 
   listModels: async (apiKey) => {
     return invoke<string[]>("list_groq_models", { apiKey });
-  },
-
-  toggleInstallLogs: () =>
-    set((s) => ({ installLogsVisible: !s.installLogsVisible })),
-
-  _appendInstallLog: (line) =>
-    set((s) => ({ installLogs: [...s.installLogs, line] })),
-
-  _advanceInstallStep: (stepId) =>
-    set((s) => {
-      const idx = STEP_ORDER.indexOf(stepId);
-      return {
-        installSteps: s.installSteps.map((step, i) => ({
-          ...step,
-          status: i < idx ? "complete" : i === idx ? "active" : step.status,
-        })),
-      };
-    }),
-
-  _failCurrentStep: (error) =>
-    set((s) => ({
-      error,
-      installSteps: s.installSteps.map((step) =>
-        step.status === "active" ? { ...step, status: "error" as const } : step,
-      ),
-    })),
-
-  _finishInstall: (success) => {
-    if (success) {
-      set((s) => ({
-        isInstalling: false,
-        installSteps: s.installSteps.map((step) => ({
-          ...step,
-          status: "complete" as const,
-        })),
-      }));
-      void get().checkStatus();
-    } else {
-      set({ isInstalling: false });
-    }
   },
 }));
 

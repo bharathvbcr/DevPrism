@@ -177,3 +177,27 @@ jobs:
           CXXFLAGS: "-std=c++17"
           CFLAGS: ""
         run: cargo test
+
+  security:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+
+      - name: Secret scan (gitleaks)
+        uses: gitleaks/gitleaks-action@e0c47f4f8be36e29cdc102c57e68cb5cbf0e8d1e # v3.0.0
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Tracked ignored files check
+        run: |
+          tracked_ignored=$(git ls-files -i -c --exclude-standard)
+          if [ -n "$tracked_ignored" ]; then
+            echo "Tracked files matching .gitignore were found:" >&2
+            printf '%s\n' "$tracked_ignored" >&2
+            echo "Untrack them with 'git rm --cached <path>' or add an explicit '!' exception in .gitignore." >&2
+            exit 1
+          fi

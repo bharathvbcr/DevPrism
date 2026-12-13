@@ -166,7 +166,11 @@ bun run lint:rust       # run strict Clippy across all targets
 
 ### Pre-commit Hook
 
-A [Husky](https://typicode.github.io/husky/) pre-commit hook runs automatically on every commit. It checks and auto-fixes staged TypeScript/React files via `biome check --staged --write` and formats staged `.rs` files with `rustfmt` (or checks without writing when unstaged changes are present), so lint and formatting issues are caught before they reach the repository.
+A [Husky](https://typicode.github.io/husky/) pre-commit hook runs automatically on every commit. It:
+
+1. Rejects staged files that match `.gitignore` rules (`git check-ignore --no-index`).
+2. Scans staged changes for leaked secrets via `gitleaks protect --staged --no-banner` (install `gitleaks`, e.g. `brew install gitleaks` or from [gitleaks/gitleaks](https://github.com/gitleaks/gitleaks#installing)).
+3. Checks and auto-fixes staged TypeScript/React files via `biome check --staged --write` and formats staged `.rs` files with `rustfmt` (or checks without writing when unstaged changes are present).
 
 The hook is set up automatically when you run `bun install`.
 
@@ -174,15 +178,21 @@ The hook is set up automatically when you run `bun install`.
 
 A GitHub Actions workflow (`.github/workflows/lint.yml`) runs parallel jobs on every pull request and push to `main`:
 
-- **`lint`** — runs `bun run biome ci`, `bun run docs:verify --verbose`, `bun run agents:verify:all`, and an advisory benchmark smoke.
+- **`lint`** — runs `bun run biome ci`, `bun run docs:verify --verbose`, `bun run contrast:verify --verbose`, `bun run agents:verify:all`, `actionlint`, `zizmor`, and an advisory benchmark smoke.
 - **`frontend-test`** — runs `bun run --filter=@devprism/desktop build` (`tsc -b && vite build`) and `bun run --filter=@devprism/desktop test` (`vitest run`).
 - **`rust-lint`** — runs `cargo fmt --check` and `cargo clippy --all-targets -- -D warnings`.
 - **`rust-test`** — runs `cargo test` in `apps/desktop/src-tauri`.
+- **`security`** — scans commits for leaked secrets with `gitleaks` and verifies `git ls-files -i -c --exclude-standard` reports zero tracked ignored files.
+
+A separate dependency-audit workflow (`.github/workflows/bun-audit.yml`) runs `bun audit` and `cargo-deny` (against `apps/desktop/src-tauri/deny.toml`) on manifest/lockfile/policy changes, weekly schedule, and manual dispatch.
 
 To reproduce CI checks locally before opening a PR, run:
 
 ```bash
 bun run ci:local
+bun run check:ignored
+bun run scan:secrets
+bun run deny:rust
 cd apps/desktop/src-tauri && cargo test
 ```
 

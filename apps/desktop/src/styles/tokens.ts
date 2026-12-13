@@ -6,8 +6,6 @@
  *  - `:root` (Light) and `.dark` (Dark) CSS custom properties in `globals.css`
  *  - Imperative CodeMirror `EditorView.theme(...)` and inline style references
  *  - Automated WCAG 2.1 AA contrast tests (`src/__tests__/styles/tokens.test.ts`)
- *
- * After editing this file, run `bun run theme:sync` to update `globals.css`.
  */
 
 export type ThemeMode = "light" | "dark";

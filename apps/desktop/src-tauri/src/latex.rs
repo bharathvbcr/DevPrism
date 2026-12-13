@@ -467,8 +467,8 @@ pub fn parse_latex_diagnostics(log: &str) -> Vec<LatexDiagnosticItem> {
                 line: line_no,
                 message: display_message,
             });
-            for k in i..j {
-                update_tex_file_stack(lines[k], &mut file_stack);
+            for line in &lines[i..j] {
+                update_tex_file_stack(line, &mut file_stack);
             }
             i = j;
             continue;
@@ -532,8 +532,8 @@ pub fn parse_latex_diagnostics(log: &str) -> Vec<LatexDiagnosticItem> {
                     message,
                 });
             }
-            for k in i..next_i {
-                update_tex_file_stack(lines[k], &mut file_stack);
+            for line in &lines[i..next_i] {
+                update_tex_file_stack(line, &mut file_stack);
             }
             i = next_i;
             continue;

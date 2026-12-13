@@ -42,6 +42,7 @@ import {
 import { latex, latexLinter } from "codemirror-lang-latex";
 import { bibtex } from "./lang-bibtex";
 import { latexAutocomplete } from "./latex-autocomplete";
+import { latexCompileLinter } from "./latex-compile-linter";
 import { typstLinter } from "./typst-linter";
 import { typstAutocomplete } from "./typst-autocomplete";
 import {
@@ -52,6 +53,7 @@ import {
   type Diagnostic,
 } from "@codemirror/lint";
 import { typstDiagnosticsRegistry } from "@/lib/typst-diagnostics";
+import { latexDiagnosticsRegistry } from "@/lib/latex-diagnostics";
 import {
   useDocumentStore,
   registerEditorContentFlush,
@@ -1061,6 +1063,7 @@ export function LatexEditor() {
                   ],
                 }));
               }),
+              latexCompileLinter(),
               lintGutter(),
             ]
           : []),
@@ -1255,6 +1258,19 @@ export function LatexEditor() {
       forceLinting(viewRef.current);
     }
     return typstDiagnosticsRegistry.subscribe(() => {
+      if (viewRef.current) {
+        forceLinting(viewRef.current);
+      }
+    });
+  }, [activeFileId, activeFile?.type, isTextFile]);
+
+  // Refresh LaTeX compiler linter immediately when compiler diagnostics update
+  useEffect(() => {
+    if (activeFile?.type !== "tex") return;
+    if (viewRef.current) {
+      forceLinting(viewRef.current);
+    }
+    return latexDiagnosticsRegistry.subscribe(() => {
       if (viewRef.current) {
         forceLinting(viewRef.current);
       }

@@ -925,6 +925,7 @@ pub fn command_handler() -> impl Fn(tauri::ipc::Invoke<tauri::Wry>) -> bool + Se
         latex::synctex_forward,
         latex::detect_texlive,
         latex::latex_build_report,
+        latex::latex_raw_log,
         career_typst::career_typst_compile,
         career_typst::career_typst_build_report,
         career_typst::career_typst_compile_project,

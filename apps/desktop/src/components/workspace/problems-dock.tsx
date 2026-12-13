@@ -1,4 +1,4 @@
-import React, { useState, useMemo, useEffect } from "react";
+import React, { useState, useMemo, useEffect, useCallback } from "react";
 import {
   AlertCircleIcon,
   AlertTriangleIcon,
@@ -8,19 +8,26 @@ import {
   ChevronDownIcon,
   SparklesIcon,
   FileCodeIcon,
+  CopyIcon,
+  CheckIcon,
 } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { useDocumentStore } from "@/stores/document-store";
 import { useClaudeChatStore } from "@/stores/claude-chat-store";
-import { parseCompileErrors } from "@/lib/latex-compiler";
+import { getLatexRawLog, parseCompileErrors } from "@/lib/latex-compiler";
 import { jumpToFileLine } from "@/lib/editor/jump-to-file-line";
 import {
   getAllTypstDiagnostics,
   typstDiagnosticsRegistry,
   type TypstDiagnostic,
 } from "@/lib/typst-diagnostics";
+import {
+  getAllLatexDiagnostics,
+  latexDiagnosticsRegistry,
+  type LatexDiagnostic,
+} from "@/lib/latex-diagnostics";
 
 export const PROBLEMS_DOCK_MIN_HEIGHT = 60;
 export const PROBLEMS_DOCK_MAX_HEIGHT = 500;
@@ -44,7 +51,7 @@ export interface WorkspaceDiagnostic {
   line: number;
   column?: number;
   message: string;
-  severity: "error" | "warning" | "info";
+  severity: "error" | "warning" | "bad_box" | "info";
   source?: "typst" | "latex" | "linter";
 }
 
@@ -63,14 +70,26 @@ export const ProblemsDock: React.FC<ProblemsDockProps> = ({
   onHeightChange: _onHeightChange,
   className,
 }) => {
-  const [filter, setFilter] = useState<"all" | "error" | "warning">("all");
+  const [activeTab, setActiveTab] = useState<"problems" | "raw_log">(
+    "problems",
+  );
+  const [filter, setFilter] = useState<"all" | "error" | "warning" | "bad_box">(
+    "all",
+  );
   const [search, setSearch] = useState("");
   const [page, setPage] = useState(1);
   const pageSize = 100;
 
   const [typstDiags, setTypstDiags] = useState<TypstDiagnostic[]>([]);
+  const [latexDiags, setLatexDiags] = useState<LatexDiagnostic[]>([]);
+  const [latexRevision, setLatexRevision] = useState(0);
+  const [rawLog, setRawLog] = useState<string | null>(null);
+  const [rawLogLoading, setRawLogLoading] = useState(false);
+  const [copiedLog, setCopiedLog] = useState(false);
+
   const compileError = useDocumentStore((s) => s.compileError);
   const activeFileId = useDocumentStore((s) => s.activeFileId);
+  const projectRoot = useDocumentStore((s) => s.projectRoot);
   const files = useDocumentStore((s) => s.files);
 
   useEffect(() => {
@@ -81,11 +100,43 @@ export const ProblemsDock: React.FC<ProblemsDockProps> = ({
   }, []);
 
   useEffect(() => {
+    setLatexDiags(getAllLatexDiagnostics());
+    return latexDiagnosticsRegistry.subscribe(() => {
+      setLatexDiags(getAllLatexDiagnostics());
+      setLatexRevision((r) => r + 1);
+    });
+  }, []);
+
+  // Fetch bounded raw `.log` on demand only when the Raw Log tab is visible.
+  useEffect(() => {
+    if (!isOpen || activeTab !== "raw_log") return;
+    if (!projectRoot) {
+      setRawLog(null);
+      return;
+    }
+    let cancelled = false;
+    setRawLogLoading(true);
+    void getLatexRawLog(projectRoot)
+      .then((text) => {
+        if (!cancelled) setRawLog(text);
+      })
+      .finally(() => {
+        if (!cancelled) setRawLogLoading(false);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [isOpen, activeTab, projectRoot, latexRevision]);
+
+  useEffect(() => {
     setPage(1);
   }, [filter, search]);
 
   const allDiagnostics = useMemo<WorkspaceDiagnostic[]>(() => {
     const list: WorkspaceDiagnostic[] = [];
+    const activeFile = files.find((f) => f.id === activeFileId);
+    const defaultTexFile =
+      activeFile?.relativePath || activeFileId || "main.tex";
 
     // Typst compiler diagnostics
     typstDiags.forEach((d, idx) => {
@@ -101,16 +152,28 @@ export const ProblemsDock: React.FC<ProblemsDockProps> = ({
       });
     });
 
-    // LaTeX / general compile error
+    // Structured LaTeX compiler diagnostics (errors, warnings, bad boxes)
+    if (list.length === 0 && latexDiags.length > 0) {
+      latexDiags.forEach((d, idx) => {
+        list.push({
+          id: `latex_diag_${idx}_${d.file ?? defaultTexFile}_${d.line ?? 1}`,
+          file: d.file || defaultTexFile,
+          line: d.line ?? 1,
+          column: 1,
+          message: d.message,
+          severity: d.severity,
+          source: "latex",
+        });
+      });
+    }
+
+    // Fallback: parse raw compileError string when no structured diagnostics exist
     if (compileError && list.length === 0) {
-      const activeFile = files.find((f) => f.id === activeFileId);
-      const defaultFile =
-        activeFile?.relativePath || activeFileId || "main.tex";
-      const parsed = parseCompileErrors(compileError, defaultFile);
+      const parsed = parseCompileErrors(compileError, defaultTexFile);
       parsed.forEach((err, idx) => {
         list.push({
-          id: `latex_${idx}_${err.file ?? defaultFile}_${err.line ?? 1}`,
-          file: err.file || defaultFile,
+          id: `latex_${idx}_${err.file ?? defaultTexFile}_${err.line ?? 1}`,
+          file: err.file || defaultTexFile,
           line: err.line ?? 1,
           column: 1,
           message: err.message,
@@ -121,7 +184,7 @@ export const ProblemsDock: React.FC<ProblemsDockProps> = ({
     }
 
     return list;
-  }, [typstDiags, compileError, activeFileId, files]);
+  }, [typstDiags, latexDiags, compileError, activeFileId, files]);
 
   const filteredDiagnostics = useMemo(() => {
     return allDiagnostics.filter((d) => {
@@ -136,6 +199,20 @@ export const ProblemsDock: React.FC<ProblemsDockProps> = ({
       return true;
     });
   }, [allDiagnostics, filter, search]);
+
+  const rawLogMatches = useMemo(() => {
+    if (!rawLog) return null;
+    const query = search.trim().toLowerCase();
+    if (!query) return null;
+    const lines = rawLog.split("\n");
+    const matched: { lineNumber: number; text: string }[] = [];
+    for (let i = 0; i < lines.length; i++) {
+      if (lines[i].toLowerCase().includes(query)) {
+        matched.push({ lineNumber: i + 1, text: lines[i] });
+      }
+    }
+    return matched;
+  }, [rawLog, search]);
 
   const totalPages = Math.max(
     1,
@@ -152,6 +229,9 @@ export const ProblemsDock: React.FC<ProblemsDockProps> = ({
   ).length;
   const warningCount = allDiagnostics.filter(
     (d) => d.severity === "warning",
+  ).length;
+  const badBoxCount = allDiagnostics.filter(
+    (d) => d.severity === "bad_box",
   ).length;
 
   const handleRowClick = (diag: WorkspaceDiagnostic) => {
@@ -171,6 +251,17 @@ export const ProblemsDock: React.FC<ProblemsDockProps> = ({
       );
   };
 
+  const handleCopyRawLog = useCallback(async () => {
+    if (!rawLog) return;
+    try {
+      await navigator.clipboard.writeText(rawLog);
+      setCopiedLog(true);
+      setTimeout(() => setCopiedLog(false), 2000);
+    } catch {
+      // Clipboard write may fail in restricted environments
+    }
+  }, [rawLog]);
+
   if (!isOpen) return null;
 
   return (
@@ -185,70 +276,128 @@ export const ProblemsDock: React.FC<ProblemsDockProps> = ({
       )}
     >
       {/* Dock Header */}
-      <div className="flex h-8 shrink-0 items-center justify-between border-border border-b bg-muted/40 px-3 text-xs">
-        <div className="flex items-center gap-3">
-          <div className="flex items-center gap-1.5 font-medium text-foreground">
-            <AlertCircleIcon className="size-3.5 text-destructive" />
-            <span>Problems</span>
-            <span className="rounded-full bg-muted px-1.5 py-0.2 text-[10px] text-muted-foreground">
-              {allDiagnostics.length}
-            </span>
-          </div>
-
-          {/* Filter Pills */}
-          <div className="flex items-center gap-1">
+      <div className="flex h-8 shrink-0 items-center justify-between gap-2 border-border border-b bg-muted/40 px-3 text-xs">
+        <div className="flex min-w-0 items-center gap-2.5">
+          {/* Segmented Problems / Raw Log Switcher */}
+          <div
+            role="tablist"
+            aria-label="Problems Dock views"
+            className="flex shrink-0 items-center rounded border border-border/80 bg-muted/70 p-0.5"
+          >
             <button
               type="button"
-              aria-pressed={filter === "all"}
-              onClick={() => setFilter("all")}
+              role="tab"
+              aria-selected={activeTab === "problems"}
+              onClick={() => setActiveTab("problems")}
+              className={cn(
+                "flex items-center gap-1 rounded px-1.5 py-0.5 text-[11px] transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/50",
+                activeTab === "problems"
+                  ? "bg-background font-medium text-foreground shadow-xs"
+                  : "text-muted-foreground hover:text-foreground",
+              )}
+            >
+              <span>Problems</span>
+              <span className="rounded bg-muted px-1 text-[10px] text-muted-foreground">
+                {allDiagnostics.length}
+              </span>
+            </button>
+            <button
+              type="button"
+              role="tab"
+              aria-selected={activeTab === "raw_log"}
+              onClick={() => setActiveTab("raw_log")}
               className={cn(
                 "rounded px-1.5 py-0.5 text-[11px] transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/50",
-                filter === "all"
-                  ? "bg-accent font-medium text-accent-foreground"
+                activeTab === "raw_log"
+                  ? "bg-background font-medium text-foreground shadow-xs"
                   : "text-muted-foreground hover:text-foreground",
               )}
             >
-              All
-            </button>
-            <button
-              type="button"
-              aria-pressed={filter === "error"}
-              onClick={() => setFilter("error")}
-              className={cn(
-                "flex items-center gap-1 rounded px-1.5 py-0.5 text-[11px] transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/50",
-                filter === "error"
-                  ? "bg-accent font-medium text-accent-foreground"
-                  : "text-muted-foreground hover:text-foreground",
-              )}
-            >
-              <span className="size-1.5 rounded-full bg-destructive" />
-              Errors ({errorCount})
-            </button>
-            <button
-              type="button"
-              aria-pressed={filter === "warning"}
-              onClick={() => setFilter("warning")}
-              className={cn(
-                "flex items-center gap-1 rounded px-1.5 py-0.5 text-[11px] transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/50",
-                filter === "warning"
-                  ? "bg-accent font-medium text-accent-foreground"
-                  : "text-muted-foreground hover:text-foreground",
-              )}
-            >
-              <span className="size-1.5 rounded-full bg-warning" />
-              Warnings ({warningCount})
+              Raw Log
             </button>
           </div>
+
+          {/* Filter Pills (Problems tab) */}
+          {activeTab === "problems" && (
+            <div className="flex items-center gap-1 overflow-x-auto">
+              <button
+                type="button"
+                aria-pressed={filter === "all"}
+                onClick={() => setFilter("all")}
+                className={cn(
+                  "shrink-0 rounded px-1.5 py-0.5 text-[11px] transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/50",
+                  filter === "all"
+                    ? "bg-accent font-medium text-accent-foreground"
+                    : "text-muted-foreground hover:text-foreground",
+                )}
+              >
+                All
+              </button>
+              <button
+                type="button"
+                aria-pressed={filter === "error"}
+                onClick={() => setFilter("error")}
+                className={cn(
+                  "flex shrink-0 items-center gap-1 rounded px-1.5 py-0.5 text-[11px] transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/50",
+                  filter === "error"
+                    ? "bg-accent font-medium text-accent-foreground"
+                    : "text-muted-foreground hover:text-foreground",
+                )}
+              >
+                <span className="size-1.5 rounded-full bg-destructive" />
+                Errors ({errorCount})
+              </button>
+              <button
+                type="button"
+                aria-pressed={filter === "warning"}
+                onClick={() => setFilter("warning")}
+                className={cn(
+                  "flex shrink-0 items-center gap-1 rounded px-1.5 py-0.5 text-[11px] transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/50",
+                  filter === "warning"
+                    ? "bg-accent font-medium text-accent-foreground"
+                    : "text-muted-foreground hover:text-foreground",
+                )}
+              >
+                <span className="size-1.5 rounded-full bg-warning" />
+                Warnings ({warningCount})
+              </button>
+              <button
+                type="button"
+                aria-pressed={filter === "bad_box"}
+                onClick={() => setFilter("bad_box")}
+                className={cn(
+                  "flex shrink-0 items-center gap-1 rounded px-1.5 py-0.5 text-[11px] transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/50",
+                  filter === "bad_box"
+                    ? "bg-accent font-medium text-accent-foreground"
+                    : "text-muted-foreground hover:text-foreground",
+                )}
+              >
+                <span className="size-1.5 rounded-full bg-info" />
+                Bad Boxes ({badBoxCount})
+              </button>
+            </div>
+          )}
+
+          {activeTab === "raw_log" && rawLogMatches !== null && (
+            <span className="shrink-0 text-[11px] text-muted-foreground">
+              {rawLogMatches.length}{" "}
+              {rawLogMatches.length === 1 ? "match" : "matches"}
+            </span>
+          )}
         </div>
 
         {/* Search & Actions */}
-        <div className="flex items-center gap-2">
+        <div className="flex shrink-0 items-center gap-2">
           <div className="relative flex items-center">
             <SearchIcon className="pointer-events-none absolute left-2 size-3 text-muted-foreground" />
             <Input
               value={search}
               onChange={(e) => setSearch(e.target.value)}
-              placeholder="Filter problems..."
+              placeholder={
+                activeTab === "raw_log"
+                  ? "Search raw log..."
+                  : "Filter problems..."
+              }
               className="h-6 w-36 bg-background/80 pl-6 text-xs"
             />
             {search && (
@@ -263,7 +412,29 @@ export const ProblemsDock: React.FC<ProblemsDockProps> = ({
             )}
           </div>
 
-          {allDiagnostics.length > 0 && (
+          {activeTab === "raw_log" && rawLog && (
+            <Button
+              variant="ghost"
+              size="sm"
+              onClick={() => void handleCopyRawLog()}
+              className="h-6 gap-1 px-2 text-[11px] text-muted-foreground hover:text-foreground"
+              title="Copy raw build log"
+            >
+              {copiedLog ? (
+                <>
+                  <CheckIcon className="size-3 text-success" />
+                  <span>Copied</span>
+                </>
+              ) : (
+                <>
+                  <CopyIcon className="size-3" />
+                  <span>Copy</span>
+                </>
+              )}
+            </Button>
+          )}
+
+          {activeTab === "problems" && allDiagnostics.length > 0 && (
             <Button
               variant="ghost"
               size="sm"
@@ -290,53 +461,91 @@ export const ProblemsDock: React.FC<ProblemsDockProps> = ({
       </div>
 
       {/* Dock Content */}
-      <div className="flex-1 overflow-y-auto overflow-x-hidden">
-        {filteredDiagnostics.length === 0 ? (
-          <div className="flex h-full min-h-[50px] items-center justify-center p-4 text-muted-foreground text-xs">
-            No problems detected in workspace.
-          </div>
-        ) : (
-          <div className="divide-y divide-border/40 font-mono text-xs">
-            {pagedDiagnostics.map((diag, idx) => (
-              <button
-                type="button"
-                key={diag.id ?? idx}
-                onClick={() => handleRowClick(diag)}
-                className="flex w-full cursor-pointer items-start gap-2.5 px-3 py-1.5 text-left transition-colors hover:bg-muted/50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/50 focus-visible:ring-inset"
-              >
-                <span className="mt-0.5 shrink-0">
-                  {diag.severity === "error" ? (
-                    <AlertCircleIcon className="size-3.5 text-destructive" />
-                  ) : diag.severity === "warning" ? (
-                    <AlertTriangleIcon className="size-3.5 text-warning" />
-                  ) : (
-                    <InfoIcon className="size-3.5 text-info" />
-                  )}
-                </span>
-
-                <span className="flex min-w-0 flex-1 flex-col gap-1 sm:flex-row sm:items-center sm:justify-between">
-                  <span
-                    className="truncate text-foreground"
-                    title={diag.message}
-                  >
-                    {diag.message}
+      {activeTab === "raw_log" ? (
+        <div
+          data-testid="problems-dock-raw-log"
+          className="flex-1 select-text overflow-x-auto overflow-y-auto bg-background p-3 font-mono text-foreground text-xs"
+        >
+          {rawLogLoading ? (
+            <div className="flex h-full min-h-[50px] items-center justify-center text-muted-foreground">
+              Loading build log...
+            </div>
+          ) : !rawLog ? (
+            <div className="flex h-full min-h-[50px] items-center justify-center text-muted-foreground">
+              No raw LaTeX log available. Compile a LaTeX document first.
+            </div>
+          ) : rawLogMatches !== null ? (
+            rawLogMatches.length === 0 ? (
+              <div className="flex h-full min-h-[50px] items-center justify-center text-muted-foreground">
+                No log lines match &ldquo;{search}&rdquo;.
+              </div>
+            ) : (
+              <div className="space-y-0.5 whitespace-pre-wrap">
+                {rawLogMatches.map((m) => (
+                  <div key={m.lineNumber} className="flex gap-3">
+                    <span className="w-10 shrink-0 select-none text-right text-muted-foreground">
+                      {m.lineNumber}
+                    </span>
+                    <span className="min-w-0 flex-1 break-words">{m.text}</span>
+                  </div>
+                ))}
+              </div>
+            )
+          ) : (
+            <pre className="whitespace-pre-wrap break-words text-xs leading-relaxed">
+              {rawLog}
+            </pre>
+          )}
+        </div>
+      ) : (
+        <div className="flex-1 overflow-y-auto overflow-x-hidden">
+          {filteredDiagnostics.length === 0 ? (
+            <div className="flex h-full min-h-[50px] items-center justify-center p-4 text-muted-foreground text-xs">
+              No problems detected in workspace.
+            </div>
+          ) : (
+            <div className="divide-y divide-border/40 font-mono text-xs">
+              {pagedDiagnostics.map((diag, idx) => (
+                <button
+                  type="button"
+                  key={diag.id ?? idx}
+                  onClick={() => handleRowClick(diag)}
+                  className="flex w-full cursor-pointer items-start gap-2.5 px-3 py-1.5 text-left transition-colors hover:bg-muted/50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/50 focus-visible:ring-inset"
+                >
+                  <span className="mt-0.5 shrink-0">
+                    {diag.severity === "error" ? (
+                      <AlertCircleIcon className="size-3.5 text-destructive" />
+                    ) : diag.severity === "warning" ? (
+                      <AlertTriangleIcon className="size-3.5 text-warning" />
+                    ) : (
+                      <InfoIcon className="size-3.5 text-info" />
+                    )}
                   </span>
-                  <span className="flex shrink-0 items-center gap-1 font-sans text-[11px] text-muted-foreground">
-                    <FileCodeIcon className="size-3" />
-                    <span>{diag.file}</span>
-                    <span>
-                      [{diag.line}:{diag.column ?? 1}]
+
+                  <span className="flex min-w-0 flex-1 flex-col gap-1 sm:flex-row sm:items-center sm:justify-between">
+                    <span
+                      className="truncate text-foreground"
+                      title={diag.message}
+                    >
+                      {diag.message}
+                    </span>
+                    <span className="flex shrink-0 items-center gap-1 font-sans text-[11px] text-muted-foreground">
+                      <FileCodeIcon className="size-3" />
+                      <span>{diag.file}</span>
+                      <span>
+                        [{diag.line}:{diag.column ?? 1}]
+                      </span>
                     </span>
                   </span>
-                </span>
-              </button>
-            ))}
-          </div>
-        )}
-      </div>
+                </button>
+              ))}
+            </div>
+          )}
+        </div>
+      )}
 
       {/* Bounded Pagination if > 100 items */}
-      {totalPages > 1 && (
+      {activeTab === "problems" && totalPages > 1 && (
         <div className="flex h-7 shrink-0 items-center justify-between border-border border-t bg-muted/20 px-3 text-[11px] text-muted-foreground">
           <span>
             Showing {(currentPage - 1) * pageSize + 1}–

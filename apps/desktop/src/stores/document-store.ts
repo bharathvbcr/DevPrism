@@ -43,6 +43,7 @@ import {
 } from "@/lib/highlight-persistence";
 import { clearEditorStateCache } from "@/components/workspace/editor/latex-editor";
 import { clearTypstDiagnostics } from "@/lib/typst-diagnostics";
+import { clearLatexDiagnostics } from "@/lib/latex-diagnostics";
 import { useProjectStore } from "@/stores/project-store";
 import { useEditorTabsStore } from "@/stores/editor-tabs-store";
 import { createLogger } from "@/lib/debug/logger";
@@ -661,6 +662,7 @@ export const useDocumentStore = create<DocumentState>()((set, get) => ({
     clearScrollPositionCache();
     clearZoomCache();
     clearTypstDiagnostics();
+    clearLatexDiagnostics();
     set({
       projectRoot: rootPath,
       files: projectFiles,
@@ -754,6 +756,7 @@ export const useDocumentStore = create<DocumentState>()((set, get) => ({
     clearZoomCache();
     clearEditorStateCache();
     clearTypstDiagnostics();
+    clearLatexDiagnostics();
     useHistoryStore.getState().reset();
     set((s) => ({
       pdfRevision: s.pdfRevision + 1,
@@ -826,6 +829,7 @@ export const useDocumentStore = create<DocumentState>()((set, get) => ({
     clearEditorStateCache();
     clearPdfBytesCache();
     clearTypstDiagnostics();
+    clearLatexDiagnostics();
     // Flush pending highlight saves and stop persisting before clearing memory,
     // so the reset below never overwrites the project's highlights.json.
     detachHighlights();

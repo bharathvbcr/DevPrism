@@ -2,9 +2,11 @@ import { HistoryIcon, Loader2Icon } from "lucide-react";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { cn } from "@/lib/utils";
+import { CAREER_COPY } from "@/lib/career/copy";
 import {
   atsScoreFromReport,
   parseStoredMatchReport,
+  templateDisplayName,
 } from "@/lib/resume-synthesis";
 import type { SynthesisRun } from "@/lib/career";
 
@@ -33,9 +35,11 @@ export function RunsHistory({
         <div className="flex items-center gap-2">
           <HistoryIcon className="size-3.5 text-muted-foreground" />
           <div>
-            <h2 className="font-medium text-sm">Runs</h2>
+            <h2 className="font-medium text-sm">
+              {CAREER_COPY.runsHistoryTitle}
+            </h2>
             <p className="text-muted-foreground text-xs">
-              Past synthesis runs from the career database.
+              {CAREER_COPY.runsHistorySubtitle}
             </p>
           </div>
         </div>
@@ -54,7 +58,9 @@ export function RunsHistory({
       </div>
       {error && <p className="text-warning text-xs">{error}</p>}
       {runs.length === 0 && !loading && !error && (
-        <p className="text-muted-foreground text-xs">No saved runs yet.</p>
+        <p className="text-muted-foreground text-xs">
+          {CAREER_COPY.runsHistoryEmpty}
+        </p>
       )}
       <ul className="space-y-1.5">
         {runs.slice(0, 20).map((r) => {
@@ -82,14 +88,17 @@ export function RunsHistory({
               >
                 <div className="min-w-0 flex-1 space-y-0.5">
                   <p className="truncate font-medium">
-                    {role || "Untitled role"}
+                    {role || CAREER_COPY.runsHistoryUntitledRole}
                     <span className="font-normal text-muted-foreground">
                       {" "}
                       · {personaLabel(r.personaId)}
                     </span>
                   </p>
-                  <p className="truncate font-mono text-[10px] text-muted-foreground">
-                    {r.jdHash} · {when}
+                  <p className="truncate text-[11px] text-muted-foreground">
+                    {CAREER_COPY.runsHistoryMeta(
+                      templateDisplayName(r.templateId),
+                      when,
+                    )}
                   </p>
                 </div>
                 {ats != null && (

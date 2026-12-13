@@ -23,6 +23,7 @@ import {
   createEmptyPersona,
   isSeededPersonaId,
 } from "@/lib/career";
+import { CAREER_COPY } from "@/lib/career/copy";
 import { useCareerStore } from "@/stores/career-store";
 import { BlockEditor } from "./block-editor";
 import { PersonaEditor } from "./persona-editor";
@@ -110,14 +111,16 @@ export function CareerDatabaseTab() {
   const handleEmbedAllBlocks = async () => {
     setEmbeddingBusy(true);
     const id = "embed-all";
-    setEmbedProgress([{ id, label: "Embed all blocks", status: "active" }]);
+    setEmbedProgress([
+      { id, label: CAREER_COPY.indexExperienceAction, status: "active" },
+    ]);
     try {
       const out = await backfillBlockEmbeddings({
         onProcessingProgress: (progress) => {
           setEmbedProgress([
             {
               id,
-              label: progress.itemLabel ?? "Embed all blocks",
+              label: progress.itemLabel ?? CAREER_COPY.indexExperienceAction,
               status: "active",
               progress,
             },
@@ -128,53 +131,51 @@ export function CareerDatabaseTab() {
         setEmbedProgress([
           {
             id,
-            label: "Embed all blocks",
+            label: CAREER_COPY.indexExperienceAction,
             status: "deferred",
-            error: out.error,
+            error: CAREER_COPY.indexDeferredToast,
           },
         ]);
-        toast.error(
-          out.error ??
-            "Embeddings unavailable. Start tessl-embed, pull nomic-embed-text, or configure a cloud embed provider.",
-        );
+        toast.error(CAREER_COPY.indexDeferredToast);
       } else if (out.embedded === 0) {
         setEmbedProgress([
           {
             id,
-            label: "Embed all blocks",
+            label: CAREER_COPY.indexExperienceAction,
             status: "done",
             progress: {
               phase: "done",
               current: 1,
               total: 1,
-              detail: "All blocks already have embeddings",
+              detail: CAREER_COPY.indexAllUpToDate,
             },
           },
         ]);
-        toast.message("All blocks already have embeddings");
+        toast.message(CAREER_COPY.indexAllUpToDate);
       } else {
+        const summary = CAREER_COPY.indexUpdatedCount(out.embedded, "block");
         setEmbedProgress([
           {
             id,
-            label: "Embed all blocks",
+            label: CAREER_COPY.indexExperienceAction,
             status: "done",
             progress: {
               phase: "done",
               current: out.embedded,
               total: out.embedded,
               chunks: out.embedded,
-              detail: `Embedded ${out.embedded} block(s)`,
+              detail: summary,
             },
           },
         ]);
-        toast.success(`Embedded ${out.embedded} block(s)`);
+        toast.success(summary);
       }
       await refreshMissingBlockEmbeddings();
     } catch (err) {
       setEmbedProgress([
         {
           id,
-          label: "Embed all blocks",
+          label: CAREER_COPY.indexExperienceAction,
           status: "error",
           error: err instanceof Error ? err.message : String(err),
         },
@@ -276,7 +277,7 @@ export function CareerDatabaseTab() {
               ) : (
                 <RefreshCwIcon className="size-3.5" />
               )}
-              Embed all blocks
+              {CAREER_COPY.indexExperienceAction}
               {blocksMissingEmbeddings > 0 && (
                 <Badge variant="outline" className="ml-0.5 text-[10px]">
                   {blocksMissingEmbeddings}

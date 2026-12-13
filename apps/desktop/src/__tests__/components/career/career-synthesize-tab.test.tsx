@@ -154,11 +154,13 @@ vi.mock("@/lib/ai-assist", async (importOriginal) => {
   };
 });
 
+const listRunsMock = vi.fn(async () => []);
+
 vi.mock("@/lib/career", async (importOriginal) => {
   const actual = await importOriginal<typeof import("@/lib/career")>();
   return {
     ...actual,
-    listRuns: vi.fn(async () => []),
+    listRuns: (...args: unknown[]) => listRunsMock(...(args as [])),
   };
 });
 
@@ -240,8 +242,8 @@ describe("CareerSynthesizeTab progress UI", () => {
     ).toBeGreaterThan(0);
     expect(screen.getByText("12%")).toBeInTheDocument();
     expect(screen.getByText("Extracting must-have skills")).toBeInTheDocument();
-    expect(screen.getByText("Analyze JD")).toBeInTheDocument();
-    expect(screen.getByText("Score blocks")).toBeInTheDocument();
+    expect(screen.getByText("Analyze job")).toBeInTheDocument();
+    expect(screen.getByText("Match experience")).toBeInTheDocument();
     expect(screen.getByText("Live JD analysis")).toBeInTheDocument();
     expect(screen.getByText(/Senior ML Engineer/)).toBeInTheDocument();
     expect(screen.getByRole("button", { name: /cancel/i })).toBeInTheDocument();
@@ -326,7 +328,7 @@ describe("CareerSynthesizeTab progress UI", () => {
     expect(refreshReadiness).toHaveBeenCalled();
   });
 
-  it("always shows the idle pipeline board and run-blocked explainer", () => {
+  it("renders two-pane workbench with clean empty preview and no duplicated setup chrome", () => {
     synthState = baseSynth({
       running: false,
       stage: null,
@@ -346,7 +348,7 @@ describe("CareerSynthesizeTab progress UI", () => {
           status: "ok",
           available: true,
           issue: null,
-          message: "Embeddings ready",
+          message: "Semantic search ready",
         },
         data: {
           status: "ok",
@@ -354,19 +356,103 @@ describe("CareerSynthesizeTab progress UI", () => {
           blocksMissingEmbeddings: 0,
           kbSourceCount: 0,
           kbChunksMissingEmbeddings: 0,
-          message: "1 block",
+          message: "1 experience block",
         },
         canRunWithAi: true,
         embeddingsDown: false,
       },
     });
-    render(<CareerSynthesizeTab />);
-    expect(screen.getByText("Synthesis pipeline")).toBeInTheDocument();
-    expect(screen.getByText("Run blocked")).toBeInTheDocument();
+    render(<CareerSynthesizeTab onOpenProfile={vi.fn()} />);
+
+    expect(screen.getByTestId("synthesize-workbench")).toBeInTheDocument();
+    expect(screen.getByText("Ready to tailor a resume")).toBeInTheDocument();
     expect(
       screen.getAllByText(/Need at least 40 characters/).length,
     ).toBeGreaterThan(0);
-    expect(screen.getByText(/Extract must-have skills/)).toBeInTheDocument();
-    expect(screen.getByText("Analyze JD")).toBeInTheDocument();
+    // Removed setup chrome must not appear in Synthesize
+    expect(screen.queryByText("AI readiness")).toBeNull();
+    expect(screen.queryByText("Knowledge base")).toBeNull();
+    expect(screen.queryByText("Run blocked")).toBeNull();
+    expect(screen.queryByText("Contact header")).toBeNull();
+    expect(screen.queryByRole("button", { name: /add knowledge/i })).toBeNull();
+  });
+
+  it("opens ConfirmDialog instead of window.confirm when semantic search is unavailable", async () => {
+    const user = userEvent.setup();
+    const confirmSpy = vi.spyOn(window, "confirm");
+    run.mockResolvedValueOnce(null);
+    synthState = baseSynth({
+      running: false,
+      stage: null,
+      stageId: "idle",
+      readiness: {
+        checkedAt: Date.now(),
+        text: {
+          status: "ok",
+          available: true,
+          backend: "ollama",
+          model: "llama3.2",
+          streams: true,
+          issue: null,
+          message: "Ollama ready",
+        },
+        embeddings: {
+          status: "warn",
+          available: false,
+          issue: "no-model",
+          message: "No search model installed.",
+        },
+        data: {
+          status: "ok",
+          blockCount: 1,
+          blocksMissingEmbeddings: 0,
+          kbSourceCount: 0,
+          kbChunksMissingEmbeddings: 0,
+          message: "1 experience block",
+        },
+        canRunWithAi: true,
+        embeddingsDown: true,
+      },
+    });
+
+    render(<CareerSynthesizeTab />);
+
+    const jdInput = screen.getByLabelText("Job description");
+    await user.type(
+      jdInput,
+      "Senior ML Engineer building distributed training and inference pipelines.",
+    );
+    await user.click(screen.getByRole("button", { name: /run synthesis/i }));
+
+    expect(confirmSpy).not.toHaveBeenCalled();
+    const dialog = await screen.findByRole("dialog");
+    expect(dialog).toHaveTextContent("Continue without semantic search?");
+    expect(dialog).toHaveTextContent("Open AI settings");
+
+    await user.click(screen.getByRole("button", { name: "Continue" }));
+    expect(run).toHaveBeenCalledOnce();
+    confirmSpy.mockRestore();
+  });
+
+  it("never renders raw jdHash in RunsHistory items", async () => {
+    listRunsMock.mockResolvedValueOnce([
+      {
+        id: "run_1",
+        personaId: "ai",
+        templateId: "ats-single-column",
+        jdHash: "deadbeef12345678",
+        createdAt: Date.now(),
+        reportJson: {
+          profile: { roleTitle: "Staff ML Engineer" },
+          scored: [],
+          selectedBlockIds: [],
+        },
+      } as never,
+    ]);
+
+    render(<CareerSynthesizeTab />);
+
+    expect(await screen.findByText("Staff ML Engineer")).toBeInTheDocument();
+    expect(screen.queryByText(/deadbeef12345678/)).toBeNull();
   });
 });

@@ -17,6 +17,7 @@ import {
   listBlocks,
   listKbSources,
 } from "@/lib/career";
+import { CAREER_COPY } from "@/lib/career/copy";
 import {
   classifyOllamaError,
   getOllamaBaseUrl,
@@ -357,7 +358,7 @@ async function probeEmbeddings(force = false): Promise<EmbeddingReadiness> {
       status: "ok",
       available: true,
       issue: null,
-      message: "Embedding provider ready",
+      message: CAREER_COPY.semanticSearchReady,
     };
     embedProbeCache = { at: now, result };
     return result;
@@ -365,35 +366,23 @@ async function probeEmbeddings(force = false): Promise<EmbeddingReadiness> {
     const message = err instanceof Error ? err.message : String(err);
     const classified = classifyOllamaError(message);
     let issue: EmbeddingIssue = "error";
-    let status: ReadinessLevel = "warn";
-    let userMessage = message;
+    const status: ReadinessLevel = "warn";
+    let userMessage: string = CAREER_COPY.semanticSearchUnavailable;
 
     if (
       classified.kind === "unreachable" ||
       /E_OLLAMA_UNREACHABLE/i.test(message)
     ) {
       issue = "unreachable";
-      status = "warn";
-      userMessage =
-        classified.message ||
-        "Cannot reach Ollama for embeddings. Evidence search will be empty.";
+      userMessage = CAREER_COPY.semanticSearchUnreachable;
     } else if (classified.kind === "no_model" || /E_NO_MODEL/i.test(message)) {
       issue = "no-model";
-      status = "warn";
-      userMessage =
-        classified.message ||
-        "No embedding model installed. Start tessl-embed, pull nomic-embed-text, or use a cloud embed provider.";
+      userMessage = CAREER_COPY.semanticSearchNoModel;
     } else if (
       classified.kind === "embed_server_down" ||
       /E_EMBED_SERVER_DOWN/i.test(message)
     ) {
-      // The store is on tessl and tessl-embed is down: the message carries the
-      // start command. Not "no-model": pulling an Ollama model would be the
-      // wrong fix (it would switch models).
-      status = "warn";
-      userMessage = classified.message || message;
-    } else {
-      userMessage = `Embeddings unavailable: ${message}`;
+      userMessage = CAREER_COPY.semanticSearchUnreachable;
     }
 
     const result: EmbeddingReadiness = {
@@ -433,8 +422,7 @@ async function checkData(): Promise<DataReadiness> {
       blocksMissingEmbeddings: blocksMissing,
       kbSourceCount,
       kbChunksMissingEmbeddings: kbMissing,
-      message:
-        "Could not load experience blocks from the Career DB — data coverage unknown.",
+      message: CAREER_COPY.experienceBlocksUnknown,
     };
   }
 
@@ -445,30 +433,27 @@ async function checkData(): Promise<DataReadiness> {
       blocksMissingEmbeddings: blocksMissing,
       kbSourceCount,
       kbChunksMissingEmbeddings: kbMissing,
-      message:
-        "No experience blocks yet — import a resume or add blocks first.",
+      message: CAREER_COPY.experienceBlocksEmpty,
     };
   }
 
-  const parts: string[] = [`${blockCount} block${blockCount === 1 ? "" : "s"}`];
+  const parts: string[] = [CAREER_COPY.experienceBlocksCount(blockCount)];
   if (blocksMissing == null) {
-    parts.push("block embed coverage unknown");
+    parts.push("experience index coverage unknown");
   } else if (blocksMissing > 0) {
-    parts.push(`${blocksMissing} block(s) missing embeddings`);
+    parts.push(CAREER_COPY.missingIndexBadge(blocksMissing));
   }
   if (kbSourceCount == null) {
     parts.push("knowledge source lookup failed");
   } else if (kbSourceCount > 0) {
-    parts.push(
-      `${kbSourceCount} knowledge source${kbSourceCount === 1 ? "" : "s"}`,
-    );
+    parts.push(CAREER_COPY.knowledgeSourcesCount(kbSourceCount));
   } else {
     parts.push("no knowledge sources");
   }
   if (kbMissing == null) {
-    parts.push("KB embed coverage unknown");
+    parts.push("knowledge index coverage unknown");
   } else if (kbMissing > 0) {
-    parts.push(`${kbMissing} KB chunk(s) missing embeddings`);
+    parts.push(CAREER_COPY.missingIndexBadge(kbMissing));
   }
 
   const hasPending = (blocksMissing ?? 0) > 0 || (kbMissing ?? 0) > 0;

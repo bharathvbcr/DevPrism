@@ -17,6 +17,7 @@ import { Skeleton } from "@/components/ui/skeleton";
 import { cn } from "@/lib/utils";
 import { dispatchOpenSettings } from "@/lib/home-flow-events";
 import { backfillBlockEmbeddings, backfillKbEmbeddings } from "@/lib/career";
+import { CAREER_COPY } from "@/lib/career/copy";
 import {
   FALLBACK_EMBED_MODEL,
   getOllamaBaseUrl,
@@ -73,7 +74,7 @@ export function AiReadinessCard({
       const creds = useClaudeSetupStore.getState().openAiCredentials ?? [];
       const baseUrl = getOllamaBaseUrl(resolveOllamaCredential(creds, null));
       await pull(FALLBACK_EMBED_MODEL.id, baseUrl);
-      toast.success(`Pulling ${FALLBACK_EMBED_MODEL.id}`);
+      toast.success(CAREER_COPY.semanticSearchInstallingToast);
       void refreshReadiness({ forceEmbedProbe: true });
     } catch (err) {
       toast.error(err instanceof Error ? err.message : String(err));
@@ -90,15 +91,11 @@ export function AiReadinessCard({
       const deferred = blocksOut.deferred || kbOut.deferred;
       const embedded = blocksOut.embedded + kbOut.embedded;
       if (deferred) {
-        toast.warning(
-          blocksOut.error ??
-            kbOut.error ??
-            "Embeddings still unavailable — pull a model or open AI settings.",
-        );
+        toast.warning(CAREER_COPY.indexDeferredToast);
       } else if (embedded === 0) {
-        toast.success("Nothing pending to embed");
+        toast.success(CAREER_COPY.indexAllUpToDate);
       } else {
-        toast.success(`Embedded ${embedded} item(s)`);
+        toast.success(CAREER_COPY.indexUpdatedCount(embedded, "item"));
       }
       void refreshMissingBlockEmbeddings();
       void refreshReadiness({ forceEmbedProbe: true });
@@ -201,7 +198,7 @@ export function AiReadinessCard({
                     onClick={() => void handlePullEmbed()}
                   >
                     <DownloadIcon className="size-3" />
-                    Pull {FALLBACK_EMBED_MODEL.id}
+                    {CAREER_COPY.semanticSearchInstallAction}
                   </Button>
                 )}
                 <Button
@@ -272,7 +269,7 @@ export function AiReadinessCard({
                 {backfilling ? (
                   <Loader2Icon className="size-3 animate-spin" />
                 ) : null}
-                Embed {pending} pending
+                {CAREER_COPY.indexPendingAction(pending)}
               </Button>
             )}
           </ReadinessRow>

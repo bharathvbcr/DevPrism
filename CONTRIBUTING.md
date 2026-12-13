@@ -166,7 +166,11 @@ bun run lint:rust       # run strict Clippy across all targets
 
 ### Pre-commit Hook
 
-A [Husky](https://typicode.github.io/husky/) pre-commit hook runs automatically on every commit. It checks and auto-fixes staged TypeScript/React files via `biome check --staged --write` and formats staged `.rs` files with `rustfmt` (or checks without writing when unstaged changes are present), so lint and formatting issues are caught before they reach the repository.
+A [Husky](https://typicode.github.io/husky/) pre-commit hook runs automatically on every commit. Before allowing a commit, it:
+
+1. Rejects staged added, copied, or renamed files that match `.gitignore` (`git check-ignore --no-index`).
+2. Scans staged changes for exposed credentials using `gitleaks protect --staged --no-banner` (strict mode — install [gitleaks](https://github.com/gitleaks/gitleaks#installing), e.g. `brew install gitleaks` on macOS).
+3. Checks and auto-fixes staged TypeScript/React files via `biome check --staged --write` and formats staged `.rs` files with `rustfmt` (or checks without writing when unstaged changes are present).
 
 The hook is set up automatically when you run `bun install`.
 
@@ -174,15 +178,24 @@ The hook is set up automatically when you run `bun install`.
 
 A GitHub Actions workflow (`.github/workflows/lint.yml`) runs parallel jobs on every pull request and push to `main`:
 
-- **`lint`** — runs `bun run biome ci`, `bun run docs:verify --verbose`, `bun run agents:verify:all`, and an advisory benchmark smoke.
+- **`lint`** — runs `bun run biome ci`, `bun run docs:verify --verbose`, `bun run contrast:verify --verbose`, `bun run agents:verify:all`, `actionlint`, `zizmor`, and an advisory benchmark smoke.
+- **`security`** — verifies no tracked files match `.gitignore` (`git ls-files -i -c --exclude-standard`) and scans commits for leaked secrets with `gitleaks`.
 - **`frontend-test`** — runs `bun run --filter=@devprism/desktop build` (`tsc -b && vite build`) and `bun run --filter=@devprism/desktop test` (`vitest run`).
 - **`rust-lint`** — runs `cargo fmt --check` and `cargo clippy --all-targets -- -D warnings`.
 - **`rust-test`** — runs `cargo test` in `apps/desktop/src-tauri`.
 
-To reproduce CI checks locally before opening a PR, run:
+A separate dependency audit workflow (`.github/workflows/bun-audit.yml`) runs on lockfile changes, weekly on Mondays, and via manual dispatch:
+
+- **`audit`** — runs `bun audit` for JavaScript dependencies.
+- **`rust-audit`** — runs `cargo-audit` (RustSec) against `apps/desktop/src-tauri/Cargo.lock`.
+
+To reproduce CI and security checks locally before opening a PR, run:
 
 ```bash
 bun run ci:local
+bun run check:ignored
+bun run audit:secrets
+bun run audit:rust        # requires cargo-audit (`cargo install cargo-audit`)
 cd apps/desktop/src-tauri && cargo test
 ```
 

@@ -1,12 +1,25 @@
 name: Dependency audit
 
 # GitHub's dependency graph does not read bun.lock, so Dependabot raises no
-# alerts or security PRs for transitive JS dependencies. This gate does.
+# alerts or security PRs for transitive JS dependencies. This workflow audits
+# both JS (bun audit) and Rust (cargo-audit / RustSec) lockfiles.
 on:
   push:
-    paths: ["package.json", "apps/*/package.json", "bun.lock", ".github/workflows/bun-audit.yml"]
+    paths:
+      - "package.json"
+      - "apps/*/package.json"
+      - "bun.lock"
+      - "apps/desktop/src-tauri/Cargo.toml"
+      - "apps/desktop/src-tauri/Cargo.lock"
+      - ".github/workflows/bun-audit.yml"
   pull_request:
-    paths: ["package.json", "apps/*/package.json", "bun.lock", ".github/workflows/bun-audit.yml"]
+    paths:
+      - "package.json"
+      - "apps/*/package.json"
+      - "bun.lock"
+      - "apps/desktop/src-tauri/Cargo.toml"
+      - "apps/desktop/src-tauri/Cargo.lock"
+      - ".github/workflows/bun-audit.yml"
   schedule:
     - cron: "0 6 * * 1"
   workflow_dispatch:
@@ -25,3 +38,21 @@ jobs:
       - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
       - name: bun audit
         run: bun audit
+
+  rust-audit:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: RustSec audit (cargo-audit)
+        run: |
+          CARGO_AUDIT_VERSION="0.23.0"
+          CARGO_AUDIT_SHA256="b77993532b253fcbf550996d7716465ec3d734d4e74e7f87bfb65a19add0fb59"
+          TMPDIR=$(mktemp -d)
+          trap 'rm -rf "$TMPDIR"' EXIT
+          curl -sSfL "https://github.com/rustsec/rustsec/releases/download/cargo-audit%2Fv${CARGO_AUDIT_VERSION}/cargo-audit-x86_64-unknown-linux-gnu-v${CARGO_AUDIT_VERSION}.tgz" -o "$TMPDIR/cargo-audit.tgz"
+          echo "${CARGO_AUDIT_SHA256}  $TMPDIR/cargo-audit.tgz" | sha256sum -c -
+          tar -xzf "$TMPDIR/cargo-audit.tgz" -C "$TMPDIR"
+          "$TMPDIR/cargo-audit-x86_64-unknown-linux-gnu-v${CARGO_AUDIT_VERSION}/cargo-audit" audit -f apps/desktop/src-tauri/Cargo.lock

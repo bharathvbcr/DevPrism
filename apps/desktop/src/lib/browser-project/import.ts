@@ -3,10 +3,13 @@ import {
   BROWSER_MAX_ENTRIES,
   BROWSER_MAX_TOTAL_BYTES,
   browserRootPath,
+  deriveProjectNameFromGitUrl,
   isTexFileName,
   safeZipRelativePath,
   sanitizeProjectName,
   singleRootPrefix,
+  validateGitBranch,
+  validateGitUrl,
   type ImportedProject,
 } from "./constants";
 import {
@@ -82,7 +85,9 @@ export async function importZipFile(file: File): Promise<ImportedProject> {
   try {
     await extractZipEntriesToOpfs(projectId, entries);
     if (!(await opfsContainsTex(projectId))) {
-      throw new Error("The archive does not contain any LaTeX (.tex) files.");
+      throw new Error(
+        "The archive does not contain any LaTeX (.tex) or Typst (.typ) files.",
+      );
     }
   } catch (err) {
     await removeOpfsProject(projectId).catch(() => {});
@@ -124,14 +129,18 @@ export async function importLooseFiles(
     isTexFileName(f.relativePath.split("/").pop() ?? ""),
   );
   if (!tex) {
-    throw new Error("Drop at least one LaTeX (.tex) file to create a project.");
+    throw new Error(
+      "Drop at least one LaTeX (.tex) or Typst (.typ) file to create a project.",
+    );
   }
 
   const texName = tex.relativePath.split("/").pop() ?? tex.relativePath;
-  const rawStem = texName.replace(/\.(tex|ltx)$/i, "") || "latex-project";
+  const isTypst = texName.toLowerCase().endsWith(".typ");
+  const defaultStem = isTypst ? "typst-project" : "latex-project";
+  const rawStem = texName.replace(/\.(tex|ltx|typ)$/i, "") || defaultStem;
   const stem =
     rawStem.toLowerCase() === "main" || rawStem.toLowerCase() === "document"
-      ? "latex-project"
+      ? defaultStem
       : rawStem;
   const name = sanitizeProjectName(stem);
   const projectId = await uniqueOpfsProjectId(name);
@@ -156,7 +165,138 @@ export async function importLooseFiles(
 
     if (!(await opfsContainsTex(projectId))) {
       throw new Error(
-        "The dropped files do not contain any LaTeX (.tex) files.",
+        "The dropped files do not contain any LaTeX (.tex) or Typst (.typ) files.",
+      );
+    }
+  } catch (err) {
+    await removeOpfsProject(projectId).catch(() => {});
+    throw err;
+  }
+
+  return {
+    path: browserRootPath("opfs", projectId),
+    name: projectId,
+  };
+}
+
+export function buildBrowserGitArchiveUrl(
+  rawUrl: string,
+  branch?: string,
+): { archiveUrl: string; defaultName: string } | null {
+  let parsed: URL;
+  try {
+    parsed = new URL(rawUrl.trim());
+  } catch {
+    return null;
+  }
+  if (parsed.protocol !== "https:" && parsed.protocol !== "http:") {
+    return null;
+  }
+
+  const host = parsed.hostname.toLowerCase();
+  const segments = parsed.pathname
+    .replace(/^\/+|\/+$/g, "")
+    .split("/")
+    .filter(Boolean);
+  if (segments.length < 2) return null;
+
+  const owner = segments[0];
+  const repo = segments[1].replace(/\.git$/i, "");
+  if (!owner || !repo) return null;
+
+  const trimmedBranch = branch?.trim();
+  if (host === "github.com" || host === "www.github.com") {
+    const refPath = trimmedBranch
+      ? `refs/heads/${encodeURIComponent(trimmedBranch)}`
+      : "HEAD";
+    return {
+      archiveUrl: `https://codeload.github.com/${encodeURIComponent(owner)}/${encodeURIComponent(repo)}/zip/${refPath}`,
+      defaultName: sanitizeProjectName(repo),
+    };
+  }
+
+  if (host === "gitlab.com" || host === "www.gitlab.com") {
+    const projectPath = segments
+      .map((seg, idx) =>
+        idx === segments.length - 1 ? seg.replace(/\.git$/i, "") : seg,
+      )
+      .join("/");
+    const query = trimmedBranch
+      ? `?sha=${encodeURIComponent(trimmedBranch)}`
+      : "";
+    return {
+      archiveUrl: `https://gitlab.com/api/v4/projects/${encodeURIComponent(projectPath)}/repository/archive.zip${query}`,
+      defaultName: sanitizeProjectName(
+        segments[segments.length - 1].replace(/\.git$/i, ""),
+      ),
+    };
+  }
+
+  return null;
+}
+
+export async function cloneGitRepositoryInBrowser(options: {
+  url: string;
+  branch?: string;
+  projectName?: string;
+}): Promise<ImportedProject> {
+  const urlError = validateGitUrl(options.url);
+  if (urlError) {
+    throw new Error(urlError);
+  }
+  const branchError = validateGitBranch(options.branch ?? "");
+  if (branchError) {
+    throw new Error(branchError);
+  }
+
+  const trimmedUrl = options.url.trim();
+  const target = buildBrowserGitArchiveUrl(trimmedUrl, options.branch);
+  if (!target) {
+    throw new Error(
+      "Browser mode only supports public GitHub or GitLab HTTPS repositories. Download a .zip archive and use Import ZIP Archive, or use the DevPrism desktop app for SSH and private repositories.",
+    );
+  }
+
+  let response: Response;
+  try {
+    response = await fetch(target.archiveUrl);
+  } catch {
+    throw new Error(
+      "Could not fetch this repository directly in the browser (blocked by CORS or network error). Download the repository as a .zip and use Import ZIP Archive, or use the DevPrism desktop app.",
+    );
+  }
+
+  if (!response.ok) {
+    throw new Error(
+      `Could not download repository archive (HTTP ${response.status}). For private repositories or custom branches, download a .zip archive or use the DevPrism desktop app.`,
+    );
+  }
+
+  const buffer = new Uint8Array(await response.arrayBuffer());
+  let entries: Record<string, Uint8Array>;
+  try {
+    entries = await new Promise((resolve, reject) => {
+      unzip(buffer, (err, data) => {
+        if (err) reject(err);
+        else resolve(data);
+      });
+    });
+  } catch {
+    throw new Error(
+      "Downloaded archive was not a valid .zip file. Download the repository as a .zip and use Import ZIP Archive, or use the DevPrism desktop app.",
+    );
+  }
+
+  const chosenName = options.projectName?.trim()
+    ? sanitizeProjectName(options.projectName.trim())
+    : deriveProjectNameFromGitUrl(trimmedUrl) || target.defaultName;
+  const projectId = await uniqueOpfsProjectId(chosenName);
+
+  try {
+    await extractZipEntriesToOpfs(projectId, entries);
+    if (!(await opfsContainsTex(projectId))) {
+      throw new Error(
+        "The repository does not contain any LaTeX (.tex) or Typst (.typ) files.",
       );
     }
   } catch (err) {

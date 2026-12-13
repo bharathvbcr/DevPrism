@@ -875,6 +875,7 @@ pub fn command_handler() -> impl Fn(tauri::ipc::Invoke<tauri::Wry>) -> bool + Se
         latex::check_tectonic_bundle,
         project_import::import_zip_project,
         project_import::import_loose_files,
+        project_import::clone_git_project,
         variants::list_variants,
         variants::create_variant,
         variants::update_variant,

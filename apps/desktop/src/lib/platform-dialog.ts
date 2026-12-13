@@ -35,6 +35,32 @@ export async function pickProjectFiles(options: {
   return pickBrowserProjectFiles(options);
 }
 
+export function pickBrowserFile(options?: {
+  accept?: string;
+}): Promise<File | null> {
+  return new Promise((resolve) => {
+    const input = document.createElement("input");
+    input.type = "file";
+    input.multiple = false;
+    if (options?.accept) input.accept = options.accept;
+    input.style.display = "none";
+    document.body.appendChild(input);
+
+    input.addEventListener("change", () => {
+      const file = input.files?.[0] ?? null;
+      input.remove();
+      resolve(file);
+    });
+
+    input.addEventListener("cancel", () => {
+      input.remove();
+      resolve(null);
+    });
+
+    input.click();
+  });
+}
+
 function pickBrowserProjectFiles(options: {
   title: string;
   multiple?: boolean;

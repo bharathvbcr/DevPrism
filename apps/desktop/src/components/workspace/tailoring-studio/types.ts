@@ -46,31 +46,30 @@ export interface PhaseInfo {
 export const TAILORING_PHASES: PhaseInfo[] = [
   {
     phase: 1,
-    title: "Phase 1: JD Extraction",
+    title: "Step 1: Analyze Job Posting",
     description:
-      "Extracting core competencies, skills, and ATS requirements from job description",
-    expectedStep: "Extracting skills and requirements from JD",
+      "Identifying key skills, qualifications, and keywords from the job description",
+    expectedStep: "Analyzing skills and requirements from job description",
   },
   {
     phase: 2,
-    title: "Phase 2: Content Selection",
+    title: "Step 2: Select Experience",
     description:
-      "Selecting highest-affinity experience blocks fitting strict page layout budget",
-    expectedStep: "Selecting high-impact career blocks for page budget",
+      "Choosing the most relevant roles and projects to fit your page budget",
+    expectedStep: "Selecting relevant experience for your page budget",
   },
   {
     phase: 3,
-    title: "Phase 3: Metric-Preserving Synthesis",
+    title: "Step 3: Rewrite Bullets",
     description:
-      "Rewriting bullet points while strictly preserving quantified impact metrics",
-    expectedStep:
-      "Generating schema-compliant bullets with metric preservation",
+      "Tailoring resume bullets to the role while keeping your numbers and metrics intact",
+    expectedStep: "Rewriting resume bullets while preserving metrics",
   },
   {
     phase: 4,
-    title: "Phase 4: Critic Audit & Verification",
+    title: "Step 4: Verify Accuracy",
     description:
-      "Running adversarial audit to verify fact pool grounding and invariant safety",
-    expectedStep: "Critic verifying fact pool membership and metric safety",
+      "Double-checking that claims, facts, and metrics match your original resume",
+    expectedStep: "Verifying facts and metrics against your original resume",
   },
 ];

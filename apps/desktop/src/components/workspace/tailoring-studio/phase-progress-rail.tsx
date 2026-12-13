@@ -45,7 +45,7 @@ export function PhaseProgressRail({
       <div className="flex items-center justify-between">
         <div className="flex items-center gap-2">
           <span className="font-semibold text-xs tracking-tight">
-            Tailoring Pipeline Execution
+            Tailoring Progress
           </span>
           <span className="rounded-full bg-primary/10 px-2 py-0.5 font-mono font-semibold text-primary text-xs">
             {percentInt}%
@@ -88,7 +88,7 @@ export function PhaseProgressRail({
           className={cn(
             "h-full transition-all duration-300 ease-out",
             status === "cancelled"
-              ? "bg-zinc-400"
+              ? "bg-muted-foreground"
               : status === "error"
                 ? "bg-destructive"
                 : "bg-primary",
@@ -121,9 +121,9 @@ export function PhaseProgressRail({
                 isCurrent
                   ? "border-primary bg-primary/5 ring-1 ring-primary/20"
                   : isCompleted
-                    ? "border-emerald-500/30 bg-emerald-500/5 text-muted-foreground"
+                    ? "border-success/30 bg-success/10 text-muted-foreground"
                     : isCancelled
-                      ? "border-zinc-400 bg-zinc-100/50 dark:bg-zinc-900/50"
+                      ? "border-muted-foreground/40 bg-muted/60 text-muted-foreground"
                       : "border-border/60 bg-muted/20 text-muted-foreground",
               )}
             >
@@ -132,7 +132,7 @@ export function PhaseProgressRail({
                   {p.title}
                 </span>
                 {isCompleted ? (
-                  <CheckCircle2Icon className="size-3.5 text-emerald-500" />
+                  <CheckCircle2Icon className="size-3.5 text-success-text" />
                 ) : isCurrent ? (
                   <Loader2Icon className="size-3.5 animate-spin text-primary" />
                 ) : isCancelled ? (

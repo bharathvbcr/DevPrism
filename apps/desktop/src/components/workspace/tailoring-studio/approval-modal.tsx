@@ -15,6 +15,8 @@ import {
   CheckCircle2Icon,
   XCircleIcon,
   Loader2Icon,
+  BanIcon,
+  RotateCcwIcon,
 } from "lucide-react";
 import { cn } from "@/lib/utils";
 
@@ -27,17 +29,25 @@ interface ApprovalModalProps {
     reason?: string,
   ) => Promise<void>;
   onReject: (approvalId: string, reason?: string) => Promise<void>;
+  onCancelRun?: () => Promise<void> | void;
+  cancelling?: boolean;
 }
 
 export function ApprovalModal({
   approval,
   onApprove,
   onReject,
+  onCancelRun,
+  cancelling = false,
 }: ApprovalModalProps) {
   const [selectedOption, setSelectedOption] = useState<string>("");
   const [writeIn, setWriteIn] = useState<string>("");
   const [reason, setReason] = useState<string>("");
   const [submitting, setSubmitting] = useState<boolean>(false);
+  const [submitError, setSubmitError] = useState<string | null>(null);
+  const [lastAction, setLastAction] = useState<"approve" | "reject" | null>(
+    null,
+  );
   const submittingRef = useRef<boolean>(false);
 
   useEffect(() => {
@@ -46,6 +56,8 @@ export function ApprovalModal({
       setWriteIn("");
       setReason("");
       setSubmitting(false);
+      setSubmitError(null);
+      setLastAction(null);
       submittingRef.current = false;
     }
   }, [approval]);
@@ -53,15 +65,23 @@ export function ApprovalModal({
   if (!approval) return null;
 
   const handleApprove = async () => {
-    if (submittingRef.current || submitting) return;
+    if (submittingRef.current || submitting || cancelling) return;
     submittingRef.current = true;
     setSubmitting(true);
+    setSubmitError(null);
+    setLastAction("approve");
     try {
       await onApprove(
         approval.approvalId,
         selectedOption,
         writeIn.trim() || undefined,
         reason.trim() || undefined,
+      );
+    } catch (err) {
+      const message = err instanceof Error ? err.message : String(err);
+      setSubmitError(
+        message ||
+          "Could not submit your choice. Retry or cancel the tailoring run.",
       );
     } finally {
       submittingRef.current = false;
@@ -70,26 +90,61 @@ export function ApprovalModal({
   };
 
   const handleReject = async () => {
-    if (submittingRef.current || submitting) return;
+    if (submittingRef.current || submitting || cancelling) return;
     submittingRef.current = true;
     setSubmitting(true);
+    setSubmitError(null);
+    setLastAction("reject");
     try {
       await onReject(approval.approvalId, reason.trim() || undefined);
+    } catch (err) {
+      const message = err instanceof Error ? err.message : String(err);
+      setSubmitError(
+        message ||
+          "Could not skip this suggestion. Retry or cancel the tailoring run.",
+      );
     } finally {
       submittingRef.current = false;
       setSubmitting(false);
     }
   };
 
+  const handleRetry = async () => {
+    if (lastAction === "reject") {
+      await handleReject();
+    } else {
+      await handleApprove();
+    }
+  };
+
+  const handleCancelRun = async () => {
+    if (submittingRef.current || submitting || cancelling || !onCancelRun) {
+      return;
+    }
+    await onCancelRun();
+  };
+
   return (
-    <Dialog open={Boolean(approval)} onOpenChange={() => {}}>
+    <Dialog
+      open={Boolean(approval)}
+      onOpenChange={(nextOpen) => {
+        if (!nextOpen && onCancelRun && !submitting && !cancelling) {
+          void handleCancelRun();
+        }
+      }}
+    >
       <DialogContent
         className="max-w-lg"
         onPointerDownOutside={(e) => e.preventDefault()}
-        onEscapeKeyDown={(e) => e.preventDefault()}
+        onEscapeKeyDown={(e) => {
+          e.preventDefault();
+          if (onCancelRun && !submitting && !cancelling) {
+            void handleCancelRun();
+          }
+        }}
       >
         <DialogHeader>
-          <DialogTitle className="flex items-center gap-2 text-warning">
+          <DialogTitle className="flex items-center gap-2 text-warning-text">
             <ShieldAlertIcon className="size-5 shrink-0" />
             Review Required
           </DialogTitle>
@@ -99,6 +154,31 @@ export function ApprovalModal({
         </DialogHeader>
 
         <div className="space-y-4 pt-1">
+          {submitError && (
+            <div
+              role="alert"
+              className="flex flex-col gap-2 rounded-lg border border-destructive/30 bg-destructive/10 px-3 py-2.5 text-destructive-text text-xs"
+            >
+              <div>
+                <p className="font-semibold">Could not submit decision</p>
+                <p className="mt-0.5 break-words">{submitError}</p>
+              </div>
+              <div className="flex items-center gap-2">
+                <Button
+                  type="button"
+                  size="sm"
+                  variant="outline"
+                  onClick={handleRetry}
+                  disabled={submitting || cancelling}
+                  className="h-7 gap-1.5 text-xs"
+                >
+                  <RotateCcwIcon className="size-3" />
+                  Retry
+                </Button>
+              </div>
+            </div>
+          )}
+
           {/* Options Radio Cards */}
           <div className="space-y-2">
             <span className="block font-semibold text-[11px] text-muted-foreground uppercase tracking-wider">
@@ -165,35 +245,64 @@ export function ApprovalModal({
           </div>
         </div>
 
-        <DialogFooter className="gap-2 sm:gap-0">
-          <Button
-            variant="outline"
-            size="sm"
-            onClick={handleReject}
-            disabled={submitting}
-            className="text-destructive hover:bg-destructive/10 hover:text-destructive"
-          >
-            <XCircleIcon className="mr-1.5 size-3.5" />
-            Reject / Fallback
-          </Button>
+        <DialogFooter className="gap-2 sm:justify-between">
+          {onCancelRun ? (
+            <Button
+              type="button"
+              variant="ghost"
+              size="sm"
+              onClick={handleCancelRun}
+              disabled={submitting || cancelling}
+              className="text-destructive hover:bg-destructive/10 hover:text-destructive"
+            >
+              {cancelling ? (
+                <>
+                  <Loader2Icon className="mr-1.5 size-3.5 animate-spin" />
+                  Cancelling...
+                </>
+              ) : (
+                <>
+                  <BanIcon className="mr-1.5 size-3.5" />
+                  Cancel Run
+                </>
+              )}
+            </Button>
+          ) : (
+            <span />
+          )}
 
-          <Button
-            size="sm"
-            onClick={handleApprove}
-            disabled={submitting || !selectedOption}
-          >
-            {submitting ? (
-              <>
-                <Loader2Icon className="mr-1.5 size-3.5 animate-spin" />
-                Submitting...
-              </>
-            ) : (
-              <>
-                <CheckCircle2Icon className="mr-1.5 size-3.5" />
-                Approve & Continue
-              </>
-            )}
-          </Button>
+          <div className="flex items-center gap-2">
+            <Button
+              type="button"
+              variant="outline"
+              size="sm"
+              onClick={handleReject}
+              disabled={submitting || cancelling}
+              className="text-destructive hover:bg-destructive/10 hover:text-destructive"
+            >
+              <XCircleIcon className="mr-1.5 size-3.5" />
+              Skip Suggestion
+            </Button>
+
+            <Button
+              type="button"
+              size="sm"
+              onClick={handleApprove}
+              disabled={submitting || cancelling || !selectedOption}
+            >
+              {submitting ? (
+                <>
+                  <Loader2Icon className="mr-1.5 size-3.5 animate-spin" />
+                  Submitting...
+                </>
+              ) : (
+                <>
+                  <CheckCircle2Icon className="mr-1.5 size-3.5" />
+                  Approve & Continue
+                </>
+              )}
+            </Button>
+          </div>
         </DialogFooter>
       </DialogContent>
     </Dialog>

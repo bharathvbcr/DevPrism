@@ -4,6 +4,8 @@ import {
   getCurrentPdfRootId,
 } from "@/stores/document-store";
 import { synctexForward } from "@/lib/latex-compiler";
+import { resolveCompileTarget } from "@/lib/compile-targets";
+import { resolveTypstRoot, typstSyncForward } from "@/lib/typst-project";
 import { nextSequence } from "@/lib/unique-id";
 import {
   getCompileRootPreference,
@@ -25,23 +27,34 @@ export async function triggerForwardSync(options?: {
   if (!projectRoot) return false;
 
   const activeFile = files.find((f) => f.id === activeFileId);
-  if (!activeFile || activeFile.type !== "tex") {
+  if (
+    !activeFile ||
+    (activeFile.type !== "tex" && activeFile.type !== "typst")
+  ) {
     showWorkspaceError(
       "SyncTeX unavailable",
-      "Open a .tex file to sync with the PDF.",
+      "Open a .tex or .typ file to sync with the PDF.",
       { dedupeKey: "forward-sync-no-tex" },
     );
     return false;
   }
 
-  const editorRootId = resolveTexRoot(activeFileId, files);
+  const isTypst = activeFile.type === "typst";
+  const compileTarget = resolveCompileTarget(activeFileId, files);
+  const editorRootId =
+    compileTarget?.rootId ??
+    (isTypst
+      ? resolveTypstRoot(activeFileId, files)
+      : resolveTexRoot(activeFileId, files));
   const preferredRoot = getCompileRootPreference(projectRoot);
   if (preferredRoot && preferredRoot !== editorRootId) {
     setCompileRootPreference(projectRoot, editorRootId);
     useDocumentStore.getState().setPreviewRoot(editorRootId);
     showWorkspaceInfo(
       "Preview switched",
-      "SyncTeX now follows the active document.",
+      isTypst
+        ? "Preview sync now follows the active document."
+        : "SyncTeX now follows the active document.",
       { dedupeKey: "forward-sync-root-switch" },
     );
   }
@@ -55,12 +68,29 @@ export async function triggerForwardSync(options?: {
       const upto = content.slice(0, pos);
       return (upto.match(/\n/g) || []).length + 1;
     })();
-  const column = options?.column ?? 0;
 
-  const result = await synctexForward(projectRoot, relativePath, line, column);
+  let result: Awaited<ReturnType<typeof synctexForward>>;
+  if (isTypst) {
+    const mainFile = compileTarget?.targetPath ?? activeFile.relativePath;
+    const typstColumn =
+      options?.column !== undefined && options.column > 0
+        ? options.column
+        : undefined;
+    result = await typstSyncForward(
+      projectRoot,
+      mainFile,
+      relativePath,
+      line,
+      typstColumn,
+    );
+  } else {
+    const column = options?.column ?? 0;
+    result = await synctexForward(projectRoot, relativePath, line, column);
+  }
+
   if (!result) {
     showWorkspaceError(
-      "SyncTeX failed",
+      isTypst ? "Forward sync failed" : "SyncTeX failed",
       "Could not locate this line in the PDF. Compile the document first, then try again.",
       { dedupeKey: "forward-sync-miss" },
     );

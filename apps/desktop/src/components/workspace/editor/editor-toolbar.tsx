@@ -240,7 +240,7 @@ function SaveStatus({
 
 interface EditorToolbarProps {
   editorView: RefObject<EditorView | null>;
-  fileType?: "tex" | "image";
+  fileType?: "tex" | "typst" | "image";
   imageScale?: number;
   onImageScaleChange?: (scale: number) => void;
   cropMode?: boolean;
@@ -838,7 +838,7 @@ export function EditorToolbar({
             <PilcrowIcon className="size-4" />
           </TooltipIconButton>
         )}
-        {fileType === "tex" && (
+        {(fileType === "tex" || fileType === "typst") && (
           <TooltipIconButton
             tooltip={`Show cursor in PDF (${MOD === "⌘" ? "⌘⇧J" : "Ctrl+Shift+J"})`}
             className="size-7 text-muted-foreground"

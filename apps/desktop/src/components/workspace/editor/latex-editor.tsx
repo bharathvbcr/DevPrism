@@ -2455,7 +2455,13 @@ export function LatexEditor() {
       {/* Toolbar — adapts to file type */}
       <EditorToolbar
         editorView={viewRef}
-        fileType={isPdf || isImage ? "image" : undefined}
+        fileType={
+          isPdf || isImage
+            ? "image"
+            : activeFile?.type === "typst"
+              ? "typst"
+              : undefined
+        }
         imageScale={isPdf || isImage ? imageScale : undefined}
         onImageScaleChange={isPdf || isImage ? setImageScale : undefined}
         cropMode={isImage ? cropMode : undefined}

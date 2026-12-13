@@ -1,4 +1,10 @@
-import { describe, expect, it } from "vitest";
+import { beforeEach, describe, expect, it, vi } from "vitest";
+
+const invoke = vi.fn();
+vi.mock("@tauri-apps/api/core", () => ({
+  invoke: (...args: unknown[]) => invoke(...args),
+}));
+
 import {
   listTypstRoots,
   normalizeRelativePath,
@@ -7,6 +13,8 @@ import {
   resolveTypstImport,
   resolveTypstRoot,
   typstImportedPaths,
+  typstSyncForward,
+  typstSyncInverse,
 } from "@/lib/typst-project";
 import type { ProjectFile } from "@/stores/document-store";
 
@@ -203,5 +211,69 @@ describe("parseTypstHeadings", () => {
 
   it("handles an empty document", () => {
     expect(parseTypstHeadings("")).toEqual([]);
+  });
+});
+
+describe("typstSyncForward & typstSyncInverse", () => {
+  beforeEach(() => invoke.mockClear());
+
+  it("invokes typst_sync_forward and omits non-positive column", async () => {
+    const payload = { page: 1, x: 72, y: 90, width: 100, height: 14 };
+    invoke.mockResolvedValue(payload);
+
+    expect(
+      await typstSyncForward("/proj", "main.typ", "parts/a.typ", 12),
+    ).toEqual(payload);
+    expect(invoke).toHaveBeenLastCalledWith("typst_sync_forward", {
+      projectDir: "/proj",
+      mainFile: "main.typ",
+      file: "parts/a.typ",
+      line: 12,
+    });
+
+    await typstSyncForward("/proj", "main.typ", "parts/a.typ", 12, 0);
+    expect(invoke).toHaveBeenLastCalledWith("typst_sync_forward", {
+      projectDir: "/proj",
+      mainFile: "main.typ",
+      file: "parts/a.typ",
+      line: 12,
+    });
+
+    await typstSyncForward("/proj", "main.typ", "parts/a.typ", 12, 4);
+    expect(invoke).toHaveBeenLastCalledWith("typst_sync_forward", {
+      projectDir: "/proj",
+      mainFile: "main.typ",
+      file: "parts/a.typ",
+      line: 12,
+      column: 4,
+    });
+  });
+
+  it("returns null on typst_sync_forward IPC errors", async () => {
+    invoke.mockImplementationOnce(() =>
+      Promise.reject(new Error("compile failed")),
+    );
+    expect(
+      await typstSyncForward("/proj", "main.typ", "main.typ", 1),
+    ).toBeNull();
+  });
+
+  it("invokes typst_sync_inverse and returns null on IPC errors", async () => {
+    const loc = { file: "main.typ", line: 4, column: 2 };
+    invoke.mockResolvedValueOnce(loc);
+
+    expect(await typstSyncInverse("/proj", "main.typ", 1, 100, 90)).toEqual(
+      loc,
+    );
+    expect(invoke).toHaveBeenCalledWith("typst_sync_inverse", {
+      projectDir: "/proj",
+      mainFile: "main.typ",
+      page: 1,
+      x: 100,
+      y: 90,
+    });
+
+    invoke.mockImplementationOnce(() => Promise.reject(new Error("ipc error")));
+    expect(await typstSyncInverse("/proj", "main.typ", 1, 100, 90)).toBeNull();
   });
 });

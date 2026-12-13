@@ -6,7 +6,7 @@
 
 use std::collections::HashMap;
 use std::io::Write;
-use std::path::{Path, PathBuf};
+use std::path::Path;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, OnceLock};
 
@@ -15,8 +15,7 @@ use serde_json::{json, Value};
 use tauri::{Emitter, WebviewWindow};
 use tokio::io::{AsyncBufReadExt, AsyncReadExt, BufReader};
 
-/// Environment variable to explicitly override the Manvi binary location.
-pub const BIN_ENV: &str = "DEVPRISM_MANVI_BIN";
+use super::manvi_sidecar;
 
 /// Maximum length of a single line parsed over the NDJSON stream (8 MiB).
 pub const MAX_LINE_BYTES: usize = 8 * 1024 * 1024;
@@ -85,107 +84,6 @@ pub struct ActiveRun {
 fn get_active_runs() -> &'static Mutex<HashMap<String, ActiveRun>> {
     static ACTIVE_RUNS: OnceLock<Mutex<HashMap<String, ActiveRun>>> = OnceLock::new();
     ACTIVE_RUNS.get_or_init(|| Mutex::new(HashMap::new()))
-}
-
-// ─── Binary Resolution ───
-
-/// Resolve the sidecar binary.
-///
-/// Order:
-/// 1. `DEVPRISM_MANVI_BIN` environment override.
-/// 2. Plain `manvi` beside current executable.
-/// 3. Newer of checkout sidecar vs `PATH`.
-pub fn resolve_binary() -> Result<PathBuf, String> {
-    if let Ok(raw) = std::env::var(BIN_ENV) {
-        let p = PathBuf::from(raw.trim());
-        if p.is_file() {
-            return Ok(p);
-        }
-        return Err(format!(
-            "{BIN_ENV} points at {}, which is not a file",
-            p.display()
-        ));
-    }
-
-    if let Some(bundled) = beside_executable() {
-        return Ok(bundled);
-    }
-
-    let on_path = which::which("manvi").ok();
-    if let Some(path) = pick_dev_binary(checkout_sidecar(), on_path) {
-        return Ok(path);
-    }
-
-    Err(format!(
-        "no manvi binary found (set {BIN_ENV}, place one beside the app, \
-         build it with `node scripts/build-manvi.mjs`, or put `manvi` on PATH)"
-    ))
-}
-
-fn host_rust_triple() -> String {
-    let os = match std::env::consts::OS {
-        "macos" => "apple-darwin",
-        "linux" => "unknown-linux-gnu",
-        "windows" => "pc-windows-msvc",
-        other => other,
-    };
-    format!("{}-{os}", std::env::consts::ARCH)
-}
-
-fn checkout_sidecar() -> Option<PathBuf> {
-    let dir = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("binaries");
-    let triple = host_rust_triple();
-    for name in [format!("manvi-{triple}"), format!("manvi-{triple}.exe")] {
-        let path = dir.join(name);
-        if path.is_file() {
-            return Some(path);
-        }
-    }
-    None
-}
-
-fn beside_executable() -> Option<PathBuf> {
-    let exe = std::env::current_exe().ok()?;
-    let dir = exe.parent()?;
-    let mut roots = vec![dir.to_path_buf()];
-    if dir.ends_with("deps") {
-        if let Some(parent) = dir.parent() {
-            roots.push(parent.to_path_buf());
-        }
-    }
-    for root in roots {
-        for candidate in ["manvi", "manvi.exe"] {
-            let path = root.join(candidate);
-            if path.is_file() {
-                return Some(path);
-            }
-        }
-    }
-    None
-}
-
-pub fn pick_dev_binary(checkout: Option<PathBuf>, path_bin: Option<PathBuf>) -> Option<PathBuf> {
-    match (checkout, path_bin) {
-        (Some(c), None) => Some(c),
-        (None, Some(p)) => Some(p),
-        (None, None) => None,
-        (Some(c), Some(p)) => {
-            let c_mtime = std::fs::metadata(&c).and_then(|m| m.modified()).ok();
-            let p_mtime = std::fs::metadata(&p).and_then(|m| m.modified()).ok();
-            match (c_mtime, p_mtime) {
-                (Some(cm), Some(pm)) => {
-                    if pm > cm {
-                        Some(p)
-                    } else {
-                        Some(c)
-                    }
-                }
-                (Some(_), None) => Some(c),
-                (None, Some(_)) => Some(p),
-                (None, None) => Some(c),
-            }
-        }
-    }
 }
 
 // ─── Protocol Formatting & Parsing ───
@@ -264,7 +162,7 @@ pub fn translate_exit_code(code: Option<i32>, stderr_tail: &str) -> String {
 pub async fn manvi_check_status(
     _project_path: Option<String>,
 ) -> Result<ManviStatusResponse, String> {
-    match resolve_binary() {
+    match manvi_sidecar::resolve_binary() {
         Ok(bin) => {
             let version = get_binary_version(&bin).await;
             Ok(ManviStatusResponse {
@@ -532,7 +430,7 @@ pub async fn manvi_tailor_resume(
         return Err("Job description cannot be empty.".to_string());
     }
 
-    let bin = resolve_binary()?;
+    let bin = manvi_sidecar::resolve_binary()?;
 
     #[cfg(not(unix))]
     {
@@ -925,29 +823,6 @@ mod tests {
     use super::*;
 
     #[test]
-    fn test_binary_resolution_precedence() {
-        let _lock = TEST_ENV_LOCK.lock().unwrap_or_else(|e| e.into_inner());
-        let temp_dir = tempfile::tempdir().unwrap();
-        let fake_bin = temp_dir.path().join("fake_manvi");
-        std::fs::write(&fake_bin, b"#!/bin/sh\necho manvi").unwrap();
-
-        // 1. Explicit environment variable pointing to file wins
-        std::env::set_var(BIN_ENV, fake_bin.to_str().unwrap());
-        let res = resolve_binary();
-        assert!(res.is_ok());
-        assert_eq!(res.unwrap(), fake_bin);
-
-        // 2. Explicit environment variable pointing to non-existent file errors
-        let non_existent = temp_dir.path().join("does_not_exist");
-        std::env::set_var(BIN_ENV, non_existent.to_str().unwrap());
-        let err = resolve_binary().unwrap_err();
-        assert!(err.contains("which is not a file"));
-
-        // Clean up env var
-        std::env::remove_var(BIN_ENV);
-    }
-
-    #[test]
     fn test_format_decision_line_allow() {
         let line = format_decision_line(
             "appr_123",
@@ -1252,37 +1127,6 @@ mod tests {
         let huge_stderr = "x".repeat(MAX_STDERR_TAIL_BYTES);
         let msg = translate_exit_code(Some(1), &huge_stderr);
         assert!(msg.starts_with("Run failed: xxx"));
-    }
-
-    #[test]
-    fn test_adversarial_binary_resolution_directory_fails() {
-        let _lock = TEST_ENV_LOCK.lock().unwrap_or_else(|e| e.into_inner());
-        let temp_dir = tempfile::tempdir().unwrap();
-        let sub_dir = temp_dir.path().join("fake_dir");
-        std::fs::create_dir_all(&sub_dir).unwrap();
-
-        std::env::set_var(BIN_ENV, sub_dir.to_str().unwrap());
-        let res = resolve_binary();
-        assert!(res.is_err());
-        assert!(res.unwrap_err().contains("which is not a file"));
-        std::env::remove_var(BIN_ENV);
-    }
-
-    #[test]
-    fn test_adversarial_pick_dev_binary_mtime() {
-        let temp_dir = tempfile::tempdir().unwrap();
-        let file_a = temp_dir.path().join("bin_a");
-        let file_b = temp_dir.path().join("bin_b");
-
-        std::fs::write(&file_a, b"a").unwrap();
-        std::thread::sleep(std::time::Duration::from_millis(50));
-        std::fs::write(&file_b, b"b").unwrap();
-
-        let picked = pick_dev_binary(Some(file_a.clone()), Some(file_b.clone()));
-        assert_eq!(picked, Some(file_b.clone()));
-        assert_eq!(pick_dev_binary(Some(file_a.clone()), None), Some(file_a));
-        assert_eq!(pick_dev_binary(None, Some(file_b.clone())), Some(file_b));
-        assert_eq!(pick_dev_binary(None, None), None);
     }
 
     #[tokio::test]

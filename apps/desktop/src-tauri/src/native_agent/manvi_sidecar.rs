@@ -983,9 +983,52 @@ mod tests {
             .expect("open path")
             .set_modified(checkout_mtime)
             .expect("set equal mtime");
-        let picked = pick_dev_binary(Some(checkout.clone()), Some(on_path));
+        let picked = pick_dev_binary(Some(checkout.clone()), Some(on_path.clone()));
         assert_eq!(picked.as_deref(), Some(checkout.as_path()));
+        assert_eq!(
+            pick_dev_binary(Some(checkout.clone()), None),
+            Some(checkout)
+        );
+        assert_eq!(pick_dev_binary(None, Some(on_path.clone())), Some(on_path));
         assert!(pick_dev_binary(None, None).is_none());
+    }
+
+    #[test]
+    fn pick_dev_binary_prefers_checkout_when_checkout_mtime_is_missing() {
+        let dir = tempfile::tempdir().expect("tempdir");
+        let missing_checkout = dir.path().join("missing-checkout");
+        let on_path = dir.path().join("path");
+        std::fs::write(&on_path, b"path").expect("write path");
+
+        let picked = pick_dev_binary(Some(missing_checkout.clone()), Some(on_path));
+        assert_eq!(picked, Some(missing_checkout));
+    }
+
+    #[test]
+    fn an_override_pointing_at_a_file_resolves_to_that_file() {
+        let dir = tempfile::tempdir().expect("tempdir");
+        let fake_bin = dir.path().join("fake_manvi");
+        std::fs::write(&fake_bin, b"#!/bin/sh\necho manvi").expect("write fake binary");
+
+        temp_env_var(BIN_ENV, fake_bin.to_str().expect("utf8 path"), || {
+            let resolved = resolve_binary().expect("valid BIN_ENV file should resolve");
+            assert_eq!(resolved, fake_bin);
+        });
+    }
+
+    #[test]
+    fn an_override_pointing_at_a_directory_is_an_error() {
+        let dir = tempfile::tempdir().expect("tempdir");
+        let sub_dir = dir.path().join("fake_dir");
+        std::fs::create_dir_all(&sub_dir).expect("create subdir");
+
+        temp_env_var(BIN_ENV, sub_dir.to_str().expect("utf8 path"), || {
+            let err = resolve_binary().expect_err("directory BIN_ENV should fail");
+            assert!(
+                err.contains("which is not a file"),
+                "error should explain that override is not a file: {err}"
+            );
+        });
     }
 
     #[test]

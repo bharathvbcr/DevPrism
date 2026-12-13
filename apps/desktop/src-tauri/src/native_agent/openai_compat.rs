@@ -36,8 +36,7 @@ fn build_client() -> reqwest::Client {
 
 /// True when `base_url` already includes a chat-API root (`/v1`–`/v4`, `/beta`,
 /// `/openai`, DeepSeek origin, etc.) so we should append `/chat/completions`
-/// rather than `/v1/chat/completions`. Ported from `claude.rs` so Gemini's
-/// `/v1beta/openai` root works natively.
+/// rather than `/v1/chat/completions`.
 fn openai_compatible_base_url_has_chat_root(base_url: &str) -> bool {
     let lower = base_url.to_ascii_lowercase();
     if lower == "https://api.deepseek.com" {
@@ -56,13 +55,12 @@ fn openai_compatible_base_url_has_chat_root(base_url: &str) -> bool {
     let segments = path.split('/').collect::<Vec<_>>();
     let last = segments.last().copied().unwrap_or_default();
     matches!(last, "v1" | "v2" | "v3" | "v4" | "beta" | "openai")
-        || path.ends_with("/openai")
         // Vertex AI OpenAI-compatible root ends with /endpoints/openapi
         || path.ends_with("/endpoints/openapi")
         || path.ends_with("compatible-mode/v1")
 }
 
-fn chat_completions_url(base_url: &str) -> String {
+pub(crate) fn chat_completions_url(base_url: &str) -> String {
     let clean = base_url.trim().trim_end_matches('/');
     if clean.ends_with("/chat/completions") {
         clean.to_string()
@@ -73,7 +71,7 @@ fn chat_completions_url(base_url: &str) -> String {
     }
 }
 
-fn models_url(base_url: &str) -> String {
+pub(crate) fn models_url(base_url: &str) -> String {
     let clean = base_url.trim().trim_end_matches('/');
     if let Some(root) = clean.strip_suffix("/chat/completions") {
         return format!("{}/models", root.trim_end_matches('/'));
@@ -754,7 +752,7 @@ mod tests {
             chat_completions_url("https://api.groq.com/openai/v1"),
             "https://api.groq.com/openai/v1/chat/completions"
         );
-        // `/openai` is treated as a chat root (same as claude.rs) — used by Gemini.
+        // `/openai` is treated as a chat root — used by Gemini and single-segment `/openai` roots.
         assert_eq!(
             chat_completions_url("https://api.groq.com/openai"),
             "https://api.groq.com/openai/chat/completions"
@@ -770,12 +768,42 @@ mod tests {
             "https://aiplatform.googleapis.com/v1/projects/my-proj/locations/global/endpoints/openapi/chat/completions"
         );
         assert_eq!(
+            chat_completions_url(
+                "https://us-central1-aiplatform.googleapis.com/v1/projects/my-proj/locations/us-central1/endpoints/openapi"
+            ),
+            "https://us-central1-aiplatform.googleapis.com/v1/projects/my-proj/locations/us-central1/endpoints/openapi/chat/completions"
+        );
+        assert_eq!(
             chat_completions_url("https://openrouter.ai/api/v1"),
             "https://openrouter.ai/api/v1/chat/completions"
         );
         assert_eq!(
             chat_completions_url("https://api.openai.com"),
             "https://api.openai.com/v1/chat/completions"
+        );
+        assert_eq!(
+            chat_completions_url("https://api.deepseek.com"),
+            "https://api.deepseek.com/chat/completions"
+        );
+        assert_eq!(
+            chat_completions_url("https://dashscope.aliyuncs.com/compatible-mode/v1"),
+            "https://dashscope.aliyuncs.com/compatible-mode/v1/chat/completions"
+        );
+        assert_eq!(
+            chat_completions_url("https://open.bigmodel.cn/api/paas/v4"),
+            "https://open.bigmodel.cn/api/paas/v4/chat/completions"
+        );
+        assert_eq!(
+            chat_completions_url("https://open.bigmodel.cn/api/paas/v4/chat/completions"),
+            "https://open.bigmodel.cn/api/paas/v4/chat/completions"
+        );
+        assert_eq!(
+            chat_completions_url("http://localhost:11434"),
+            "http://localhost:11434/v1/chat/completions"
+        );
+        assert_eq!(
+            chat_completions_url("http://localhost:11434/v1"),
+            "http://localhost:11434/v1/chat/completions"
         );
     }
 

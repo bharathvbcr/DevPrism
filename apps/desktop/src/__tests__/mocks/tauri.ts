@@ -111,6 +111,15 @@ vi.mock("@tauri-apps/api/core", () => ({
       semanticCacheStore.clear();
       return;
     }
+    if (cmd === "write_file_if_unmodified") {
+      return {
+        mtime_ms: Date.now(),
+        sha256: "mock-sha256",
+      };
+    }
+    if (cmd === "set_unsaved_state" || cmd === "confirm_window_close") {
+      return undefined;
+    }
     return undefined;
   }),
   convertFileSrc: vi.fn((path: string) => `asset://localhost/${path}`),

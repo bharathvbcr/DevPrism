@@ -42,6 +42,8 @@ const IPC_TESTED_COMMANDS: &[&str] = &[
     "export_document",
     "compile_latex",
     "detect_latexdiff",
+    "write_file_if_unmodified",
+    "set_unsaved_state",
 ];
 
 /// Build an app with the same managed state `run()` installs.
@@ -49,6 +51,7 @@ fn app() -> App<MockRuntime> {
     mock_builder()
         .manage(claude_prism_desktop_lib::latex::LatexCompilerState::default())
         .manage(claude_prism_desktop_lib::career_typst::TypstReportState::default())
+        .manage(claude_prism_desktop_lib::close_guard::UnsavedState::default())
         .invoke_handler(tauri::generate_handler![
             claude_prism_desktop_lib::career_typst::career_typst_compile,
             claude_prism_desktop_lib::career_typst::career_typst_build_report,
@@ -60,6 +63,8 @@ fn app() -> App<MockRuntime> {
             claude_prism_desktop_lib::export::export_document,
             claude_prism_desktop_lib::latex::compile_latex,
             claude_prism_desktop_lib::latexdiff::detect_latexdiff,
+            claude_prism_desktop_lib::atomic_write::write_file_if_unmodified,
+            claude_prism_desktop_lib::close_guard::set_unsaved_state,
         ])
         .build(mock_context(noop_assets()))
         .expect("failed to build mock app")
@@ -657,6 +662,53 @@ fn registered_commands() -> std::collections::BTreeSet<String> {
             l.rsplit("::").next().map(|s| s.to_string())
         })
         .collect()
+}
+
+#[test]
+fn write_file_if_unmodified_ipc_returns_structured_conflict_on_stale_hash() {
+    let app = app();
+    let w = webview(&app);
+    let dir = tempfile::tempdir().unwrap();
+    let target = dir.path().join("main.tex");
+    std::fs::write(&target, "disk version").unwrap();
+
+    let stale_hash = claude_prism_desktop_lib::atomic_write::sha256_hex(b"older version");
+    let err = invoke(
+        &w,
+        "write_file_if_unmodified",
+        json!({
+            "path": target.to_string_lossy(),
+            "content": "my unsaved edits",
+            "expectedMtimeMs": null,
+            "expectedSha256": stale_hash,
+            "force": false,
+        }),
+    )
+    .expect_err("stale hash must return WriteConflict");
+
+    assert_eq!(err["kind"], "write_conflict");
+    assert_eq!(err["disk_content"], "disk version");
+    assert_eq!(
+        err["disk_sha256"],
+        claude_prism_desktop_lib::atomic_write::sha256_hex(b"disk version")
+    );
+    assert!(err["disk_mtime_ms"].as_u64().unwrap_or(0) > 0);
+    assert_eq!(std::fs::read_to_string(&target).unwrap(), "disk version");
+}
+
+#[test]
+fn set_unsaved_state_ipc_accepts_camel_case_counts() {
+    let app = app();
+    let w = webview(&app);
+    let res = invoke(
+        &w,
+        "set_unsaved_state",
+        json!({
+            "dirtyCount": 2,
+            "conflictCount": 1,
+        }),
+    );
+    assert!(res.is_ok(), "set_unsaved_state failed: {res:?}");
 }
 
 #[test]

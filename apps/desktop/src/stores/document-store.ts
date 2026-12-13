@@ -8,6 +8,8 @@ import {
   scanProjectFolder,
   readTexFileContent,
   writeTexFileContent,
+  computeSha256Hex,
+  WriteConflictError,
   createFileOnDisk,
   copyFileToProject,
   deleteFileFromDisk,
@@ -178,6 +180,13 @@ async function startProjectWatcher(
     return false;
   }
 }
+export interface FileConflict {
+  diskContent: string;
+  diskMtimeMs?: number;
+  diskSha256?: string;
+  detectedAt: number;
+}
+
 export interface ProjectFile {
   id: string; // relativePath is the id
   name: string;
@@ -189,6 +198,12 @@ export interface ProjectFile {
   isDirty: boolean;
   /** File size in bytes (from stat). Used to skip auto-loading large files. */
   fileSize?: number;
+  /** Last known disk modification time in ms since Unix epoch. */
+  diskMtimeMs?: number;
+  /** Last known disk content SHA-256 hex digest. */
+  diskSha256?: string;
+  /** Set when external disk edits diverge from this dirty buffer. */
+  conflict?: FileConflict | null;
 }
 
 // ── PDF bytes cache (kept outside Zustand to avoid React diffing large buffers) ──
@@ -255,6 +270,10 @@ export interface DocumentState {
   lastCompiledGenerations: Map<string, number>;
   /** Per-root-file: rootFileId → page count from last successful PDF load. */
   compiledPageCounts: Map<string, number>;
+  /** True when the Conflict Resolution Modal is open. */
+  conflictModalOpen: boolean;
+  /** Pending close action awaiting user confirmation when unsaved/conflicted buffers exist. */
+  pendingCloseAction: "window" | "project" | null;
   /** Pulse highlight in the PDF preview after forward SyncTeX. */
   forwardSyncPulse: {
     rootFileId: string;
@@ -269,6 +288,12 @@ export interface DocumentState {
   openProject: (rootPath: string) => Promise<void>;
   renameProject: (newName: string) => Promise<void>;
   closeProject: () => void;
+  forceCloseProject: () => void;
+  setConflictModalOpen: (open: boolean) => void;
+  setPendingCloseAction: (action: "window" | "project" | null) => void;
+  resolveConflictOverwrite: (id: string) => Promise<void>;
+  resolveConflictAcceptDisk: (id: string) => Promise<void>;
+  resolveConflictSaveCopy: (id: string) => Promise<string | null>;
   setActiveFile: (id: string) => void;
   /** Switch the PDF preview to a compile root without changing the active editor file. */
   setPreviewRoot: (rootId: string) => void;
@@ -550,7 +575,7 @@ function scheduleAutoSave() {
     if (!store) return;
     const state = store.getState();
     const dirtyFiles = state.files.filter(
-      (f) => f.isDirty && f.content != null,
+      (f) => f.isDirty && f.content != null && !f.conflict,
     );
     if (dirtyFiles.length > 0) {
       await state.saveAllFiles();
@@ -580,6 +605,8 @@ export const useDocumentStore = create<DocumentState>()((set, get) => ({
   compileErrorCache: new Map(),
   lastCompiledGenerations: new Map(),
   compiledPageCounts: new Map(),
+  conflictModalOpen: false,
+  pendingCloseAction: null,
   forwardSyncPulse: null,
 
   openProject: async (rootPath: string) => {
@@ -606,6 +633,8 @@ export const useDocumentStore = create<DocumentState>()((set, get) => ({
       type: f.type,
       isDirty: false,
       fileSize: f.fileSize,
+      diskMtimeMs: f.mtimeMs,
+      conflict: null,
     }));
 
     // Load text content with a bounded worker pool instead of one IPC per
@@ -618,9 +647,12 @@ export const useDocumentStore = create<DocumentState>()((set, get) => ({
     });
     await readTextFilesConcurrently(loadableTextFiles, async (pf) => {
       try {
-        pf.content = await readTexFileContent(pf.absolutePath);
+        const content = await readTexFileContent(pf.absolutePath);
+        pf.content = content;
+        pf.diskSha256 = computeSha256Hex(content);
       } catch {
         pf.content = "";
+        pf.diskSha256 = computeSha256Hex("");
       }
     });
 
@@ -672,6 +704,8 @@ export const useDocumentStore = create<DocumentState>()((set, get) => ({
       compileErrorCache: new Map(),
       lastCompiledGenerations: new Map(),
       compiledPageCounts: new Map(),
+      conflictModalOpen: false,
+      pendingCloseAction: null,
       forwardSyncPulse: null,
       initialized: true,
       cursorPosition: 0,
@@ -809,6 +843,19 @@ export const useDocumentStore = create<DocumentState>()((set, get) => ({
   },
 
   closeProject: () => {
+    flushPendingEditorEdits();
+    const state = get();
+    const hasUnsavedOrConflicts = state.files.some(
+      (f) => f.isDirty || Boolean(f.conflict),
+    );
+    if (hasUnsavedOrConflicts) {
+      set({ pendingCloseAction: "project" });
+      return;
+    }
+    state.forceCloseProject();
+  },
+
+  forceCloseProject: () => {
     log.info("Closing project");
     openSeq++;
     const hadDesktopProject =
@@ -840,6 +887,8 @@ export const useDocumentStore = create<DocumentState>()((set, get) => ({
       compileErrorCache: new Map(),
       lastCompiledGenerations: new Map(),
       compiledPageCounts: new Map(),
+      conflictModalOpen: false,
+      pendingCloseAction: null,
       forwardSyncPulse: null,
       initialized: false,
       isWatcherActive: false,
@@ -847,6 +896,142 @@ export const useDocumentStore = create<DocumentState>()((set, get) => ({
     useEditorTabsStore.getState().resetTabs();
     // Reset chat session so stale messages don't leak into the next project
     useClaudeChatStore.getState().newSession();
+  },
+
+  setConflictModalOpen: (open) => set({ conflictModalOpen: open }),
+
+  setPendingCloseAction: (action) => set({ pendingCloseAction: action }),
+
+  resolveConflictOverwrite: async (id) => {
+    const state = get();
+    const file = state.files.find((f) => f.id === id);
+    if (!file || file.content == null) return;
+
+    const snapshot = file.content;
+    const result = await writeTexFileContent(file.absolutePath, snapshot, {
+      force: true,
+    });
+    const nextSha256 = result?.sha256 ?? computeSha256Hex(snapshot);
+    set((s) => {
+      const nextFiles = s.files.map((f) =>
+        f.id === id
+          ? {
+              ...f,
+              isDirty: f.content === snapshot ? false : f.isDirty,
+              diskMtimeMs: result?.mtimeMs ?? f.diskMtimeMs,
+              diskSha256: nextSha256,
+              conflict: null,
+            }
+          : f,
+      );
+      const hasRemaining = nextFiles.some((f) => Boolean(f.conflict));
+      return {
+        files: nextFiles,
+        conflictModalOpen: hasRemaining ? s.conflictModalOpen : false,
+      };
+    });
+    const updated = get().files.find((f) => f.id === id);
+    if (updated && !updated.isDirty) {
+      useEditorTabsStore.getState().setDirty(id, false);
+    }
+  },
+
+  resolveConflictAcceptDisk: async (id) => {
+    const state = get();
+    const file = state.files.find((f) => f.id === id);
+    if (!file || !file.conflict) return;
+
+    const { diskContent, diskMtimeMs, diskSha256 } = file.conflict;
+    const resolvedSha = diskSha256 ?? computeSha256Hex(diskContent);
+    set((s) => {
+      const nextFiles = s.files.map((f) =>
+        f.id === id
+          ? {
+              ...f,
+              content: diskContent,
+              isDirty: false,
+              diskMtimeMs: diskMtimeMs ?? f.diskMtimeMs,
+              diskSha256: resolvedSha,
+              conflict: null,
+            }
+          : f,
+      );
+      const hasRemaining = nextFiles.some((f) => Boolean(f.conflict));
+      return {
+        files: nextFiles,
+        contentGeneration: s.contentGeneration + 1,
+        conflictModalOpen: hasRemaining ? s.conflictModalOpen : false,
+      };
+    });
+    useEditorTabsStore.getState().setDirty(id, false);
+  },
+
+  resolveConflictSaveCopy: async (id) => {
+    const state = get();
+    const file = state.files.find((f) => f.id === id);
+    if (!file || !file.conflict || !state.projectRoot) return null;
+
+    const unsavedContent = file.content ?? "";
+    const { diskContent, diskMtimeMs, diskSha256 } = file.conflict;
+    const dotIdx = file.relativePath.lastIndexOf(".");
+    const slashIdx = file.relativePath.lastIndexOf("/");
+    const hasExt = dotIdx > slashIdx + 1;
+    const base = hasExt
+      ? file.relativePath.slice(0, dotIdx)
+      : file.relativePath;
+    const ext = hasExt ? file.relativePath.slice(dotIdx) : "";
+    const copyCandidate = `${base}.conflict-copy${ext}`;
+    const uniqueRelativePath = await getUniqueTargetName(
+      state.projectRoot,
+      copyCandidate,
+    );
+    const copyAbsPath = await createFileOnDisk(
+      state.projectRoot,
+      uniqueRelativePath,
+      unsavedContent,
+    );
+    const copySha256 = computeSha256Hex(unsavedContent);
+    const resolvedDiskSha = diskSha256 ?? computeSha256Hex(diskContent);
+    const copyName =
+      uniqueRelativePath.split(/[/\\]/).pop() || uniqueRelativePath;
+
+    set((s) => {
+      const updatedFiles = s.files.map((f) =>
+        f.id === id
+          ? {
+              ...f,
+              content: diskContent,
+              isDirty: false,
+              diskMtimeMs: diskMtimeMs ?? f.diskMtimeMs,
+              diskSha256: resolvedDiskSha,
+              conflict: null,
+            }
+          : f,
+      );
+      const copyFile: ProjectFile = {
+        id: uniqueRelativePath,
+        name: copyName,
+        relativePath: uniqueRelativePath,
+        absolutePath: copyAbsPath,
+        type: file.type,
+        content: unsavedContent,
+        isDirty: false,
+        diskMtimeMs: Date.now(),
+        diskSha256: copySha256,
+        conflict: null,
+      };
+      const nextFiles = updatedFiles.some((f) => f.id === uniqueRelativePath)
+        ? updatedFiles
+        : [...updatedFiles, copyFile];
+      const hasRemaining = nextFiles.some((f) => Boolean(f.conflict));
+      return {
+        files: nextFiles,
+        contentGeneration: s.contentGeneration + 1,
+        conflictModalOpen: hasRemaining ? s.conflictModalOpen : false,
+      };
+    });
+    useEditorTabsStore.getState().setDirty(id, false);
+    return uniqueRelativePath;
   },
 
   setActiveFile: (id) => {
@@ -1274,46 +1459,124 @@ export const useDocumentStore = create<DocumentState>()((set, get) => ({
   saveFile: async (id) => {
     const state = get();
     const file = state.files.find((f) => f.id === id);
-    if (!file || !file.isDirty || file.content == null) return;
+    if (!file || !file.isDirty || file.content == null || file.conflict) return;
 
     const snapshot = file.content;
-    await writeTexFileContent(file.absolutePath, snapshot);
-    set((s) => ({
-      files: s.files.map((f) =>
-        f.id === id && f.content === snapshot ? { ...f, isDirty: false } : f,
-      ),
-    }));
-    useEditorTabsStore.getState().setDirty(id, false);
+    try {
+      const result = await writeTexFileContent(file.absolutePath, snapshot, {
+        expectedMtimeMs: file.diskMtimeMs,
+        expectedSha256: file.diskSha256,
+        force: false,
+      });
+      const nextSha256 = result?.sha256 ?? computeSha256Hex(snapshot);
+      set((s) => ({
+        files: s.files.map((f) =>
+          f.id === id
+            ? {
+                ...f,
+                isDirty: f.content === snapshot ? false : f.isDirty,
+                diskMtimeMs: result?.mtimeMs ?? f.diskMtimeMs,
+                diskSha256: nextSha256,
+                conflict: null,
+              }
+            : f,
+        ),
+      }));
+      const after = get().files.find((f) => f.id === id);
+      if (after && !after.isDirty) {
+        useEditorTabsStore.getState().setDirty(id, false);
+      }
+    } catch (err) {
+      if (err instanceof WriteConflictError) {
+        set((s) => ({
+          files: s.files.map((f) =>
+            f.id === id
+              ? {
+                  ...f,
+                  conflict: {
+                    diskContent: err.diskContent,
+                    diskMtimeMs: err.diskMtimeMs,
+                    diskSha256: err.diskSha256,
+                    detectedAt: Date.now(),
+                  },
+                }
+              : f,
+          ),
+          conflictModalOpen: true,
+        }));
+        return;
+      }
+      throw err;
+    }
   },
 
   saveAllFiles: async () => {
     const state = get();
     const dirtyFiles = state.files.filter(
-      (f) => f.isDirty && f.content != null,
+      (f) => f.isDirty && f.content != null && !f.conflict,
     );
+    if (dirtyFiles.length === 0) return;
+
     const snapshots = new Map(dirtyFiles.map((f) => [f.id, f.content!]));
     const results = await Promise.allSettled(
       dirtyFiles.map((f) =>
-        writeTexFileContent(f.absolutePath, snapshots.get(f.id)!),
+        writeTexFileContent(f.absolutePath, snapshots.get(f.id)!, {
+          expectedMtimeMs: f.diskMtimeMs,
+          expectedSha256: f.diskSha256,
+          force: false,
+        }),
       ),
     );
     // Only mark successfully saved files as clean — and only if their content
     // hasn't changed since the write was initiated (keeps mid-save edits dirty).
-    const savedIds = new Set<string>();
-    results.forEach((r, i) => {
-      if (r.status === "fulfilled") savedIds.add(dirtyFiles[i].id);
-    });
-    if (savedIds.size > 0) {
+    const savedMeta = new Map<string, { mtimeMs?: number; sha256: string }>();
+    const conflicts = new Map<string, FileConflict>();
+
+    for (let i = 0; i < results.length; i++) {
+      const r = results[i]!;
+      const file = dirtyFiles[i]!;
+      if (r.status === "fulfilled") {
+        const snapshot = snapshots.get(file.id)!;
+        const sha256 = r.value?.sha256 ?? computeSha256Hex(snapshot);
+        savedMeta.set(file.id, { mtimeMs: r.value?.mtimeMs, sha256 });
+      } else if (r.reason instanceof WriteConflictError) {
+        conflicts.set(file.id, {
+          diskContent: r.reason.diskContent,
+          diskMtimeMs: r.reason.diskMtimeMs,
+          diskSha256: r.reason.diskSha256,
+          detectedAt: Date.now(),
+        });
+      }
+    }
+
+    if (savedMeta.size > 0 || conflicts.size > 0) {
       set((s) => ({
-        files: s.files.map((f) =>
-          savedIds.has(f.id) && snapshots.get(f.id) === f.content
-            ? { ...f, isDirty: false }
-            : f,
-        ),
+        files: s.files.map((f) => {
+          const saved = savedMeta.get(f.id);
+          if (saved) {
+            return {
+              ...f,
+              isDirty: snapshots.get(f.id) === f.content ? false : f.isDirty,
+              diskMtimeMs: saved.mtimeMs ?? f.diskMtimeMs,
+              diskSha256: saved.sha256,
+              conflict: null,
+            };
+          }
+          const conflict = conflicts.get(f.id);
+          if (conflict) {
+            return { ...f, conflict };
+          }
+          return f;
+        }),
+        ...(conflicts.size > 0 ? { conflictModalOpen: true } : {}),
       }));
-      savedIds.forEach((savedId) => {
-        useEditorTabsStore.getState().setDirty(savedId, false);
-      });
+      const currentFiles = get().files;
+      for (const savedId of savedMeta.keys()) {
+        const updated = currentFiles.find((f) => f.id === savedId);
+        if (updated && !updated.isDirty) {
+          useEditorTabsStore.getState().setDirty(savedId, false);
+        }
+      }
     }
   },
 
@@ -1347,6 +1610,7 @@ export const useDocumentStore = create<DocumentState>()((set, get) => ({
       relativePath,
       content,
     );
+    const diskSha256 = type !== "image" ? computeSha256Hex(content) : undefined;
 
     set((s) => ({
       files: [
@@ -1359,6 +1623,9 @@ export const useDocumentStore = create<DocumentState>()((set, get) => ({
           type,
           content: type !== "image" ? content : undefined,
           isDirty: false,
+          diskMtimeMs: Date.now(),
+          diskSha256,
+          conflict: null,
         },
       ],
       activeFileId: relativePath,
@@ -1502,10 +1769,13 @@ export const useDocumentStore = create<DocumentState>()((set, get) => ({
 
     if (file.type === "tex" || file.type === "typst" || file.type === "bib") {
       const content = await readTexFileContent(file.absolutePath);
-      if (content === file.content && !file.isDirty) return;
+      const diskSha256 = computeSha256Hex(content);
+      if (content === file.content && !file.isDirty && !file.conflict) return;
       set((s) => ({
         files: s.files.map((f) =>
-          f.id === file.id ? { ...f, content, isDirty: false } : f,
+          f.id === file.id
+            ? { ...f, content, isDirty: false, diskSha256, conflict: null }
+            : f,
         ),
         contentGeneration: s.contentGeneration + 1,
       }));
@@ -1545,7 +1815,6 @@ export const useDocumentStore = create<DocumentState>()((set, get) => ({
     for (const relPath of upsertedPaths) {
       const existing = existingMap.get(relPath);
       if (existing) {
-        if (existing.isDirty) continue;
         if (isTextContent(existing.type)) {
           const isSkippedLarge =
             existing.type === "other" &&
@@ -1576,12 +1845,13 @@ export const useDocumentStore = create<DocumentState>()((set, get) => ({
       }
     }
 
-    const readResults = new Map<string, string>();
+    const readResults = new Map<string, { content: string; sha256: string }>();
     const filesToRead = queued.filter((q) => q.needsRead);
     await readTextFilesConcurrently(filesToRead, async (item) => {
       try {
         const content = await readTexFileContent(item.absolutePath);
-        readResults.set(item.relativePath, content);
+        const sha256 = computeSha256Hex(content);
+        readResults.set(item.relativePath, { content, sha256 });
       } catch {
         /* keep previous content or skip unreadable file */
       }
@@ -1616,6 +1886,7 @@ export const useDocumentStore = create<DocumentState>()((set, get) => ({
 
     let filesChanged = false;
     let contentOrSourceChanged = false;
+    let openedConflictModal = false;
     const nextFiles: ProjectFile[] = [];
     const seenPaths = new Set<string>();
 
@@ -1635,10 +1906,45 @@ export const useDocumentStore = create<DocumentState>()((set, get) => ({
       }
 
       seenPaths.add(file.relativePath);
-      if (!file.isDirty && readResults.has(file.relativePath)) {
-        const nextContent = readResults.get(file.relativePath)!;
-        if (nextContent !== file.content) {
-          nextFiles.push({ ...file, content: nextContent });
+      const readEntry = readResults.get(file.relativePath);
+      if (readEntry) {
+        if (file.isDirty) {
+          if (readEntry.content === file.content) {
+            if (file.conflict || file.diskSha256 !== readEntry.sha256) {
+              nextFiles.push({
+                ...file,
+                diskSha256: readEntry.sha256,
+                conflict: null,
+              });
+              filesChanged = true;
+              continue;
+            }
+          } else if (!file.diskSha256 || readEntry.sha256 !== file.diskSha256) {
+            const conflictChanged =
+              !file.conflict ||
+              file.conflict.diskSha256 !== readEntry.sha256 ||
+              file.conflict.diskContent !== readEntry.content;
+            if (conflictChanged) {
+              nextFiles.push({
+                ...file,
+                conflict: {
+                  diskContent: readEntry.content,
+                  diskSha256: readEntry.sha256,
+                  detectedAt: Date.now(),
+                },
+              });
+              filesChanged = true;
+              openedConflictModal = true;
+              continue;
+            }
+          }
+        } else if (readEntry.content !== file.content) {
+          nextFiles.push({
+            ...file,
+            content: readEntry.content,
+            diskSha256: readEntry.sha256,
+            conflict: null,
+          });
           filesChanged = true;
           contentOrSourceChanged = true;
           continue;
@@ -1652,6 +1958,7 @@ export const useDocumentStore = create<DocumentState>()((set, get) => ({
     for (const item of queued) {
       if (!item.isNew || seenPaths.has(item.relativePath)) continue;
       const name = item.relativePath.split("/").pop() || item.relativePath;
+      const readEntry = readResults.get(item.relativePath);
       const pf: ProjectFile = {
         id: item.relativePath,
         name,
@@ -1660,8 +1967,9 @@ export const useDocumentStore = create<DocumentState>()((set, get) => ({
         type: item.type,
         isDirty: false,
         fileSize: 0,
-        ...(item.needsRead && readResults.has(item.relativePath)
-          ? { content: readResults.get(item.relativePath) }
+        conflict: null,
+        ...(item.needsRead && readEntry
+          ? { content: readEntry.content, diskSha256: readEntry.sha256 }
           : {}),
       };
       nextFiles.push(pf);
@@ -1694,7 +2002,12 @@ export const useDocumentStore = create<DocumentState>()((set, get) => ({
       : (nextFiles[0]?.id ?? "");
     const activeChanged = newActiveId !== current.activeFileId;
 
-    if (!filesChanged && !foldersChanged && !activeChanged) {
+    if (
+      !filesChanged &&
+      !foldersChanged &&
+      !activeChanged &&
+      !openedConflictModal
+    ) {
       return;
     }
 
@@ -1705,6 +2018,7 @@ export const useDocumentStore = create<DocumentState>()((set, get) => ({
       ...(contentOrSourceChanged
         ? { contentGeneration: s.contentGeneration + 1 }
         : {}),
+      ...(openedConflictModal ? { conflictModalOpen: true } : {}),
     }));
   },
 
@@ -1733,11 +2047,10 @@ export const useDocumentStore = create<DocumentState>()((set, get) => ({
     for (const fsFile of fsFiles) {
       const existing = snapshotExistingMap.get(fsFile.relativePath);
       if (existing) {
-        if (existing.isDirty) continue;
         if (isTextContent(existing.type)) {
           const isLargeNonEssential =
             existing.type === "other" && fsFile.fileSize > LARGE_FILE_THRESHOLD;
-          // Only reload if it was previously loaded (not a skipped large file)
+          // Only reload/check if it was previously loaded (not a skipped large file)
           if (!isLargeNonEssential || existing.content !== undefined) {
             readTargets.push({
               relativePath: fsFile.relativePath,
@@ -1757,13 +2070,12 @@ export const useDocumentStore = create<DocumentState>()((set, get) => ({
       }
     }
 
-    const readContents = new Map<string, string>();
+    const readContents = new Map<string, { content: string; sha256: string }>();
     await readTextFilesConcurrently(readTargets, async (target) => {
       try {
-        readContents.set(
-          target.relativePath,
-          await readTexFileContent(target.absolutePath),
-        );
+        const content = await readTexFileContent(target.absolutePath);
+        const sha256 = computeSha256Hex(content);
+        readContents.set(target.relativePath, { content, sha256 });
       } catch {
         /* keep previous content for existing files / skip unreadable new files */
       }
@@ -1784,24 +2096,73 @@ export const useDocumentStore = create<DocumentState>()((set, get) => ({
     );
     const diskPaths = new Set(fsFiles.map((f) => f.relativePath));
     const merged: ProjectFile[] = [];
+    let openedConflictModal = false;
 
     for (const fsFile of fsFiles) {
       const existing = currentExistingMap.get(fsFile.relativePath);
 
       if (existing) {
         if (existing.isDirty) {
-          merged.push(existing);
+          const readEntry = readContents.get(fsFile.relativePath);
+          if (readEntry) {
+            if (readEntry.content === existing.content) {
+              if (
+                existing.conflict ||
+                existing.diskSha256 !== readEntry.sha256 ||
+                existing.diskMtimeMs !== fsFile.mtimeMs
+              ) {
+                merged.push({
+                  ...existing,
+                  diskMtimeMs: fsFile.mtimeMs ?? existing.diskMtimeMs,
+                  diskSha256: readEntry.sha256,
+                  conflict: null,
+                });
+              } else {
+                merged.push(existing);
+              }
+            } else if (
+              !existing.diskSha256 ||
+              readEntry.sha256 !== existing.diskSha256
+            ) {
+              const conflictChanged =
+                !existing.conflict ||
+                existing.conflict.diskSha256 !== readEntry.sha256 ||
+                existing.conflict.diskContent !== readEntry.content;
+              if (conflictChanged) {
+                merged.push({
+                  ...existing,
+                  conflict: {
+                    diskContent: readEntry.content,
+                    diskMtimeMs: fsFile.mtimeMs,
+                    diskSha256: readEntry.sha256,
+                    detectedAt: Date.now(),
+                  },
+                });
+                openedConflictModal = true;
+              } else {
+                merged.push(existing);
+              }
+            } else {
+              merged.push(existing);
+            }
+          } else {
+            merged.push(existing);
+          }
         } else {
-          const hasReadContent = readContents.has(fsFile.relativePath);
+          const readEntry = readContents.get(fsFile.relativePath);
+          const hasReadContent = readEntry !== undefined;
           const nextContent = hasReadContent
-            ? readContents.get(fsFile.relativePath)
+            ? readEntry.content
             : existing.content;
           const contentDiffers =
             hasReadContent && nextContent !== existing.content;
           const metadataDiffers =
             existing.fileSize !== fsFile.fileSize ||
             existing.absolutePath !== fsFile.absolutePath ||
-            existing.type !== fsFile.type;
+            existing.type !== fsFile.type ||
+            (fsFile.mtimeMs !== undefined &&
+              existing.diskMtimeMs !== undefined &&
+              existing.diskMtimeMs !== fsFile.mtimeMs);
 
           if (!contentDiffers && !metadataDiffers) {
             // Preserve exact ProjectFile object reference when unchanged.
@@ -1812,13 +2173,17 @@ export const useDocumentStore = create<DocumentState>()((set, get) => ({
               absolutePath: fsFile.absolutePath,
               type: fsFile.type,
               fileSize: fsFile.fileSize,
-              ...(hasReadContent ? { content: nextContent } : {}),
+              diskMtimeMs: fsFile.mtimeMs ?? existing.diskMtimeMs,
+              ...(hasReadContent
+                ? { content: nextContent, diskSha256: readEntry.sha256 }
+                : {}),
             });
           }
         }
       } else {
         // New file on disk
         // Images render via getAssetUrl; dataUrls load on demand (crop flow).
+        const readEntry = readContents.get(fsFile.relativePath);
         const pf: ProjectFile = {
           id: fsFile.relativePath,
           name: fsFile.relativePath.split(/[/\\]/).pop() || fsFile.relativePath,
@@ -1827,8 +2192,10 @@ export const useDocumentStore = create<DocumentState>()((set, get) => ({
           type: fsFile.type,
           isDirty: false,
           fileSize: fsFile.fileSize,
-          ...(readContents.has(fsFile.relativePath)
-            ? { content: readContents.get(fsFile.relativePath) }
+          diskMtimeMs: fsFile.mtimeMs,
+          conflict: null,
+          ...(readEntry
+            ? { content: readEntry.content, diskSha256: readEntry.sha256 }
             : {}),
         };
         merged.push(pf);
@@ -1851,7 +2218,12 @@ export const useDocumentStore = create<DocumentState>()((set, get) => ({
       : (merged[0]?.id ?? "");
     const activeChanged = newActiveId !== current.activeFileId;
 
-    if (!filesChanged && !foldersChanged && !activeChanged) {
+    if (
+      !filesChanged &&
+      !foldersChanged &&
+      !activeChanged &&
+      !openedConflictModal
+    ) {
       return;
     }
 
@@ -1859,6 +2231,7 @@ export const useDocumentStore = create<DocumentState>()((set, get) => ({
       ...(filesChanged ? { files: merged } : {}),
       ...(foldersChanged ? { folders: fsFolders } : {}),
       ...(activeChanged ? { activeFileId: newActiveId } : {}),
+      ...(openedConflictModal ? { conflictModalOpen: true } : {}),
       contentGeneration: s.contentGeneration + 1,
     }));
   },
@@ -1869,12 +2242,18 @@ export const useDocumentStore = create<DocumentState>()((set, get) => ({
     if (!file || file.content !== undefined) return; // already loaded
     try {
       const content = await readTexFileContent(file.absolutePath);
+      const diskSha256 = computeSha256Hex(content);
       set((s) => ({
-        files: s.files.map((f) => (f.id === id ? { ...f, content } : f)),
+        files: s.files.map((f) =>
+          f.id === id ? { ...f, content, diskSha256 } : f,
+        ),
       }));
     } catch {
+      const diskSha256 = computeSha256Hex("");
       set((s) => ({
-        files: s.files.map((f) => (f.id === id ? { ...f, content: "" } : f)),
+        files: s.files.map((f) =>
+          f.id === id ? { ...f, content: "", diskSha256 } : f,
+        ),
       }));
     }
   },
@@ -1911,3 +2290,29 @@ export const useDocumentStore = create<DocumentState>()((set, get) => ({
 }));
 
 storeRef = useDocumentStore;
+
+// Sync dirty and conflict counts to the Tauri Rust backend so native OS close
+// requests (`WindowEvent::CloseRequested`) can be intercepted without a race.
+let lastSyncedDirtyCount = -1;
+let lastSyncedConflictCount = -1;
+
+useDocumentStore.subscribe((state) => {
+  if (!isTauri()) return;
+  let dirtyCount = 0;
+  let conflictCount = 0;
+  for (const file of state.files) {
+    if (file.isDirty) dirtyCount += 1;
+    if (file.conflict) conflictCount += 1;
+  }
+  if (
+    dirtyCount === lastSyncedDirtyCount &&
+    conflictCount === lastSyncedConflictCount
+  ) {
+    return;
+  }
+  lastSyncedDirtyCount = dirtyCount;
+  lastSyncedConflictCount = conflictCount;
+  void invoke("set_unsaved_state", { dirtyCount, conflictCount }).catch(() => {
+    // Ignore IPC errors in non-Tauri / test environments.
+  });
+});

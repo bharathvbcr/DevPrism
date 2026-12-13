@@ -1,12 +1,7 @@
 import { describe, it, expect, beforeEach, vi } from "vitest";
 import { invoke } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
-import {
-  readTextFile,
-  remove,
-  rename,
-  writeTextFile,
-} from "@tauri-apps/plugin-fs";
+import { readTextFile, remove, rename } from "@tauri-apps/plugin-fs";
 import {
   useDocumentStore,
   registerEditorContentFlush,
@@ -18,7 +13,7 @@ import {
 } from "@/stores/document-store";
 import { createAutoCompileScheduler } from "@/lib/auto-compile";
 import { setCompileRootPreference } from "@/lib/compile-root-preference";
-import { LARGE_FILE_THRESHOLD } from "@/lib/tauri/fs";
+import { LARGE_FILE_THRESHOLD, computeSha256Hex } from "@/lib/tauri/fs";
 import { useClaudeChatStore } from "@/stores/claude-chat-store";
 import { useProjectStore } from "@/stores/project-store";
 
@@ -281,7 +276,6 @@ describe("useDocumentStore", () => {
 
     it("saves dirty files before renaming the project folder", async () => {
       mockScanCommand();
-      vi.mocked(writeTextFile).mockResolvedValue(undefined);
       vi.mocked(readTextFile).mockResolvedValue("\\documentclass{article}");
       useDocumentStore.setState({
         projectRoot: "/work/old",
@@ -296,7 +290,14 @@ describe("useDocumentStore", () => {
 
       await useDocumentStore.getState().renameProject("renamed");
 
-      expect(writeTextFile).toHaveBeenCalledWith("/work/old/main.tex", "dirty");
+      expect(invoke).toHaveBeenCalledWith(
+        "write_file_if_unmodified",
+        expect.objectContaining({
+          path: "/work/old/main.tex",
+          content: "dirty",
+          force: false,
+        }),
+      );
       expect(rename).toHaveBeenCalledWith("/work/old", "/work/renamed");
     });
 
@@ -670,18 +671,27 @@ describe("useDocumentStore", () => {
 
   describe("saveFile", () => {
     beforeEach(() => {
-      vi.mocked(writeTextFile).mockClear();
-      vi.mocked(writeTextFile).mockResolvedValue(undefined);
+      vi.mocked(invoke).mockReset();
+      vi.mocked(invoke).mockImplementation(async (cmd: string) => {
+        if (cmd === "write_file_if_unmodified") {
+          return { mtime_ms: 1234, sha256: "saved-sha" };
+        }
+        return undefined;
+      });
     });
 
-    it("saves a dirty file with content to disk", async () => {
+    it("saves a dirty file with content to disk via write_file_if_unmodified", async () => {
       useDocumentStore.setState({
         files: [makeFile({ isDirty: true, content: "saved content" })],
       });
       await useDocumentStore.getState().saveFile("main.tex");
-      expect(writeTextFile).toHaveBeenCalledWith(
-        "/project/main.tex",
-        "saved content",
+      expect(invoke).toHaveBeenCalledWith(
+        "write_file_if_unmodified",
+        expect.objectContaining({
+          path: "/project/main.tex",
+          content: "saved content",
+          force: false,
+        }),
       );
       expect(useDocumentStore.getState().files[0].isDirty).toBe(false);
     });
@@ -691,7 +701,14 @@ describe("useDocumentStore", () => {
         files: [makeFile({ isDirty: true, content: "" })],
       });
       await useDocumentStore.getState().saveFile("main.tex");
-      expect(writeTextFile).toHaveBeenCalledWith("/project/main.tex", "");
+      expect(invoke).toHaveBeenCalledWith(
+        "write_file_if_unmodified",
+        expect.objectContaining({
+          path: "/project/main.tex",
+          content: "",
+          force: false,
+        }),
+      );
       expect(useDocumentStore.getState().files[0].isDirty).toBe(false);
     });
 
@@ -702,7 +719,10 @@ describe("useDocumentStore", () => {
         ],
       });
       await useDocumentStore.getState().saveFile("main.tex");
-      expect(writeTextFile).not.toHaveBeenCalled();
+      expect(invoke).not.toHaveBeenCalledWith(
+        "write_file_if_unmodified",
+        expect.anything(),
+      );
     });
 
     it("skips saving when file is not dirty", async () => {
@@ -710,14 +730,22 @@ describe("useDocumentStore", () => {
         files: [makeFile({ isDirty: false, content: "clean" })],
       });
       await useDocumentStore.getState().saveFile("main.tex");
-      expect(writeTextFile).not.toHaveBeenCalled();
+      expect(invoke).not.toHaveBeenCalledWith(
+        "write_file_if_unmodified",
+        expect.anything(),
+      );
     });
   });
 
   describe("saveAllFiles", () => {
     beforeEach(() => {
-      vi.mocked(writeTextFile).mockClear();
-      vi.mocked(writeTextFile).mockResolvedValue(undefined);
+      vi.mocked(invoke).mockReset();
+      vi.mocked(invoke).mockImplementation(async (cmd: string) => {
+        if (cmd === "write_file_if_unmodified") {
+          return { mtime_ms: 1234, sha256: "saved-sha" };
+        }
+        return undefined;
+      });
     });
 
     it("saves all dirty files", async () => {
@@ -735,11 +763,15 @@ describe("useDocumentStore", () => {
         ],
       });
       await useDocumentStore.getState().saveAllFiles();
-      expect(writeTextFile).toHaveBeenCalledTimes(1);
-      expect(writeTextFile).toHaveBeenCalledWith(
-        "/project/main.tex",
-        "dirty content",
-      );
+      const writeCalls = vi
+        .mocked(invoke)
+        .mock.calls.filter(([cmd]) => cmd === "write_file_if_unmodified");
+      expect(writeCalls).toHaveLength(1);
+      expect(writeCalls[0]?.[1]).toMatchObject({
+        path: "/project/main.tex",
+        content: "dirty content",
+        force: false,
+      });
     });
 
     it("saves dirty files with empty string content (regression: empty string is not falsy-skipped)", async () => {
@@ -757,9 +789,18 @@ describe("useDocumentStore", () => {
         ],
       });
       await useDocumentStore.getState().saveAllFiles();
-      expect(writeTextFile).toHaveBeenCalledTimes(2);
-      expect(writeTextFile).toHaveBeenCalledWith("/project/main.tex", "");
-      expect(writeTextFile).toHaveBeenCalledWith("/project/slide.tex", "");
+      const writeCalls = vi
+        .mocked(invoke)
+        .mock.calls.filter(([cmd]) => cmd === "write_file_if_unmodified");
+      expect(writeCalls).toHaveLength(2);
+      expect(writeCalls[0]?.[1]).toMatchObject({
+        path: "/project/main.tex",
+        content: "",
+      });
+      expect(writeCalls[1]?.[1]).toMatchObject({
+        path: "/project/slide.tex",
+        content: "",
+      });
       // Both should be marked clean
       const files = useDocumentStore.getState().files;
       expect(files.every((f) => !f.isDirty)).toBe(true);
@@ -772,14 +813,22 @@ describe("useDocumentStore", () => {
         ],
       });
       await useDocumentStore.getState().saveAllFiles();
-      expect(writeTextFile).not.toHaveBeenCalled();
+      expect(invoke).not.toHaveBeenCalledWith(
+        "write_file_if_unmodified",
+        expect.anything(),
+      );
     });
   });
 
   describe("save dirty-clear race", () => {
     beforeEach(() => {
-      vi.mocked(writeTextFile).mockClear();
-      vi.mocked(writeTextFile).mockResolvedValue(undefined);
+      vi.mocked(invoke).mockReset();
+      vi.mocked(invoke).mockImplementation(async (cmd: string) => {
+        if (cmd === "write_file_if_unmodified") {
+          return { mtime_ms: 1234, sha256: "saved-sha" };
+        }
+        return undefined;
+      });
     });
 
     function editDuringPendingSave(id: string, content: string) {
@@ -792,12 +841,15 @@ describe("useDocumentStore", () => {
 
     it("saveFile keeps the file dirty when its content changes while the write is in flight", async () => {
       let resolveWrite!: () => void;
-      vi.mocked(writeTextFile).mockImplementationOnce(
-        () =>
-          new Promise<void>((resolve) => {
+      vi.mocked(invoke).mockImplementation(async (cmd: string) => {
+        if (cmd === "write_file_if_unmodified") {
+          await new Promise<void>((resolve) => {
             resolveWrite = resolve;
-          }),
-      );
+          });
+          return { mtime_ms: 1234, sha256: "saved-sha" };
+        }
+        return undefined;
+      });
       useDocumentStore.setState({
         files: [makeFile({ isDirty: true, content: "v1" })],
       });
@@ -825,11 +877,20 @@ describe("useDocumentStore", () => {
       const staleGate = new Promise<void>((resolve) => {
         releaseStale = resolve;
       });
-      vi.mocked(writeTextFile).mockImplementation(async (path) => {
-        if (path === "/project/main.tex") {
-          await staleGate;
-        }
-      });
+      vi.mocked(invoke).mockImplementation(
+        async (cmd: string, args?: unknown) => {
+          if (cmd === "write_file_if_unmodified") {
+            if (
+              (args as Record<string, unknown> | undefined)?.path ===
+              "/project/main.tex"
+            ) {
+              await staleGate;
+            }
+            return { mtime_ms: 1234, sha256: "saved-sha" };
+          }
+          return undefined;
+        },
+      );
       useDocumentStore.setState({
         files: [
           makeFile({ isDirty: true, content: "editing..." }),
@@ -849,9 +910,12 @@ describe("useDocumentStore", () => {
       releaseStale();
       await savePromise;
 
-      expect(writeTextFile).toHaveBeenCalledWith(
-        "/project/main.tex",
-        "editing...",
+      expect(invoke).toHaveBeenCalledWith(
+        "write_file_if_unmodified",
+        expect.objectContaining({
+          path: "/project/main.tex",
+          content: "editing...",
+        }),
       );
       const files = useDocumentStore.getState().files;
       expect(files.find((f) => f.id === "main.tex")?.isDirty).toBe(true);
@@ -1031,6 +1095,9 @@ describe("useDocumentStore", () => {
         if (String(path) === "/project/chapters/ch1.tex") {
           return "externally edited ch1";
         }
+        if (String(path) === "/project/chapters/dirty.tex") {
+          return "externally edited dirty";
+        }
         throw new Error(`unexpected read: ${String(path)}`);
       });
 
@@ -1042,17 +1109,22 @@ describe("useDocumentStore", () => {
         rescanFolders: false,
       });
 
-      // Only the non-dirty changed file was read over IPC.
-      expect(readTextFile).toHaveBeenCalledTimes(1);
+      // Both changed files are read; dirty file is flagged as conflicted rather than overwritten.
+      expect(readTextFile).toHaveBeenCalledTimes(2);
       expect(readTextFile).toHaveBeenCalledWith("/project/chapters/ch1.tex");
+      expect(readTextFile).toHaveBeenCalledWith("/project/chapters/dirty.tex");
 
       const state = useDocumentStore.getState();
       expect(state.contentGeneration).toBe(11);
-      // Unchanged files keep exact object identity (zero unnecessary subscriber churn).
+      // Unchanged file keeps exact object identity (zero unnecessary subscriber churn).
       expect(state.files[0]).toBe(mainFile);
-      expect(state.files[2]).toBe(dirtyFile);
+      // Dirty file preserves unsaved edits and flags the external disk conflict.
       expect(state.files[2].content).toBe("unsaved user edits");
-      // Changed file has new content.
+      expect(state.files[2].conflict?.diskContent).toBe(
+        "externally edited dirty",
+      );
+      expect(state.conflictModalOpen).toBe(true);
+      // Changed clean file has new content.
       expect(state.files[1]).not.toBe(ch1File);
       expect(state.files[1].content).toBe("externally edited ch1");
     });
@@ -1665,9 +1737,11 @@ describe("useDocumentStore", () => {
 
       await useDocumentStore.getState().refreshFiles();
 
-      // Only locked.tex should have been read; dirty.tex and large data.txt skipped
-      expect(readTextFile).toHaveBeenCalledTimes(1);
+      // Both locked.tex and dirty.tex are read (dirty.tex to detect external conflicts);
+      // large data.txt is skipped.
+      expect(readTextFile).toHaveBeenCalledTimes(2);
       expect(readTextFile).toHaveBeenCalledWith("/project/locked.tex");
+      expect(readTextFile).toHaveBeenCalledWith("/project/dirty.tex");
 
       const state = useDocumentStore.getState();
       expect(state.files.map((f) => f.id)).toEqual([
@@ -1676,12 +1750,13 @@ describe("useDocumentStore", () => {
         "locked.tex",
         "deleted-dirty.tex",
       ]);
-      expect(state.files[0]).toBe(dirtyExisting);
+      // Dirty file keeps unsaved content and surfaces conflict with disk version.
+      expect(state.files[0].content).toBe("unsaved edit");
+      expect(state.files[0].conflict?.diskContent).toBe("from disk");
       expect(state.files[1]).toBe(largeOther);
       expect(state.files[2]).toBe(unreadableExisting);
       expect(state.files[3]).toBe(deletedDirty);
-      // Everything reused its existing reference -> no commit
-      expect(state.contentGeneration).toBe(3);
+      expect(state.conflictModalOpen).toBe(true);
     });
 
     it("ignores stale refreshFiles commit when projectRoot or openSeq changes mid-flight", async () => {
@@ -1764,6 +1839,94 @@ describe("useDocumentStore", () => {
       expect(finalState.files).toBe(filesAfterOpen);
       expect(finalState.files.map((f) => f.relativePath)).toEqual(["b.tex"]);
       expect(finalState.contentGeneration).toBe(genAfterOpen);
+    });
+  });
+
+  describe("conflict detection, resolution, and close guard", () => {
+    it("computeSha256Hex matches standard FIPS 180-4 SHA-256 test vectors", () => {
+      expect(computeSha256Hex("")).toBe(
+        "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      );
+      expect(computeSha256Hex("abc")).toBe(
+        "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad",
+      );
+    });
+
+    it("saveFile flags conflict and opens modal when write_file_if_unmodified returns WriteConflict", async () => {
+      vi.mocked(invoke).mockImplementation(async (cmd: string) => {
+        if (cmd === "write_file_if_unmodified") {
+          throw {
+            kind: "write_conflict",
+            disk_content: "external disk version",
+            disk_mtime_ms: 9999,
+            disk_sha256: computeSha256Hex("external disk version"),
+          };
+        }
+        return undefined;
+      });
+
+      useDocumentStore.setState({
+        projectRoot: "/project",
+        files: [
+          makeFile({
+            content: "my unsaved edits",
+            isDirty: true,
+            diskMtimeMs: 1000,
+            diskSha256: computeSha256Hex("original base"),
+          }),
+        ],
+        conflictModalOpen: false,
+      });
+
+      await useDocumentStore.getState().saveFile("main.tex");
+
+      const state = useDocumentStore.getState();
+      expect(state.conflictModalOpen).toBe(true);
+      expect(state.files[0].isDirty).toBe(true);
+      expect(state.files[0].content).toBe("my unsaved edits");
+      expect(state.files[0].conflict?.diskContent).toBe(
+        "external disk version",
+      );
+    });
+
+    it("closeProject guards unsaved buffers and sets pendingCloseAction instead of discarding", () => {
+      useDocumentStore.setState({
+        projectRoot: "/project",
+        files: [makeFile({ isDirty: true, content: "unsaved work" })],
+        pendingCloseAction: null,
+      });
+
+      useDocumentStore.getState().closeProject();
+
+      const state = useDocumentStore.getState();
+      expect(state.projectRoot).toBe("/project");
+      expect(state.files[0].content).toBe("unsaved work");
+      expect(state.pendingCloseAction).toBe("project");
+
+      // Confirmed forceCloseProject clears project state cleanly.
+      state.forceCloseProject();
+      expect(useDocumentStore.getState().projectRoot).toBeNull();
+      expect(useDocumentStore.getState().pendingCloseAction).toBeNull();
+    });
+
+    it("syncs dirty and conflict counts to Rust via set_unsaved_state", () => {
+      vi.mocked(invoke).mockClear();
+      useDocumentStore.setState({
+        files: [
+          makeFile({
+            isDirty: true,
+            conflict: {
+              diskContent: "disk",
+              detectedAt: 1,
+            },
+          }),
+        ],
+      });
+
+      expect(invoke).toHaveBeenCalledWith("set_unsaved_state", {
+        dirtyCount: 1,
+        conflictCount: 1,
+      });
     });
   });
 });

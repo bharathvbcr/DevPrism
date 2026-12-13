@@ -5,7 +5,12 @@ import { useKeyboardShortcuts } from "@/hooks/use-keyboard-shortcuts";
 import { useUpdater } from "@/hooks/use-updater";
 import { toast } from "sonner";
 
-import { useDocumentStore } from "@/stores/document-store";
+import {
+  flushPendingEditorEdits,
+  useDocumentStore,
+} from "@/stores/document-store";
+import { ConflictResolutionModal } from "@/components/workspace/conflict-resolution-modal";
+import { UnsavedChangesDialog } from "@/components/workspace/unsaved-changes-dialog";
 import {
   claudeCodeSessionListEnabled,
   useClaudeChatStore,
@@ -22,6 +27,7 @@ import { displayProjectPathLabel } from "@/lib/browser-project/fsa-persistence";
 import { isTauri } from "@/lib/runtime/is-tauri";
 import { lazy, Suspense, useEffect, useRef, useState } from "react";
 import { invoke } from "@tauri-apps/api/core";
+import { listen } from "@tauri-apps/api/event";
 import { getCurrentWindow } from "@tauri-apps/api/window";
 import { TooltipProvider } from "@/components/ui/tooltip";
 import { useUvSetupStore } from "@/stores/uv-setup-store";
@@ -329,6 +335,45 @@ export function App({ onReady }: { onReady?: () => void }) {
     return () => window.removeEventListener("toggle-debug-panel", handler);
   }, []);
 
+  // Handle native OS close requests intercepted by Rust `WindowEvent::CloseRequested`.
+  useEffect(() => {
+    if (!isTauri()) return;
+    let active = true;
+    let unlisten: (() => void) | null = null;
+
+    void listen("window-close-requested", () => {
+      flushPendingEditorEdits();
+      const state = useDocumentStore.getState();
+      const hasUnsavedOrConflicts = state.files.some(
+        (f) => f.isDirty || Boolean(f.conflict),
+      );
+      if (!hasUnsavedOrConflicts) {
+        void invoke("confirm_window_close").catch((err) => {
+          log.warn("Failed to confirm window close", { error: String(err) });
+        });
+        return;
+      }
+      state.setPendingCloseAction("window");
+    })
+      .then((fn) => {
+        if (!active) {
+          fn();
+        } else {
+          unlisten = fn;
+        }
+      })
+      .catch((err) => {
+        log.warn("Failed to subscribe to window-close-requested", {
+          error: String(err),
+        });
+      });
+
+    return () => {
+      active = false;
+      unlisten?.();
+    };
+  }, []);
+
   return (
     <ErrorBoundary FallbackComponent={ErrorFallback}>
       <ThemeProvider
@@ -396,6 +441,8 @@ export function App({ onReady }: { onReady?: () => void }) {
             </div>
           )}
           <Toaster />
+          <ConflictResolutionModal />
+          <UnsavedChangesDialog />
           <Suspense fallback={null}>
             <TrackChangesPdfDialog />
           </Suspense>

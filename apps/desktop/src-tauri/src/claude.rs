@@ -868,16 +868,24 @@ fn is_blocked_metadata_host(host: &str) -> bool {
 }
 
 fn ensure_secure_known_provider_base_url(base_url: &str) -> Result<(), String> {
-    let lower = base_url.to_ascii_lowercase();
-    let insecure_known_provider = [
-        "http://api.deepseek.com",
-        "http://dashscope.aliyuncs.com",
-        "http://dashscope-intl.aliyuncs.com",
-        "http://api.moonshot.cn",
-        "http://api.moonshot.ai",
-    ]
-    .iter()
-    .any(|prefix| lower == *prefix || lower.starts_with(&format!("{}/", prefix)));
+    let Ok(parsed) = reqwest::Url::parse(base_url) else {
+        return Ok(());
+    };
+    if parsed.scheme() != "http" {
+        return Ok(());
+    }
+    let Some(host) = parsed.host_str() else {
+        return Ok(());
+    };
+
+    let insecure_known_provider = matches!(
+        host,
+        "api.deepseek.com"
+            | "dashscope.aliyuncs.com"
+            | "dashscope-intl.aliyuncs.com"
+            | "api.moonshot.cn"
+            | "api.moonshot.ai"
+    ) || crate::google_auth::is_vertex_ai_host(host);
 
     if insecure_known_provider {
         return Err(
@@ -6189,7 +6197,26 @@ mod tests {
             assert!(ensure_secure_known_provider_base_url(base_url).is_err());
         }
 
+        for insecure_vertex in [
+            "http://aiplatform.googleapis.com/v1/projects/p/locations/global/endpoints/openapi",
+            "http://us-central1-aiplatform.googleapis.com/v1/projects/p/locations/us-central1/endpoints/openapi",
+        ] {
+            assert!(ensure_secure_known_provider_base_url(insecure_vertex).is_err());
+        }
+
+        assert!(ensure_secure_known_provider_base_url(
+            "https://aiplatform.googleapis.com/v1/projects/p/locations/global/endpoints/openapi"
+        )
+        .is_ok());
+        assert!(ensure_secure_known_provider_base_url(
+            "https://us-central1-aiplatform.googleapis.com/v1/projects/p/locations/us-central1/endpoints/openapi"
+        )
+        .is_ok());
         assert!(ensure_secure_known_provider_base_url("http://localhost:11434/v1").is_ok());
+        assert!(ensure_secure_known_provider_base_url(
+            "http://127.0.0.1:40641/aiplatform.googleapis.com/endpoints/openapi"
+        )
+        .is_ok());
     }
 
     #[test]

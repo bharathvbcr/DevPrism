@@ -1,8 +1,16 @@
 import { create } from "zustand";
-import { invoke } from "@tauri-apps/api/core";
-import { listen, type UnlistenFn } from "@tauri-apps/api/event";
+import type { UnlistenFn } from "@tauri-apps/api/event";
 import { GROQ_DEFAULT_MODEL, GROQ_PROVIDER_BASE } from "@/lib/agent-backend";
+import { createLogger } from "@/lib/debug/logger";
+import {
+  invokeSetup,
+  listenSetup,
+  type SetupError,
+} from "@/lib/runtime/setup-client";
+import { createSetupError } from "@/lib/setup-error";
 import { useClaudeSetupStore } from "@/stores/claude-setup-store";
+
+const log = createLogger("groq-setup");
 
 interface GroqCliStatus {
   installed: boolean;
@@ -31,6 +39,7 @@ interface GroqSetupState {
   isInstalling: boolean;
   isVerifyingKey: boolean;
   error: string | null;
+  setupError: SetupError | null;
   version: string | null;
   apiKeyConfigured: boolean;
   installSteps: StepInfo[];
@@ -43,7 +52,7 @@ interface GroqSetupState {
   toggleInstallLogs: () => void;
   _appendInstallLog: (line: string) => void;
   _advanceInstallStep: (stepId: string) => void;
-  _failCurrentStep: (error: string) => void;
+  _failCurrentStep: (error: SetupError) => void;
   _finishInstall: (success: boolean) => void;
 }
 
@@ -60,6 +69,7 @@ export const useGroqSetupStore = create<GroqSetupState>((set, get) => ({
   isInstalling: false,
   isVerifyingKey: false,
   error: null,
+  setupError: null,
   version: null,
   apiKeyConfigured: false,
   installSteps: INSTALL_STEPS.map((s) => ({ ...s })),
@@ -67,30 +77,59 @@ export const useGroqSetupStore = create<GroqSetupState>((set, get) => ({
   installLogsVisible: false,
 
   checkStatus: async () => {
-    set({ status: "checking", error: null });
-    try {
-      const result = await invoke<GroqCliStatus>("check_groq_cli_status");
-      set({
-        version: result.version,
-        apiKeyConfigured: result.api_key_configured,
-        status: result.api_key_configured
-          ? "ready"
-          : result.installed
-            ? "not-authenticated"
-            : "not-installed",
-      });
-    } catch (err: unknown) {
+    set({ status: "checking", error: null, setupError: null });
+    const res = await invokeSetup<GroqCliStatus>(
+      "check_groq_cli_status",
+      undefined,
+      {
+        toolName: "Groq",
+        action: "check",
+        logger: log,
+      },
+    );
+    if (!res.ok) {
       set({
         status: "error",
-        error: err instanceof Error ? err.message : String(err),
+        error: res.error.summary,
+        setupError: res.error,
       });
+      return;
     }
+
+    const result = res.data;
+    if (!result || typeof result !== "object") {
+      const setupError = createSetupError(
+        new TypeError("Invalid Groq CLI status response"),
+        {
+          toolName: "Groq",
+          action: "check",
+          logger: log,
+          command: "check_groq_cli_status",
+        },
+      );
+      set({
+        status: "error",
+        error: setupError.summary,
+        setupError,
+      });
+      return;
+    }
+    set({
+      version: result.version,
+      apiKeyConfigured: result.api_key_configured,
+      status: result.api_key_configured
+        ? "ready"
+        : result.installed
+          ? "not-authenticated"
+          : "not-installed",
+    });
   },
 
   install: async () => {
     set({
       isInstalling: true,
       error: null,
+      setupError: null,
       installLogs: [],
       installSteps: INSTALL_STEPS.map((s) => ({ ...s })),
     });
@@ -98,56 +137,121 @@ export const useGroqSetupStore = create<GroqSetupState>((set, get) => ({
 
     let unlisten: UnlistenFn | undefined;
     try {
-      unlisten = await listen<string>("install-output", (event) => {
-        get()._appendInstallLog(event.payload);
+      unlisten = await listenSetup<string>(
+        "install-output",
+        (event) => {
+          get()._appendInstallLog(event.payload);
+        },
+        { logger: log },
+      );
+      const res = await invokeSetup<void>("install_groq_cli", undefined, {
+        toolName: "Groq",
+        action: "install",
+        logger: log,
       });
-      await invoke("install_groq_cli");
+      if (!res.ok) {
+        get()._failCurrentStep(res.error);
+        get()._finishInstall(false);
+        return;
+      }
       get()._advanceInstallStep("verifying");
       await get().checkStatus();
       get()._finishInstall(true);
-    } catch (err: unknown) {
-      const message = err instanceof Error ? err.message : String(err);
-      get()._failCurrentStep(message);
-      get()._finishInstall(false);
     } finally {
       unlisten?.();
     }
   },
 
   verifyApiKey: async (apiKey) => {
-    set({ isVerifyingKey: true, error: null });
-    try {
-      await invoke("verify_groq_api_key", {
+    set({ isVerifyingKey: true, error: null, setupError: null });
+    const verifyGroq = await invokeSetup<void>(
+      "verify_groq_api_key",
+      {
         apiKey,
         baseUrl: GROQ_PROVIDER_BASE,
+      },
+      {
+        toolName: "Groq",
+        action: "verify",
+        logger: log,
+      },
+    );
+    if (!verifyGroq.ok) {
+      set({
+        isVerifyingKey: false,
+        error: verifyGroq.error.summary,
+        setupError: verifyGroq.error,
       });
-      await invoke("verify_openai_compatible_api_key", {
+      return false;
+    }
+
+    const verifyCompat = await invokeSetup<void>(
+      "verify_openai_compatible_api_key",
+      {
         apiKey,
         baseUrl: GROQ_PROVIDER_BASE,
         model: GROQ_DEFAULT_MODEL,
+      },
+      {
+        toolName: "Groq",
+        action: "verify",
+        logger: log,
+      },
+    );
+    if (!verifyCompat.ok) {
+      set({
+        isVerifyingKey: false,
+        error: verifyCompat.error.summary,
+        setupError: verifyCompat.error,
       });
-      await invoke("save_anthropic_api_key", {
+      return false;
+    }
+
+    const saveKey = await invokeSetup<void>(
+      "save_anthropic_api_key",
+      {
         apiKey,
         baseUrl: GROQ_PROVIDER_BASE,
         provider: "openai-compatible",
         model: GROQ_DEFAULT_MODEL,
         credentialLabel: "Groq",
-      });
-      set({ isVerifyingKey: false });
-      await useClaudeSetupStore.getState().listApiCredentials();
-      await get().checkStatus();
-      return true;
-    } catch (err: unknown) {
+      },
+      {
+        toolName: "Groq",
+        action: "verify",
+        logger: log,
+      },
+    );
+    if (!saveKey.ok) {
       set({
         isVerifyingKey: false,
-        error: err instanceof Error ? err.message : String(err),
+        error: saveKey.error.summary,
+        setupError: saveKey.error,
       });
       return false;
     }
+
+    set({ isVerifyingKey: false });
+    await useClaudeSetupStore.getState().listApiCredentials();
+    await get().checkStatus();
+    return true;
   },
 
   listModels: async (apiKey) => {
-    return invoke<string[]>("list_groq_models", { apiKey });
+    const res = await invokeSetup<string[]>(
+      "list_groq_models",
+      { apiKey },
+      {
+        toolName: "Groq",
+        action: "load",
+        logger: log,
+      },
+    );
+    if (!res.ok) {
+      set({ error: res.error.summary, setupError: res.error });
+      return [];
+    }
+    return res.data;
   },
 
   toggleInstallLogs: () =>
@@ -169,7 +273,8 @@ export const useGroqSetupStore = create<GroqSetupState>((set, get) => ({
 
   _failCurrentStep: (error) =>
     set((s) => ({
-      error,
+      error: error.summary,
+      setupError: error,
       installSteps: s.installSteps.map((step) =>
         step.status === "active" ? { ...step, status: "error" as const } : step,
       ),

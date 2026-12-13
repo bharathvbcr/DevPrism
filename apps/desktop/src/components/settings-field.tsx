@@ -76,15 +76,20 @@ export function SettingsField({
           {helperText}
         </p>
       )}
-      {error && (
-        <p
-          id={errorId}
-          role="alert"
-          className="text-[11px] text-destructive leading-snug"
-        >
-          {error}
-        </p>
-      )}
+      {error &&
+        (typeof error === "string" ? (
+          <p
+            id={errorId}
+            role="alert"
+            className="text-[11px] text-destructive leading-snug"
+          >
+            {error}
+          </p>
+        ) : (
+          <div id={errorId} role="alert">
+            {error}
+          </div>
+        ))}
     </div>
   );
 }

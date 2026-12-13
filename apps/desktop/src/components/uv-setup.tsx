@@ -1,5 +1,4 @@
 import { useEffect, useRef, useState } from "react";
-import { listen } from "@tauri-apps/api/event";
 import {
   CheckCircle2Icon,
   AlertCircleIcon,
@@ -16,6 +15,8 @@ import {
   DialogDescription,
 } from "@/components/ui/dialog";
 import { Button } from "@/components/ui/button";
+import { SetupErrorCallout } from "@/components/setup-error-callout";
+import { listenSetup } from "@/lib/runtime/setup-client";
 import { useUvSetupStore } from "@/stores/uv-setup-store";
 import { useDocumentStore } from "@/stores/document-store";
 import { cn } from "@/lib/utils";
@@ -29,6 +30,7 @@ export function UvSetupDialog({ open, onClose }: UvSetupDialogProps) {
   const status = useUvSetupStore((s) => s.status);
   const isInstalling = useUvSetupStore((s) => s.isInstalling);
   const error = useUvSetupStore((s) => s.error);
+  const setupError = useUvSetupStore((s) => s.setupError);
   const version = useUvSetupStore((s) => s.version);
   const venvReady = useUvSetupStore((s) => s.venvReady);
   const venvPath = useUvSetupStore((s) => s.venvPath);
@@ -55,12 +57,21 @@ export function UvSetupDialog({ open, onClose }: UvSetupDialogProps) {
 
   // Listen for install completion events
   useEffect(() => {
-    const unlistenComplete = listen<boolean>("uv-install-complete", (event) => {
+    let active = true;
+    let unlisten: (() => void) | undefined;
+    void listenSetup<boolean>("uv-install-complete", (event) => {
       _finishInstall(event.payload);
+    }).then((fn) => {
+      if (active) {
+        unlisten = fn;
+      } else {
+        fn();
+      }
     });
 
     return () => {
-      unlistenComplete.then((fn) => fn());
+      active = false;
+      unlisten?.();
     };
   }, [_finishInstall]);
 
@@ -107,10 +118,13 @@ export function UvSetupDialog({ open, onClose }: UvSetupDialogProps) {
                   {version}
                 </div>
               )}
-              {error && (
-                <div className="mt-1 break-words text-destructive text-xs">
-                  {error}
-                </div>
+              {(setupError || error) && (
+                <SetupErrorCallout
+                  className="mt-2"
+                  error={setupError ?? error ?? ""}
+                  onRetry={() => void checkStatus()}
+                  onInstall={() => void install()}
+                />
               )}
             </div>
             {status === "not-installed" && !isInstalling && (

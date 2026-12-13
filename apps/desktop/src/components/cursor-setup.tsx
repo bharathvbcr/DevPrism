@@ -9,12 +9,12 @@ import {
   KeyRoundIcon,
   LoaderIcon,
   LogInIcon,
-  RefreshCwIcon,
   TerminalIcon,
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
+import { SetupErrorCallout } from "@/components/setup-error-callout";
 import {
   useCursorSetupStore,
   type StepInfo,
@@ -108,6 +108,7 @@ export function CursorSetup({ variant = "default" }: CursorSetupProps = {}) {
   const isLoggingIn = useCursorSetupStore((s) => s.isLoggingIn);
   const isSavingApiKey = useCursorSetupStore((s) => s.isSavingApiKey);
   const error = useCursorSetupStore((s) => s.error);
+  const setupError = useCursorSetupStore((s) => s.setupError);
   const version = useCursorSetupStore((s) => s.version);
   const installSteps = useCursorSetupStore((s) => s.installSteps);
   const checkStatus = useCursorSetupStore((s) => s.checkStatus);
@@ -218,20 +219,15 @@ export function CursorSetup({ variant = "default" }: CursorSetupProps = {}) {
           <AlertCircleIcon className="size-5 shrink-0 text-destructive" />
           <p className="font-medium text-sm">Cursor setup error</p>
         </div>
-        {error && (
-          <p className="text-muted-foreground text-xs leading-relaxed">
-            {error}
-          </p>
-        )}
-        <Button
-          variant="outline"
-          size="sm"
-          className="gap-2"
-          onClick={() => void checkStatus()}
-        >
-          <RefreshCwIcon className="size-3.5" />
-          Retry
-        </Button>
+        <SetupErrorCallout
+          error={
+            setupError ??
+            error ??
+            "Couldn't check Cursor CLI — click Install or retry."
+          }
+          onRetry={() => void checkStatus()}
+          onInstall={() => void install()}
+        />
       </div>
     );
   }
@@ -293,7 +289,18 @@ export function CursorSetup({ variant = "default" }: CursorSetupProps = {}) {
             autoComplete="off"
           />
         </div>
-        {error && <p className="text-destructive text-xs">{error}</p>}
+        {(setupError || error) && (
+          <SetupErrorCallout
+            error={setupError ?? error ?? ""}
+            onRetry={() => {
+              if (apiKey.trim()) {
+                void saveApiKey(apiKey);
+              } else {
+                void checkStatus();
+              }
+            }}
+          />
+        )}
         <Button
           type="submit"
           size="sm"

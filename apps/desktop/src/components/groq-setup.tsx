@@ -14,6 +14,7 @@ import {
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
+import { SetupErrorCallout } from "@/components/setup-error-callout";
 import {
   GROQ_DEFAULT_MODEL,
   useGroqSetupStore,
@@ -107,6 +108,7 @@ export function GroqSetup({ variant = "default" }: GroqSetupProps = {}) {
   const isInstalling = useGroqSetupStore((s) => s.isInstalling);
   const isVerifyingKey = useGroqSetupStore((s) => s.isVerifyingKey);
   const error = useGroqSetupStore((s) => s.error);
+  const setupError = useGroqSetupStore((s) => s.setupError);
   const version = useGroqSetupStore((s) => s.version);
   const apiKeyConfigured = useGroqSetupStore((s) => s.apiKeyConfigured);
   const installSteps = useGroqSetupStore((s) => s.installSteps);
@@ -202,20 +204,15 @@ export function GroqSetup({ variant = "default" }: GroqSetupProps = {}) {
           <AlertCircleIcon className="size-5 shrink-0 text-destructive" />
           <p className="font-medium text-sm">Groq setup error</p>
         </div>
-        {error && (
-          <p className="text-muted-foreground text-xs leading-relaxed">
-            {error}
-          </p>
-        )}
-        <Button
-          variant="outline"
-          size="sm"
-          className="gap-2"
-          onClick={() => void checkStatus()}
-        >
-          <RefreshCwIcon className="size-3.5" />
-          Retry
-        </Button>
+        <SetupErrorCallout
+          error={
+            setupError ??
+            error ??
+            "Couldn't check Groq — click Install or retry."
+          }
+          onRetry={() => void checkStatus()}
+          onInstall={() => void install()}
+        />
       </div>
     );
   }
@@ -248,7 +245,14 @@ export function GroqSetup({ variant = "default" }: GroqSetupProps = {}) {
               autoComplete="off"
             />
           </div>
-          {error && <p className="text-destructive text-xs">{error}</p>}
+          {(setupError || error) && (
+            <SetupErrorCallout
+              error={setupError ?? error ?? ""}
+              onRetry={() => {
+                if (apiKey.trim()) void verifyApiKey(apiKey);
+              }}
+            />
+          )}
           <Button
             type="submit"
             size="sm"
@@ -313,7 +317,14 @@ export function GroqSetup({ variant = "default" }: GroqSetupProps = {}) {
             autoComplete="off"
           />
         </div>
-        {error && <p className="text-destructive text-xs">{error}</p>}
+        {(setupError || error) && (
+          <SetupErrorCallout
+            error={setupError ?? error ?? ""}
+            onRetry={() => {
+              if (apiKey.trim()) void verifyApiKey(apiKey);
+            }}
+          />
+        )}
         <Button
           type="submit"
           size="sm"

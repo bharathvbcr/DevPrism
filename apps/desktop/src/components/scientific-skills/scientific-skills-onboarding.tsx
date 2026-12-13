@@ -1,6 +1,4 @@
 import { useCallback, useEffect, useRef, useState } from "react";
-import { invoke } from "@tauri-apps/api/core";
-import { listen } from "@tauri-apps/api/event";
 import { open } from "@tauri-apps/plugin-dialog";
 import { toast } from "sonner";
 import {
@@ -27,6 +25,15 @@ import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
 import { Separator } from "@/components/ui/separator";
 import { ScrollArea } from "@/components/ui/scroll-area";
+import { SetupErrorCallout } from "@/components/setup-error-callout";
+import { createLogger } from "@/lib/debug/logger";
+import { isTauri } from "@/lib/runtime/is-tauri";
+import {
+  invokeSetup,
+  listenSetup,
+  type SetupError,
+} from "@/lib/runtime/setup-client";
+import { createSetupError } from "@/lib/setup-error";
 import { cn } from "@/lib/utils";
 import {
   type SkillCategoryData,
@@ -35,6 +42,7 @@ import {
 } from "./skill-category-card";
 import { InstallProgress } from "./install-progress";
 
+const log = createLogger("scientific-skills");
 const STORAGE_KEY = "scientific-skills-installed";
 
 interface InstallResult {
@@ -73,7 +81,10 @@ export function ScientificSkillsOnboarding({
   const [installResult, setInstallResult] = useState<InstallResult | null>(
     null,
   );
-  const [error, setError] = useState<string | null>(null);
+  const [error, setError] = useState<SetupError | null>(null);
+  const [categoriesError, setCategoriesError] = useState<SetupError | null>(
+    null,
+  );
   const [status, setStatus] = useState<SkillsStatus | null>(null);
   const [installedSkills, setInstalledSkills] = useState<SkillInfo[]>([]);
   const [isUninstalling, setIsUninstalling] = useState(false);
@@ -94,51 +105,94 @@ export function ScientificSkillsOnboarding({
   }, []);
 
   useEffect(() => {
-    const unlisten = listen<string>("skills-install-log", (event) => {
-      installBackendLogSeenRef.current = true;
-      setInstallLogs((previous) => {
-        const last = previous[previous.length - 1];
-        if (last === event.payload) return previous;
-        return [...previous, event.payload];
-      });
+    let active = true;
+    let unlisten: (() => void) | undefined;
+    void listenSetup<string>(
+      "skills-install-log",
+      (event) => {
+        installBackendLogSeenRef.current = true;
+        setInstallLogs((previous) => {
+          const last = previous[previous.length - 1];
+          if (last === event.payload) return previous;
+          return [...previous, event.payload];
+        });
+      },
+      { logger: log },
+    ).then((fn) => {
+      if (active) {
+        unlisten = fn;
+      } else {
+        fn();
+      }
     });
 
     return () => {
-      unlisten.then((fn) => fn());
+      active = false;
+      unlisten?.();
     };
   }, []);
 
   // Skills are global Claude Code assets under ~/.claude/skills.
   const checkStatus = useCallback(async () => {
-    try {
-      const [gs, skills] = await Promise.all([
-        invoke<SkillsStatus>("check_skills_installed", {
-          projectPath: null,
-        }),
-        invoke<SkillInfo[]>("list_installed_skills", {
-          projectPath: null,
-        }),
-      ]);
-      setStatus(gs);
-      setInstalledSkills(skills);
-    } catch {
+    const [gsRes, skillsRes] = await Promise.all([
+      invokeSetup<SkillsStatus>(
+        "check_skills_installed",
+        { projectPath: null },
+        {
+          toolName: "Scientific Skills",
+          action: "check",
+          logger: log,
+        },
+      ),
+      invokeSetup<SkillInfo[]>(
+        "list_installed_skills",
+        { projectPath: null },
+        {
+          toolName: "Scientific Skills",
+          action: "load",
+          logger: log,
+        },
+      ),
+    ]);
+    if (!mountedRef.current) return;
+    if (gsRes.ok && skillsRes.ok) {
+      setStatus(gsRes.data);
+      setInstalledSkills(skillsRes.data);
+    } else {
       setStatus(null);
       setInstalledSkills([]);
     }
   }, []);
 
   useEffect(() => {
-    checkStatus();
+    void checkStatus();
   }, [checkStatus]);
 
-  useEffect(() => {
-    invoke<SkillCategoryData[]>("get_skill_categories")
-      .then((cats) => {
-        setCategories(cats);
-        if (cats.length > 0) setSelectedId(cats[0].id);
-      })
-      .catch(console.error);
+  const loadCategories = useCallback(async () => {
+    setCategoriesError(null);
+    const res = await invokeSetup<SkillCategoryData[]>(
+      "get_skill_categories",
+      undefined,
+      {
+        toolName: "Scientific Skills",
+        action: "load",
+        logger: log,
+      },
+    );
+    if (!mountedRef.current) return;
+    if (!res.ok) {
+      setCategories([]);
+      setCategoriesError(res.error);
+      return;
+    }
+    const cats = Array.isArray(res.data) ? res.data : [];
+    setCategories(cats);
+    if (cats.length > 0) setSelectedId((prev) => prev ?? cats[0].id);
   }, []);
+
+  useEffect(() => {
+    void loadCategories();
+  }, [loadCategories]);
 
   const knownSkillFolders = new Set(
     categories.flatMap((category) =>
@@ -202,15 +256,25 @@ export function ScientificSkillsOnboarding({
       await new Promise((resolve) => window.setTimeout(resolve, 150));
       if (!mountedRef.current) return;
 
-      const result = await invoke<InstallResult>(
+      const res = await invokeSetup<InstallResult>(
         "install_scientific_skills_global",
         {},
+        {
+          toolName: "Scientific Skills",
+          action: "install",
+          logger: log,
+        },
       );
       if (noBackendLogTimer !== undefined) {
         window.clearTimeout(noBackendLogTimer);
       }
       if (!mountedRef.current) return;
-      setInstallResult(result);
+      if (!res.ok) {
+        setError(res.error);
+        setIsInstalling(false);
+        return;
+      }
+      setInstallResult(res.data);
       setIsComplete(true);
       localStorage.setItem(STORAGE_KEY, "true");
       await checkStatus();
@@ -219,9 +283,14 @@ export function ScientificSkillsOnboarding({
         window.clearTimeout(noBackendLogTimer);
       }
       if (!mountedRef.current) return;
-      const message = String(e);
-      setInstallLogs((previous) => [...previous, message]);
-      setError(message);
+      setError(
+        createSetupError(e, {
+          toolName: "Scientific Skills",
+          action: "install",
+          logger: log,
+          command: "install_scientific_skills_global",
+        }),
+      );
       setIsInstalling(false);
     }
   }, [checkStatus]);
@@ -229,20 +298,33 @@ export function ScientificSkillsOnboarding({
   const handleUninstall = useCallback(async () => {
     setIsUninstalling(true);
     try {
-      await invoke("uninstall_scientific_skills", {
-        projectPath: null,
-      });
+      const res = await invokeSetup<void>(
+        "uninstall_scientific_skills",
+        { projectPath: null },
+        {
+          toolName: "Scientific Skills",
+          action: "manage",
+          logger: log,
+        },
+      );
+      if (!res.ok) {
+        setError(res.error);
+        return;
+      }
       await checkStatus();
-      const gsAfter = await invoke<SkillsStatus>("check_skills_installed", {
-        projectPath: null,
-      });
-      if (!gsAfter.installed) {
+      const gsAfter = await invokeSetup<SkillsStatus>(
+        "check_skills_installed",
+        { projectPath: null },
+        {
+          toolName: "Scientific Skills",
+          action: "check",
+          logger: log,
+        },
+      );
+      if (gsAfter.ok && !gsAfter.data.installed) {
         localStorage.removeItem(STORAGE_KEY);
       }
       toast.success("All skills uninstalled");
-    } catch (e) {
-      console.error("Failed to uninstall:", e);
-      setError(String(e));
     } finally {
       setIsUninstalling(false);
     }
@@ -251,6 +333,21 @@ export function ScientificSkillsOnboarding({
   const handleImportSkill = useCallback(async () => {
     setIsImporting(true);
     try {
+      if (!isTauri()) {
+        setError(
+          createSetupError(
+            new Error("Desktop file picker unavailable in browser preview."),
+            {
+              toolName: "Scientific Skills",
+              action: "manage",
+              logger: log,
+              isDesktopRuntime: false,
+              command: "import_skill_from_folder",
+            },
+          ),
+        );
+        return;
+      }
       const selectedFolder = await open({
         directory: true,
         multiple: false,
@@ -259,10 +356,21 @@ export function ScientificSkillsOnboarding({
 
       if (typeof selectedFolder !== "string") return;
 
-      const skills = await invoke<SkillInfo[]>("import_skill_from_folder", {
-        sourcePath: selectedFolder,
-      });
+      const res = await invokeSetup<SkillInfo[]>(
+        "import_skill_from_folder",
+        { sourcePath: selectedFolder },
+        {
+          toolName: "Scientific Skills",
+          action: "manage",
+          logger: log,
+        },
+      );
+      if (!res.ok) {
+        setError(res.error);
+        return;
+      }
 
+      const skills = res.data;
       localStorage.setItem(STORAGE_KEY, "true");
       await checkStatus();
       setSelectedId("imported");
@@ -273,7 +381,14 @@ export function ScientificSkillsOnboarding({
             : `${skills.length} skills imported`,
       });
     } catch (e) {
-      setError(String(e));
+      setError(
+        createSetupError(e, {
+          toolName: "Scientific Skills",
+          action: "manage",
+          logger: log,
+          command: "import_skill_from_folder",
+        }),
+      );
     } finally {
       setIsImporting(false);
     }
@@ -283,16 +398,24 @@ export function ScientificSkillsOnboarding({
     if (!deleteTarget) return;
     setDeletingSkillFolder(deleteTarget.folder);
     try {
-      await invoke("delete_installed_skill", {
-        skillFolder: deleteTarget.folder,
-      });
+      const res = await invokeSetup<void>(
+        "delete_installed_skill",
+        { skillFolder: deleteTarget.folder },
+        {
+          toolName: "Scientific Skills",
+          action: "manage",
+          logger: log,
+        },
+      );
+      if (!res.ok) {
+        setError(res.error);
+        return;
+      }
       toast.success("Skill deleted", {
         description: deleteTarget.name,
       });
       setDeleteTarget(null);
       await checkStatus();
-    } catch (e) {
-      setError(String(e));
     } finally {
       setDeletingSkillFolder(null);
     }
@@ -349,31 +472,18 @@ export function ScientificSkillsOnboarding({
           <InstallProgress
             isInstalling={isInstalling}
             isComplete={isComplete}
-            error={error}
+            error={error?.summary ?? null}
             logs={installLogs}
           />
 
           {error && (
-            <div className="flex items-start gap-2 rounded-lg border border-destructive/30 bg-destructive/5 p-3">
-              <AlertCircleIcon className="mt-0.5 size-4 shrink-0 text-destructive" />
-              <p className="text-muted-foreground text-xs leading-relaxed">
-                {error}
-              </p>
-            </div>
+            <SetupErrorCallout
+              error={error}
+              onRetry={() => void handleInstall()}
+            />
           )}
 
           <div className="flex justify-end gap-2 pt-2">
-            {error && (
-              <Button
-                variant="outline"
-                size="sm"
-                onClick={handleInstall}
-                className="gap-1.5"
-              >
-                <RefreshCwIcon className="size-3.5" />
-                Retry
-              </Button>
-            )}
             {(isComplete || error) && (
               <Button size="sm" onClick={onClose}>
                 {isComplete ? "Done" : "Close"}
@@ -404,18 +514,24 @@ export function ScientificSkillsOnboarding({
               <div className="min-w-0 flex-1">
                 <DialogTitle className="text-sm">Skills</DialogTitle>
                 <DialogDescription className="mt-0.5 text-xs">
-                  {totalSkills} skills across {displayCategories.length} groups
-                  - install curated scientific skills or import a local Claude
-                  skill. Curated set powered by{" "}
-                  <a
-                    href="https://github.com/K-Dense-AI/scientific-agent-skills"
-                    target="_blank"
-                    rel="noopener noreferrer"
-                    className="inline-flex items-center gap-0.5 underline decoration-border underline-offset-2 hover:text-foreground"
-                  >
-                    K-Dense
-                    <ExternalLinkIcon className="size-2.5" />
-                  </a>
+                  {categoriesError && displayCategories.length === 0 ? (
+                    "Scientific skill categories couldn't be loaded."
+                  ) : (
+                    <>
+                      {totalSkills} skills across {displayCategories.length}{" "}
+                      groups - install curated scientific skills or import a
+                      local Claude skill. Curated set powered by{" "}
+                      <a
+                        href="https://github.com/K-Dense-AI/scientific-agent-skills"
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        className="inline-flex items-center gap-0.5 underline decoration-border underline-offset-2 hover:text-foreground"
+                      >
+                        K-Dense
+                        <ExternalLinkIcon className="size-2.5" />
+                      </a>
+                    </>
+                  )}
                 </DialogDescription>
               </div>
               <div className="flex shrink-0 items-center gap-2">
@@ -474,59 +590,69 @@ export function ScientificSkillsOnboarding({
           </DialogHeader>
 
           {/* Body — sidebar + detail */}
-          <div className="flex flex-1 overflow-hidden">
-            {/* Category sidebar */}
-            <nav className="w-64 max-w-64 shrink-0 overflow-hidden border-border border-r">
-              <ScrollArea className="h-full w-full overflow-hidden [&_[data-slot=scroll-area-scrollbar]]:hidden">
-                <div className="box-border flex w-full min-w-0 flex-col gap-0.5 overflow-x-hidden p-2">
-                  {displayCategories.map((cat) => {
-                    const Icon = ICON_MAP[cat.icon] || FlaskConicalIcon;
-                    const isActive = selectedId === cat.id;
-                    return (
-                      <button
-                        key={cat.id}
-                        onClick={() => setSelectedId(cat.id)}
-                        aria-current={isActive ? "true" : undefined}
-                        className={cn(
-                          "box-border grid w-full min-w-0 max-w-full grid-cols-[1rem_minmax(0,1fr)] items-center gap-2.5 overflow-hidden rounded-lg px-3 py-2 text-left text-sm transition-colors",
-                          isActive
-                            ? "bg-accent font-medium text-accent-foreground"
-                            : "text-muted-foreground hover:bg-accent/50 hover:text-foreground",
-                        )}
-                        title={cat.name}
-                      >
-                        <Icon className="size-4 shrink-0" />
-                        <span className="block min-w-0 truncate">
-                          {cat.name}
-                        </span>
-                      </button>
-                    );
-                  })}
-                </div>
-              </ScrollArea>
-            </nav>
-
-            {/* Detail panel */}
-            <div className="flex flex-1 flex-col overflow-hidden">
-              {selected ? (
-                <ScrollArea className="flex-1">
-                  <div className="p-6">
-                    <CategoryDetail
-                      category={selected}
-                      isInstalled={isInstalled}
-                      installedSkillFolders={installedSkillFolders}
-                      deletingSkillFolder={deletingSkillFolder}
-                      onDeleteSkill={setDeleteTarget}
-                    />
+          {categoriesError && displayCategories.length === 0 ? (
+            <div className="flex flex-1 items-center justify-center p-6">
+              <SetupErrorCallout
+                error={categoriesError}
+                onRetry={() => void loadCategories()}
+                className="w-full max-w-md"
+              />
+            </div>
+          ) : (
+            <div className="flex flex-1 overflow-hidden">
+              {/* Category sidebar */}
+              <nav className="w-64 max-w-64 shrink-0 overflow-hidden border-border border-r">
+                <ScrollArea className="h-full w-full overflow-hidden [&_[data-slot=scroll-area-scrollbar]]:hidden">
+                  <div className="box-border flex w-full min-w-0 flex-col gap-0.5 overflow-x-hidden p-2">
+                    {displayCategories.map((cat) => {
+                      const Icon = ICON_MAP[cat.icon] || FlaskConicalIcon;
+                      const isActive = selectedId === cat.id;
+                      return (
+                        <button
+                          key={cat.id}
+                          onClick={() => setSelectedId(cat.id)}
+                          aria-current={isActive ? "true" : undefined}
+                          className={cn(
+                            "box-border grid w-full min-w-0 max-w-full grid-cols-[1rem_minmax(0,1fr)] items-center gap-2.5 overflow-hidden rounded-lg px-3 py-2 text-left text-sm transition-colors",
+                            isActive
+                              ? "bg-accent font-medium text-accent-foreground"
+                              : "text-muted-foreground hover:bg-accent/50 hover:text-foreground",
+                          )}
+                          title={cat.name}
+                        >
+                          <Icon className="size-4 shrink-0" />
+                          <span className="block min-w-0 truncate">
+                            {cat.name}
+                          </span>
+                        </button>
+                      );
+                    })}
                   </div>
                 </ScrollArea>
-              ) : (
-                <div className="flex flex-1 items-center justify-center text-muted-foreground text-sm">
-                  Select a category
-                </div>
-              )}
+              </nav>
+
+              {/* Detail panel */}
+              <div className="flex flex-1 flex-col overflow-hidden">
+                {selected ? (
+                  <ScrollArea className="flex-1">
+                    <div className="p-6">
+                      <CategoryDetail
+                        category={selected}
+                        isInstalled={isInstalled}
+                        installedSkillFolders={installedSkillFolders}
+                        deletingSkillFolder={deletingSkillFolder}
+                        onDeleteSkill={setDeleteTarget}
+                      />
+                    </div>
+                  </ScrollArea>
+                ) : (
+                  <div className="flex flex-1 items-center justify-center text-muted-foreground text-sm">
+                    Select a category
+                  </div>
+                )}
+              </div>
             </div>
-          </div>
+          )}
 
           {/* Footer */}
           <div className="flex shrink-0 items-center justify-between border-border border-t bg-muted/20 px-6 py-2.5">
@@ -660,7 +786,7 @@ function CategoryDetail({
   );
   const [skillContent, setSkillContent] = useState<string | null>(null);
   const [loadingContent, setLoadingContent] = useState(false);
-  const [fetchError, setFetchError] = useState<string | null>(null);
+  const [fetchError, setFetchError] = useState<SetupError | null>(null);
 
   // Reset when category changes
   useEffect(() => {
@@ -668,6 +794,33 @@ function CategoryDetail({
     setSkillContent(null);
     setFetchError(null);
   }, [category.id]);
+
+  const loadSkillContent = useCallback(async (skill: SkillEntryData) => {
+    setSkillContent(null);
+    setFetchError(null);
+    setLoadingContent(true);
+    try {
+      const res = await invokeSetup<string>(
+        "get_skill_content",
+        {
+          skillFolder: skill.folder,
+          projectPath: null,
+        },
+        {
+          toolName: "Scientific Skills",
+          action: "load",
+          logger: log,
+        },
+      );
+      if (!res.ok) {
+        setFetchError(res.error);
+        return;
+      }
+      setSkillContent(res.data);
+    } finally {
+      setLoadingContent(false);
+    }
+  }, []);
 
   const handleSkillClick = useCallback(
     async (skill: SkillEntryData) => {
@@ -678,22 +831,9 @@ function CategoryDetail({
         return;
       }
       setSelectedSkill(skill);
-      setSkillContent(null);
-      setFetchError(null);
-      setLoadingContent(true);
-      try {
-        const content = await invoke<string>("get_skill_content", {
-          skillFolder: skill.folder,
-          projectPath: null,
-        });
-        setSkillContent(content);
-      } catch (e) {
-        setFetchError(String(e));
-      } finally {
-        setLoadingContent(false);
-      }
+      await loadSkillContent(skill);
     },
-    [selectedSkill],
+    [loadSkillContent, selectedSkill],
   );
 
   // Viewing a specific skill
@@ -749,12 +889,10 @@ function CategoryDetail({
             Loading skill content…
           </div>
         ) : fetchError ? (
-          <div className="flex items-start gap-2 rounded-lg border border-destructive/30 bg-destructive/5 p-3">
-            <AlertCircleIcon className="mt-0.5 size-4 shrink-0 text-destructive" />
-            <p className="text-muted-foreground text-xs leading-relaxed">
-              {fetchError}
-            </p>
-          </div>
+          <SetupErrorCallout
+            error={fetchError}
+            onRetry={() => void loadSkillContent(selectedSkill)}
+          />
         ) : skillContent ? (
           <div className="whitespace-pre-wrap rounded-lg border border-border/60 bg-muted/30 p-4 font-mono text-foreground/80 text-xs leading-relaxed">
             {skillContent}

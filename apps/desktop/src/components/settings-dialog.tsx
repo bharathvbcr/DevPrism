@@ -6,9 +6,9 @@ import {
   useMemo,
   useState,
 } from "react";
-import { invoke } from "@tauri-apps/api/core";
-import { listen } from "@tauri-apps/api/event";
 import {
+  AlertTriangleIcon,
+  InfoIcon,
   SparklesIcon,
   CheckCircle2Icon,
   XCircleIcon,
@@ -30,10 +30,17 @@ import { useTheme } from "next-themes";
 import { PersonalizationSettings } from "./personalization-settings";
 import { SettingsAiFeatures } from "./settings-ai-features";
 import { SettingsToggleRow } from "@/components/settings-toggle-row";
+import { SetupErrorCallout } from "@/components/setup-error-callout";
+import { createLogger } from "@/lib/debug/logger";
+import { isTauri } from "@/lib/runtime/is-tauri";
+import {
+  invokeSetup,
+  listenSetup,
+  type SetupError,
+} from "@/lib/runtime/setup-client";
 import { useClaudeSetupStore } from "@/stores/claude-setup-store";
 import {
   getOllamaBaseUrl,
-  listOllamaModels,
   resolveOllamaCredential,
   type OllamaModelInfo,
 } from "@/lib/ollama";
@@ -147,6 +154,8 @@ const SETTINGS_NAV_BY_ID = Object.fromEntries(
   SETTINGS_NAV.map((item) => [item.id, item]),
 ) as Record<SettingsDetailSection, (typeof SETTINGS_NAV)[number]>;
 
+const settingsLog = createLogger("settings");
+
 interface SettingsDialogProps {
   open: boolean;
   appVersion: string;
@@ -194,9 +203,8 @@ export function SettingsDialog({ open, appVersion }: SettingsDialogProps) {
   >([]);
   const [settingsOllamaModelsLoading, setSettingsOllamaModelsLoading] =
     useState(false);
-  const [settingsOllamaModelsError, setSettingsOllamaModelsError] = useState<
-    string | null
-  >(null);
+  const [settingsOllamaModelsError, setSettingsOllamaModelsError] =
+    useState<SetupError | null>(null);
   const settingsOllamaBaseUrl = useMemo(
     () => getOllamaBaseUrl(resolveOllamaCredential(openAiCredentials, null)),
     [openAiCredentials],
@@ -249,17 +257,23 @@ export function SettingsDialog({ open, appVersion }: SettingsDialogProps) {
     let cancelled = false;
     setSettingsOllamaModelsLoading(true);
     setSettingsOllamaModelsError(null);
-    void listOllamaModels(settingsOllamaBaseUrl)
-      .then((models) => {
-        if (!cancelled) setSettingsOllamaModels(models);
-      })
-      .catch((err: unknown) => {
-        if (!cancelled) {
+    void invokeSetup<OllamaModelInfo[]>(
+      "list_ollama_models",
+      { baseUrl: settingsOllamaBaseUrl.trim() || null },
+      {
+        toolName: "Ollama",
+        action: "check",
+        logger: settingsLog,
+      },
+    )
+      .then((res) => {
+        if (cancelled) return;
+        if (!res.ok) {
           setSettingsOllamaModels([]);
-          setSettingsOllamaModelsError(
-            err instanceof Error ? err.message : String(err),
-          );
+          setSettingsOllamaModelsError(res.error);
+          return;
         }
+        setSettingsOllamaModels(Array.isArray(res.data) ? res.data : []);
       })
       .finally(() => {
         if (!cancelled) setSettingsOllamaModelsLoading(false);
@@ -283,13 +297,22 @@ export function SettingsDialog({ open, appVersion }: SettingsDialogProps) {
   const reloadSettingsOllamaModels = useCallback(() => {
     setSettingsOllamaModelsLoading(true);
     setSettingsOllamaModelsError(null);
-    void listOllamaModels(settingsOllamaBaseUrl)
-      .then((models) => setSettingsOllamaModels(models))
-      .catch((err: unknown) => {
-        setSettingsOllamaModels([]);
-        setSettingsOllamaModelsError(
-          err instanceof Error ? err.message : String(err),
-        );
+    void invokeSetup<OllamaModelInfo[]>(
+      "list_ollama_models",
+      { baseUrl: settingsOllamaBaseUrl.trim() || null },
+      {
+        toolName: "Ollama",
+        action: "check",
+        logger: settingsLog,
+      },
+    )
+      .then((res) => {
+        if (!res.ok) {
+          setSettingsOllamaModels([]);
+          setSettingsOllamaModelsError(res.error);
+          return;
+        }
+        setSettingsOllamaModels(Array.isArray(res.data) ? res.data : []);
       })
       .finally(() => setSettingsOllamaModelsLoading(false));
     void refreshSettingsOllamaStatus();
@@ -418,9 +441,14 @@ export function SettingsDialog({ open, appVersion }: SettingsDialogProps) {
                           : undefined
                       }
                       error={
-                        !settingsOllamaModelsLoading
-                          ? settingsOllamaModelsError
-                          : undefined
+                        !settingsOllamaModelsLoading &&
+                        settingsOllamaModelsError ? (
+                          <SetupErrorCallout
+                            error={settingsOllamaModelsError}
+                            onRetry={reloadSettingsOllamaModels}
+                            className="mt-1"
+                          />
+                        ) : undefined
                       }
                     >
                       {(fieldProps) => (
@@ -912,37 +940,62 @@ function EnvironmentStatus({ appVersion }: { appVersion: string }) {
   const uvStatus = useUvSetupStore((s) => s.status);
   const uvVersion = useUvSetupStore((s) => s.version);
   const uvInstalling = useUvSetupStore((s) => s.isInstalling);
+  const uvError = useUvSetupStore((s) => s.error);
+  const uvSetupError = useUvSetupStore((s) => s.setupError);
   const checkUv = useUvSetupStore((s) => s.checkStatus);
   const installUv = useUvSetupStore((s) => s.install);
   const _finishUvInstall = useUvSetupStore((s) => s._finishInstall);
 
+  const isDesktopRuntime = isTauri();
   const [skillsStatus, setSkillsStatus] = useState<SkillsStatus | null>(null);
+  const [skillsError, setSkillsError] = useState<SetupError | null>(null);
   const [skillsInstalling, _setSkillsInstalling] = useState(false);
   const [showSkillsOnboarding, setShowSkillsOnboarding] = useState(false);
 
   const checkSkills = useCallback(async () => {
-    try {
-      const gs = await invoke<SkillsStatus>("check_skills_installed", {
-        projectPath: null,
-      });
-      setSkillsStatus(gs);
-    } catch {
-      // ignore
+    const res = await invokeSetup<SkillsStatus>(
+      "check_skills_installed",
+      { projectPath: null },
+      {
+        toolName: "Scientific Skills",
+        action: "check",
+        logger: settingsLog,
+      },
+    );
+    if (!res.ok) {
+      setSkillsStatus(null);
+      setSkillsError(res.error.desktopUnavailable ? null : res.error);
+      return;
     }
+    setSkillsStatus(res.data);
+    setSkillsError(null);
   }, []);
 
   useEffect(() => {
-    checkUv();
-    checkSkills();
+    void checkUv();
+    void checkSkills();
   }, [checkUv, checkSkills]);
 
   // Listen for uv install completion
   useEffect(() => {
-    const unlisten = listen<boolean>("uv-install-complete", (event) => {
-      _finishUvInstall(event.payload);
+    let active = true;
+    let unlisten: (() => void) | undefined;
+    void listenSetup<boolean>(
+      "uv-install-complete",
+      (event) => {
+        _finishUvInstall(event.payload);
+      },
+      { logger: settingsLog },
+    ).then((fn) => {
+      if (active) {
+        unlisten = fn;
+      } else {
+        fn();
+      }
     });
     return () => {
-      unlisten.then((fn) => fn());
+      active = false;
+      unlisten?.();
     };
   }, [_finishUvInstall]);
 
@@ -961,12 +1014,27 @@ function EnvironmentStatus({ appVersion }: { appVersion: string }) {
     }
   }, [showSkillsOnboarding, OnboardingComponent]);
 
+  const uvHasError = uvStatus === "error" && !uvInstalling;
+  const skillsHasError = Boolean(skillsError) && !skillsInstalling;
+
   return (
     <>
+      {!isDesktopRuntime && (
+        <div className="flex items-center gap-2.5 border-border/60 border-b bg-muted/30 px-5 py-2.5 text-muted-foreground text-xs">
+          <InfoIcon className="size-3.5 shrink-0 text-muted-foreground" />
+          <span>
+            Running in browser preview. Local Python, skills, and version checks
+            require the DevPrism desktop app.
+          </span>
+        </div>
+      )}
+
       <div className="divide-y divide-border/60">
         {/* Python (uv) */}
         <StatusRow
-          ok={uvStatus === "ready"}
+          status={
+            uvStatus === "ready" ? "ok" : uvHasError ? "error" : "neutral"
+          }
           label="Python (uv)"
           detail={
             uvInstalling
@@ -975,8 +1043,11 @@ function EnvironmentStatus({ appVersion }: { appVersion: string }) {
                 ? (uvVersion ?? "Installed")
                 : uvStatus === "checking"
                   ? "Checking..."
-                  : "Not installed"
+                  : uvHasError
+                    ? "Check failed"
+                    : "Not installed"
           }
+          detailTone={uvHasError ? "error" : "default"}
           action={
             uvStatus === "not-installed" && !uvInstalling
               ? { label: "Install", onClick: installUv }
@@ -984,34 +1055,73 @@ function EnvironmentStatus({ appVersion }: { appVersion: string }) {
                 ? { label: "Installing...", loading: true }
                 : undefined
           }
+          footer={
+            uvHasError ? (
+              <SetupErrorCallout
+                error={
+                  uvSetupError ??
+                  uvError ??
+                  "Couldn't check Python (uv) — click Install or retry."
+                }
+                onRetry={() => void checkUv()}
+                onInstall={() => void installUv()}
+              />
+            ) : undefined
+          }
         />
 
         {/* Scientific Skills */}
         <StatusRow
-          ok={!!skillsStatus?.installed}
+          status={
+            skillsStatus?.installed
+              ? "ok"
+              : skillsHasError
+                ? "error"
+                : "neutral"
+          }
           label="Scientific Skills"
           detail={
             skillsInstalling
               ? "Installing..."
               : skillsStatus?.installed
                 ? `${skillsStatus.skill_count} skills`
-                : "Not installed"
+                : skillsHasError
+                  ? "Check failed"
+                  : "Not installed"
           }
+          detailTone={skillsHasError ? "error" : "default"}
           action={
             skillsInstalling
               ? { label: "Installing...", loading: true }
-              : {
-                  label: skillsStatus?.installed ? "Manage" : "Install",
-                  onClick: () => setShowSkillsOnboarding(true),
-                  icon: skillsStatus?.installed ? "settings" : "download",
-                }
+              : skillsHasError
+                ? undefined
+                : {
+                    label: skillsStatus?.installed ? "Manage" : "Install",
+                    onClick: () => setShowSkillsOnboarding(true),
+                    icon: skillsStatus?.installed ? "settings" : "download",
+                  }
+          }
+          footer={
+            skillsHasError && skillsError ? (
+              <SetupErrorCallout
+                error={skillsError}
+                onRetry={() => void checkSkills()}
+                onInstall={() => setShowSkillsOnboarding(true)}
+              />
+            ) : undefined
           }
         />
 
         <StatusRow
-          ok={true}
+          status={appVersion ? "ok" : "info"}
           label="DevPrism"
-          detail={appVersion ? `v${appVersion}` : "Checking..."}
+          detail={
+            appVersion
+              ? `v${appVersion}`
+              : isDesktopRuntime
+                ? "Version unavailable"
+                : "Browser preview"
+          }
         />
 
         <UpdateStatusRow />
@@ -1021,7 +1131,7 @@ function EnvironmentStatus({ appVersion }: { appVersion: string }) {
         <OnboardingComponent
           onClose={() => {
             setShowSkillsOnboarding(false);
-            checkSkills();
+            void checkSkills();
           }}
         />
       )}
@@ -1031,69 +1141,96 @@ function EnvironmentStatus({ appVersion }: { appVersion: string }) {
 
 function StatusRow({
   ok,
+  status,
   label,
   detail,
+  detailTone = "default",
   action,
+  footer,
 }: {
-  ok: boolean;
+  ok?: boolean;
+  status?: "ok" | "neutral" | "error" | "info";
   label: string;
   detail: string;
+  detailTone?: "default" | "error";
   action?: {
     label: string;
     onClick?: () => void;
     loading?: boolean;
     icon?: "download" | "key" | "settings";
   };
+  footer?: ReactNode;
 }) {
+  const resolvedStatus = status ?? (ok ? "ok" : "neutral");
+
   return (
-    <div className="flex min-h-12 min-w-0 items-center gap-3 px-4 py-3">
-      <div
-        className={cn(
-          "flex size-7 shrink-0 items-center justify-center rounded-md border",
-          ok
-            ? "border-success/20 bg-success/10 text-success"
-            : "border-border/70 bg-muted/30 text-muted-foreground",
-        )}
-      >
-        {ok ? (
-          <CheckCircle2Icon className="size-3.5" />
-        ) : (
-          <XCircleIcon className="size-3.5" />
-        )}
-      </div>
-      <div className="flex min-w-0 flex-1 items-baseline gap-3">
-        <span
+    <div className="px-4 py-3">
+      <div className="flex min-h-7 min-w-0 items-center gap-3">
+        <div
           className={cn(
-            "w-32 shrink-0 truncate font-medium text-sm",
-            ok ? "text-foreground" : "text-muted-foreground",
+            "flex size-7 shrink-0 items-center justify-center rounded-md border",
+            resolvedStatus === "ok" &&
+              "border-success/20 bg-success/10 text-success",
+            resolvedStatus === "error" &&
+              "border-destructive/30 bg-destructive/5 text-destructive-tint-foreground",
+            (resolvedStatus === "neutral" || resolvedStatus === "info") &&
+              "border-border/70 bg-muted/30 text-muted-foreground",
           )}
         >
-          {label}
-        </span>
-        <span className="min-w-0 flex-1 truncate text-muted-foreground text-xs">
-          {detail}
-        </span>
-      </div>
-      {action && (
-        <Button
-          variant="ghost"
-          size="sm"
-          className="h-7 shrink-0 rounded-md px-2.5 text-xs"
-          onClick={action.onClick}
-          disabled={action.loading}
-        >
-          {action.loading ? (
-            <Loader2Icon className="mr-1 size-3 animate-spin" />
-          ) : action.icon === "key" ? (
-            <KeyRoundIcon className="mr-1 size-3" />
-          ) : action.icon === "settings" ? (
-            <SettingsIcon className="mr-1 size-3" />
+          {resolvedStatus === "ok" ? (
+            <CheckCircle2Icon className="size-3.5" />
+          ) : resolvedStatus === "error" ? (
+            <AlertTriangleIcon className="size-3.5" />
+          ) : resolvedStatus === "info" ? (
+            <InfoIcon className="size-3.5" />
           ) : (
-            <DownloadIcon className="mr-1 size-3" />
+            <XCircleIcon className="size-3.5" />
           )}
-          {action.label}
-        </Button>
-      )}
+        </div>
+        <div className="flex min-w-0 flex-1 items-baseline gap-3">
+          <span
+            className={cn(
+              "w-32 shrink-0 truncate font-medium text-sm",
+              resolvedStatus === "neutral"
+                ? "text-muted-foreground"
+                : "text-foreground",
+            )}
+          >
+            {label}
+          </span>
+          <span
+            className={cn(
+              "min-w-0 flex-1 truncate text-xs",
+              detailTone === "error"
+                ? "font-medium text-destructive"
+                : "text-muted-foreground",
+            )}
+          >
+            {detail}
+          </span>
+        </div>
+        {action && (
+          <Button
+            variant="ghost"
+            size="sm"
+            className="h-7 shrink-0 rounded-md px-2.5 text-xs"
+            onClick={action.onClick}
+            disabled={action.loading}
+          >
+            {action.loading ? (
+              <Loader2Icon className="mr-1 size-3 animate-spin" />
+            ) : action.icon === "key" ? (
+              <KeyRoundIcon className="mr-1 size-3" />
+            ) : action.icon === "settings" ? (
+              <SettingsIcon className="mr-1 size-3" />
+            ) : (
+              <DownloadIcon className="mr-1 size-3" />
+            )}
+            {action.label}
+          </Button>
+        )}
+      </div>
+      {footer && <div className="mt-2.5 pl-10">{footer}</div>}
     </div>
   );
 }

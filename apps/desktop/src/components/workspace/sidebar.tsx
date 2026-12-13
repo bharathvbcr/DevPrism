@@ -89,7 +89,6 @@ import {
 } from "@/components/workspace/comments-panel";
 import { useCommentsStore } from "@/stores/comments-store";
 import { Button } from "@/components/ui/button";
-import { InlineBanner } from "@/components/ui/inline-banner";
 import {
   Dialog,
   DialogContent,
@@ -137,6 +136,9 @@ import { open as openDialog } from "@tauri-apps/plugin-dialog";
 import { getCurrentWebview } from "@tauri-apps/api/webview";
 import { useUvSetupStore } from "@/stores/uv-setup-store";
 import { UvSetupDialog } from "@/components/uv-setup";
+import { SetupErrorCallout } from "@/components/setup-error-callout";
+import { invokeSetup, type SetupError } from "@/lib/runtime/setup-client";
+import { createSetupError } from "@/lib/setup-error";
 import { triggerForwardSync } from "@/lib/forward-sync";
 import { createLogger } from "@/lib/debug/logger";
 
@@ -3060,9 +3062,12 @@ function DevPrismSkillsDialog({
 }) {
   const [installing, setInstalling] = useState(false);
   const [creating, setCreating] = useState(false);
-  const [skillsDialogError, setSkillsDialogError] = useState<string | null>(
+  const [skillsDialogError, setSkillsDialogError] = useState<SetupError | null>(
     null,
   );
+  const [lastFailedSkillsAction, setLastFailedSkillsAction] = useState<
+    "install" | "create" | "markdown" | null
+  >(null);
   const [name, setName] = useState("");
   const [description, setDescription] = useState("");
   const [instructions, setInstructions] = useState("");
@@ -3107,6 +3112,7 @@ function DevPrismSkillsDialog({
     if (!open) {
       setName("");
       setSkillsDialogError(null);
+      setLastFailedSkillsAction(null);
       setDescription("");
       setInstructions("");
       setMdDescription("");
@@ -3137,21 +3143,37 @@ function DevPrismSkillsDialog({
 
   const handleInstallBundled = async () => {
     if (!projectPath) {
-      setSkillsDialogError("Open a project first.");
+      setSkillsDialogError({
+        summary: "Open a project first.",
+        recommendedAction: "retry",
+        technicalDetail: "",
+      });
+      setLastFailedSkillsAction(null);
       return;
     }
     setInstalling(true);
     setSkillsDialogError(null);
+    setLastFailedSkillsAction(null);
     try {
-      const installed = await invoke<unknown[]>("install_bundled_skills", {
-        projectPath,
-      });
+      const res = await invokeSetup<unknown[]>(
+        "install_bundled_skills",
+        { projectPath },
+        {
+          toolName: "DevPrism skills",
+          action: "install",
+          logger: log,
+        },
+      );
+      if (!res.ok) {
+        setSkillsDialogError(res.error);
+        setLastFailedSkillsAction("install");
+        return;
+      }
+      const installed = res.data;
       const count = Array.isArray(installed) ? installed.length : 0;
       toast.success(
         `Installed ${count} DevPrism skill${count === 1 ? "" : "s"}.`,
       );
-    } catch (err) {
-      setSkillsDialogError(`Failed to install skills: ${String(err)}`);
     } finally {
       setInstalling(false);
     }
@@ -3159,25 +3181,42 @@ function DevPrismSkillsDialog({
 
   const handleCreate = async () => {
     if (!projectPath) {
-      setSkillsDialogError("Open a project first.");
+      setSkillsDialogError({
+        summary: "Open a project first.",
+        recommendedAction: "retry",
+        technicalDetail: "",
+      });
+      setLastFailedSkillsAction(null);
       return;
     }
     if (!skillSlug || !description.trim()) return;
     setCreating(true);
     setSkillsDialogError(null);
+    setLastFailedSkillsAction(null);
     try {
-      await invoke("create_custom_skill", {
-        projectPath,
-        name: name.trim(),
-        description: description.trim(),
-        instructions: instructions.trim(),
-      });
+      const res = await invokeSetup<void>(
+        "create_custom_skill",
+        {
+          projectPath,
+          name: name.trim(),
+          description: description.trim(),
+          instructions: instructions.trim(),
+        },
+        {
+          toolName: "DevPrism skills",
+          action: "manage",
+          logger: log,
+        },
+      );
+      if (!res.ok) {
+        setSkillsDialogError(res.error);
+        setLastFailedSkillsAction("create");
+        return;
+      }
       toast.success(`Created skill "${name.trim()}".`);
       setName("");
       setDescription("");
       setInstructions("");
-    } catch (err) {
-      setSkillsDialogError(`Failed to create skill: ${String(err)}`);
     } finally {
       setCreating(false);
     }
@@ -3185,30 +3224,67 @@ function DevPrismSkillsDialog({
 
   const handleAddFromMarkdown = async () => {
     if (!projectPath) {
-      setSkillsDialogError("Open a project first.");
+      setSkillsDialogError({
+        summary: "Open a project first.",
+        recommendedAction: "retry",
+        technicalDetail: "",
+      });
+      setLastFailedSkillsAction(null);
       return;
     }
     const file = mdFiles.find((f) => f.id === mdFileId);
     if (!file || !mdSlug) return;
     setAddingMd(true);
     setSkillsDialogError(null);
+    setLastFailedSkillsAction(null);
     try {
       // Prefer the in-memory content (reflects unsaved edits); fall back to disk
       // for large files whose content wasn't auto-loaded.
       const content =
         file.content ?? (await readTexFileContent(file.absolutePath));
-      await invoke("create_skill_from_markdown", {
-        projectPath,
-        name: mdName.trim(),
-        description: mdDescription.trim(),
-        content: content ?? "",
-      });
+      const res = await invokeSetup<void>(
+        "create_skill_from_markdown",
+        {
+          projectPath,
+          name: mdName.trim(),
+          description: mdDescription.trim(),
+          content: content ?? "",
+        },
+        {
+          toolName: "DevPrism skills",
+          action: "manage",
+          logger: log,
+        },
+      );
+      if (!res.ok) {
+        setSkillsDialogError(res.error);
+        setLastFailedSkillsAction("markdown");
+        return;
+      }
       toast.success(`Added "${mdName.trim()}" as a skill.`);
       setMdDescription("");
     } catch (err) {
-      setSkillsDialogError(`Failed to add skill: ${String(err)}`);
+      setSkillsDialogError(
+        createSetupError(err, {
+          toolName: "DevPrism skills",
+          action: "manage",
+          logger: log,
+          command: "create_skill_from_markdown",
+        }),
+      );
+      setLastFailedSkillsAction("markdown");
     } finally {
       setAddingMd(false);
+    }
+  };
+
+  const handleRetrySkillsAction = () => {
+    if (lastFailedSkillsAction === "install") {
+      void handleInstallBundled();
+    } else if (lastFailedSkillsAction === "create") {
+      void handleCreate();
+    } else if (lastFailedSkillsAction === "markdown") {
+      void handleAddFromMarkdown();
     }
   };
 
@@ -3230,11 +3306,15 @@ function DevPrismSkillsDialog({
         )}
 
         {skillsDialogError && (
-          <InlineBanner
-            kind="error"
-            title="Skills action failed"
-            message={skillsDialogError}
-            onDismiss={() => setSkillsDialogError(null)}
+          <SetupErrorCallout
+            error={skillsDialogError}
+            onRetry={
+              lastFailedSkillsAction ? handleRetrySkillsAction : undefined
+            }
+            onDismiss={() => {
+              setSkillsDialogError(null);
+              setLastFailedSkillsAction(null);
+            }}
           />
         )}
 

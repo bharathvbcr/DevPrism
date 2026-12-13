@@ -1,6 +1,14 @@
 import { create } from "zustand";
-import { invoke } from "@tauri-apps/api/core";
-import { listen, type UnlistenFn } from "@tauri-apps/api/event";
+import type { UnlistenFn } from "@tauri-apps/api/event";
+import { createLogger } from "@/lib/debug/logger";
+import {
+  invokeSetup,
+  listenSetup,
+  type SetupError,
+} from "@/lib/runtime/setup-client";
+import { createSetupError } from "@/lib/setup-error";
+
+const log = createLogger("cursor-setup");
 
 interface CursorCliStatus {
   installed: boolean;
@@ -30,6 +38,7 @@ interface CursorSetupState {
   isLoggingIn: boolean;
   isSavingApiKey: boolean;
   error: string | null;
+  setupError: SetupError | null;
   version: string | null;
   installSteps: StepInfo[];
   installLogs: string[];
@@ -41,7 +50,7 @@ interface CursorSetupState {
   toggleInstallLogs: () => void;
   _appendInstallLog: (line: string) => void;
   _advanceInstallStep: (stepId: string) => void;
-  _failCurrentStep: (error: string) => void;
+  _failCurrentStep: (error: SetupError) => void;
   _finishInstall: (success: boolean) => void;
 }
 
@@ -59,35 +68,65 @@ export const useCursorSetupStore = create<CursorSetupState>((set, get) => ({
   isLoggingIn: false,
   isSavingApiKey: false,
   error: null,
+  setupError: null,
   version: null,
   installSteps: INSTALL_STEPS.map((s) => ({ ...s })),
   installLogs: [],
   installLogsVisible: false,
 
   checkStatus: async () => {
-    set({ status: "checking", error: null });
-    try {
-      const result = await invoke<CursorCliStatus>("check_cursor_cli_status");
-      set({
-        version: result.version,
-        status: result.authenticated
-          ? "ready"
-          : result.installed
-            ? "not-authenticated"
-            : "not-installed",
-      });
-    } catch (err: unknown) {
+    set({ status: "checking", error: null, setupError: null });
+    const res = await invokeSetup<CursorCliStatus>(
+      "check_cursor_cli_status",
+      undefined,
+      {
+        toolName: "Cursor CLI",
+        action: "check",
+        logger: log,
+      },
+    );
+    if (!res.ok) {
       set({
         status: "error",
-        error: err instanceof Error ? err.message : String(err),
+        error: res.error.summary,
+        setupError: res.error,
       });
+      return;
     }
+
+    const result = res.data;
+    if (!result || typeof result !== "object") {
+      const setupError = createSetupError(
+        new TypeError("Invalid Cursor CLI status response"),
+        {
+          toolName: "Cursor CLI",
+          action: "check",
+          logger: log,
+          command: "check_cursor_cli_status",
+        },
+      );
+      set({
+        status: "error",
+        error: setupError.summary,
+        setupError,
+      });
+      return;
+    }
+    set({
+      version: result.version,
+      status: result.authenticated
+        ? "ready"
+        : result.installed
+          ? "not-authenticated"
+          : "not-installed",
+    });
   },
 
   install: async () => {
     set({
       isInstalling: true,
       error: null,
+      setupError: null,
       installLogs: [],
       installSteps: INSTALL_STEPS.map((s) => ({ ...s })),
     });
@@ -95,50 +134,72 @@ export const useCursorSetupStore = create<CursorSetupState>((set, get) => ({
 
     let unlisten: UnlistenFn | undefined;
     try {
-      unlisten = await listen<string>("install-output", (event) => {
-        get()._appendInstallLog(event.payload);
+      unlisten = await listenSetup<string>(
+        "install-output",
+        (event) => {
+          get()._appendInstallLog(event.payload);
+        },
+        { logger: log },
+      );
+      const res = await invokeSetup<void>("install_cursor_cli", undefined, {
+        toolName: "Cursor CLI",
+        action: "install",
+        logger: log,
       });
-      await invoke("install_cursor_cli");
+      if (!res.ok) {
+        get()._failCurrentStep(res.error);
+        get()._finishInstall(false);
+        return;
+      }
       get()._advanceInstallStep("verifying");
       await get().checkStatus();
       get()._finishInstall(true);
-    } catch (err: unknown) {
-      const message = err instanceof Error ? err.message : String(err);
-      get()._failCurrentStep(message);
-      get()._finishInstall(false);
     } finally {
       unlisten?.();
     }
   },
 
   login: async () => {
-    set({ isLoggingIn: true, error: null });
-    try {
-      await invoke("login_cursor_cli");
-      await get().checkStatus();
-      set({ isLoggingIn: false });
-    } catch (err: unknown) {
+    set({ isLoggingIn: true, error: null, setupError: null });
+    const res = await invokeSetup<void>("login_cursor_cli", undefined, {
+      toolName: "Cursor CLI",
+      action: "login",
+      logger: log,
+    });
+    if (!res.ok) {
       set({
         isLoggingIn: false,
-        error: err instanceof Error ? err.message : String(err),
+        error: res.error.summary,
+        setupError: res.error,
       });
+      return;
     }
+    await get().checkStatus();
+    set({ isLoggingIn: false });
   },
 
   saveApiKey: async (apiKey) => {
-    set({ isSavingApiKey: true, error: null });
-    try {
-      await invoke("save_cursor_api_key", { apiKey });
-      await get().checkStatus();
-      set({ isSavingApiKey: false });
-      return true;
-    } catch (err: unknown) {
+    set({ isSavingApiKey: true, error: null, setupError: null });
+    const res = await invokeSetup<void>(
+      "save_cursor_api_key",
+      { apiKey },
+      {
+        toolName: "Cursor CLI",
+        action: "verify",
+        logger: log,
+      },
+    );
+    if (!res.ok) {
       set({
         isSavingApiKey: false,
-        error: err instanceof Error ? err.message : String(err),
+        error: res.error.summary,
+        setupError: res.error,
       });
       return false;
     }
+    await get().checkStatus();
+    set({ isSavingApiKey: false });
+    return true;
   },
 
   toggleInstallLogs: () =>
@@ -160,7 +221,8 @@ export const useCursorSetupStore = create<CursorSetupState>((set, get) => ({
 
   _failCurrentStep: (error) =>
     set((s) => ({
-      error,
+      error: error.summary,
+      setupError: error,
       installSteps: s.installSteps.map((step) =>
         step.status === "active" ? { ...step, status: "error" as const } : step,
       ),

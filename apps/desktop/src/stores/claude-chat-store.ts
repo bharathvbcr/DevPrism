@@ -34,6 +34,7 @@ import { buildCompileStateContext } from "@/lib/latex-compiler";
 import { buildBibliographyContext } from "@/lib/bibliography-context";
 import { resolveNativeChatOnlyFlag } from "@/lib/native-chat-mode";
 import { openChatDrawer } from "@/lib/chat-drawer-events";
+import { waitForClaudeEventsReady } from "@/hooks/use-claude-events";
 import { markStreamingDeltaMessages } from "@/lib/chat-message-display";
 import { usePersonalizationStore } from "./personalization-store";
 
@@ -1437,6 +1438,10 @@ export const useClaudeChatStore = create<ClaudeChatState>()((set, get) => ({
     }, PREP_HEARTBEAT_MS);
 
     try {
+      // Ensure workspace stream listeners have finished registering before
+      // starting a backend stream so early output chunks are never dropped.
+      await waitForClaudeEventsReady();
+
       // Flush unsaved edits to disk so Claude reads the latest content
       if (docState.files.some((f) => f.isDirty)) {
         log.debug("saving dirty files...");

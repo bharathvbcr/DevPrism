@@ -38,6 +38,7 @@ import {
   resolveTexRoot,
 } from "@/stores/document-store";
 import { useClaudeChatStore } from "@/stores/claude-chat-store";
+import { openChatDrawer } from "@/lib/chat-drawer-events";
 import {
   inlineEditChatPrompt,
   runInlineEdit,
@@ -1518,8 +1519,10 @@ export function PdfPreview() {
         selectedText: `[Captured region from PDF page ${result.pageNumber}]`,
         imageDataUrl: result.dataUrl,
       });
+      openChatDrawer({ focusComposer: true });
     } catch (err) {
       log.error("Capture failed to save", { error: String(err) });
+      toast.error("Failed to save captured PDF region");
     }
   };
 

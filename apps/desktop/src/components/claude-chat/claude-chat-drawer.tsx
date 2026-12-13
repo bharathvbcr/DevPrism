@@ -1,4 +1,10 @@
-import { useRef, useState, useCallback, useEffect } from "react";
+import {
+  useRef,
+  useState,
+  useCallback,
+  useEffect,
+  useLayoutEffect,
+} from "react";
 import {
   ChevronDownIcon,
   Maximize2Icon,
@@ -18,7 +24,6 @@ import {
   type ChatDrawerOpenDetail,
 } from "@/lib/chat-drawer-events";
 import { useClaudeChatStore } from "@/stores/claude-chat-store";
-import { useClaudeEvents } from "@/hooks/use-claude-events";
 import { ChatMessages } from "./chat-messages";
 import { ChatComposer } from "./chat-composer";
 import { ChatTabBar, handleChatTabShortcut } from "./chat-tab-bar";
@@ -81,16 +86,19 @@ export function DrawerResizeHandle({
 
 export interface ClaudeChatDrawerProps {
   isDocked?: boolean;
+  isOpen?: boolean;
+  onOpenChange?: (open: boolean) => void;
+  focusComposerRequest?: number;
   onClose?: () => void;
 }
 
 export function ClaudeChatDrawer({
   isDocked = false,
+  isOpen: controlledIsOpen,
+  onOpenChange,
+  focusComposerRequest,
   onClose,
 }: ClaudeChatDrawerProps = {}) {
-  // Initialize event listeners for Claude streaming
-  useClaudeEvents();
-
   const anyStreaming = useClaudeChatStore((s) =>
     s.tabs.some((t) => t.isStreaming),
   );
@@ -108,7 +116,15 @@ export function ClaudeChatDrawer({
     void retryLastPrompt();
   }, [error, retryLastPrompt]);
 
-  const [isOpen, setIsOpen] = useState(false);
+  const isControlled =
+    controlledIsOpen !== undefined || onOpenChange !== undefined;
+  const [internalIsOpen, setInternalIsOpen] = useState(false);
+  const effectiveIsOpen =
+    controlledIsOpen !== undefined
+      ? controlledIsOpen
+      : isDocked
+        ? true
+        : internalIsOpen;
   const [isExpanded, setIsExpanded] = useState(false);
   const [height, setHeight] = useState(DEFAULT_HEIGHT);
   const [isDragging, setIsDragging] = useState(false);
@@ -116,17 +132,19 @@ export function ClaudeChatDrawer({
   const containerRef = useRef<HTMLDivElement>(null);
   const panelRef = useRef<HTMLElement>(null);
   const focusReturnRef = useRef<HTMLElement | null>(null);
+  const prevEffectiveOpenRef = useRef(false);
   const hasDraggedRef = useRef(false);
   const heightRef = useRef(height);
   heightRef.current = height;
 
   const pendingAttachments = useClaudeChatStore((s) => s.pendingAttachments);
 
-  // Auto-open when streaming starts or a new attachment is added
+  // Auto-open floating drawer when streaming starts or a new attachment is added
   useEffect(() => {
+    if (isDocked || isControlled) return;
     const shouldOpen = anyStreaming || pendingAttachments.length > 0;
-    if (shouldOpen && !isOpen) {
-      setIsOpen(true);
+    if (shouldOpen && !internalIsOpen) {
+      setInternalIsOpen(true);
       const maxHeight = Math.max(
         MIN_HEIGHT,
         (containerSize.height || window.innerHeight) * 0.5,
@@ -138,7 +156,14 @@ export function ClaudeChatDrawer({
         panelRef.current.style.height = `${nextHeight}px`;
       }
     }
-  }, [anyStreaming, isOpen, pendingAttachments]);
+  }, [
+    anyStreaming,
+    containerSize.height,
+    internalIsOpen,
+    isControlled,
+    isDocked,
+    pendingAttachments,
+  ]);
 
   // Track the editor pane size so the drawer stays scoped to that panel.
   useEffect(() => {
@@ -158,48 +183,83 @@ export function ClaudeChatDrawer({
     return () => resizeObserver.disconnect();
   }, []);
 
+  const captureReturnFocus = useCallback(() => {
+    const el = document.activeElement as HTMLElement | null;
+    if (
+      el &&
+      el !== document.body &&
+      !containerRef.current?.contains(el) &&
+      !panelRef.current?.contains(el)
+    ) {
+      focusReturnRef.current = el;
+    }
+  }, []);
+
   const restoreFocus = useCallback(() => {
+    const el = focusReturnRef.current;
+    focusReturnRef.current = null;
+    if (!el) return;
     requestAnimationFrame(() => {
-      const el = focusReturnRef.current;
-      if (el?.isConnected) el.focus({ preventScroll: true });
-      focusReturnRef.current = null;
+      if (el.isConnected) el.focus({ preventScroll: true });
     });
   }, []);
 
-  const openDrawer = useCallback((options?: ChatDrawerOpenDetail) => {
-    const el = document.activeElement as HTMLElement | null;
-    if (el && el !== document.body && !containerRef.current?.contains(el)) {
-      focusReturnRef.current = el;
+  // Capture the previously focused element before composer auto-focus runs.
+  useLayoutEffect(() => {
+    if (effectiveIsOpen && !prevEffectiveOpenRef.current) {
+      captureReturnFocus();
     }
-    setIsOpen(true);
-    if (options?.focusComposer) {
-      requestAnimationFrame(() => focusChatComposer());
-    }
-  }, []);
+    prevEffectiveOpenRef.current = effectiveIsOpen;
+  }, [effectiveIsOpen, captureReturnFocus]);
+
+  // Honor explicit focus-composer requests (e.g. Cmd+Shift+J, Command Palette, Capture & Ask).
+  useEffect(() => {
+    if (!effectiveIsOpen || !focusComposerRequest) return;
+    captureReturnFocus();
+    const rafId = requestAnimationFrame(() => focusChatComposer());
+    return () => cancelAnimationFrame(rafId);
+  }, [effectiveIsOpen, focusComposerRequest, captureReturnFocus]);
+
+  const openDrawer = useCallback(
+    (options?: ChatDrawerOpenDetail) => {
+      captureReturnFocus();
+      if (onOpenChange) {
+        onOpenChange(true);
+      } else {
+        setInternalIsOpen(true);
+      }
+      if (options?.focusComposer) {
+        requestAnimationFrame(() => focusChatComposer());
+      }
+    },
+    [captureReturnFocus, onOpenChange],
+  );
 
   const closeDrawer = useCallback(() => {
     setIsExpanded(false);
-    setIsOpen(false);
     restoreFocus();
-  }, [restoreFocus]);
+    if (onOpenChange) {
+      onOpenChange(false);
+    } else if (isDocked && onClose) {
+      onClose();
+    } else {
+      setInternalIsOpen(false);
+    }
+  }, [isDocked, onClose, onOpenChange, restoreFocus]);
 
   const toggleDrawer = useCallback(() => {
-    setIsOpen((open) => {
-      if (open) {
-        setIsExpanded(false);
-        restoreFocus();
-        return false;
-      }
-      const el = document.activeElement as HTMLElement | null;
-      if (el && el !== document.body && !containerRef.current?.contains(el)) {
-        focusReturnRef.current = el;
-      }
-      return true;
-    });
-  }, [restoreFocus]);
+    if (effectiveIsOpen) {
+      closeDrawer();
+      return;
+    }
+    openDrawer();
+  }, [closeDrawer, effectiveIsOpen, openDrawer]);
 
   // Keyboard shortcuts and command palette dispatch toggle/open events.
+  // In docked/controlled mode WorkspaceLayout owns these listeners so they work
+  // even while the docked drawer is unmounted.
   useEffect(() => {
+    if (isDocked || isControlled) return;
     const onToggle = () => toggleDrawer();
     const onOpen = (e: Event) =>
       openDrawer((e as CustomEvent<ChatDrawerOpenDetail>).detail);
@@ -209,13 +269,13 @@ export function ClaudeChatDrawer({
       window.removeEventListener(CHAT_DRAWER_TOGGLE_EVENT, onToggle);
       window.removeEventListener(CHAT_DRAWER_OPEN_EVENT, onOpen);
     };
-  }, [openDrawer, toggleDrawer]);
+  }, [isControlled, isDocked, openDrawer, toggleDrawer]);
 
   // Escape exits fullscreen, then closes the drawer — but never while the user
   // is typing in the composer (let them keep their draft; the Close button is
   // there for that case).
   useEffect(() => {
-    if (!isOpen && !isExpanded) return;
+    if (!effectiveIsOpen && !isExpanded) return;
     const onKey = (e: KeyboardEvent) => {
       if (e.key !== "Escape") return;
       if (isExpanded) {
@@ -231,7 +291,7 @@ export function ClaudeChatDrawer({
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
-  }, [closeDrawer, isOpen, isExpanded]);
+  }, [closeDrawer, effectiveIsOpen, isExpanded]);
 
   const handleMouseDown = useCallback(
     (e: React.MouseEvent) => {
@@ -275,7 +335,7 @@ export function ClaudeChatDrawer({
 
   const panelStyle = (): React.CSSProperties => {
     const paneHeight = containerSize.height || window.innerHeight;
-    if (!isOpen && !isExpanded) {
+    if (!effectiveIsOpen && !isExpanded) {
       return { height: 0, width: "100%", borderRadius: DOCKED_BORDER_RADIUS };
     }
     if (isExpanded) {
@@ -363,9 +423,9 @@ export function ClaudeChatDrawer({
 
   const handleDrawerKeyDown = useCallback(
     (e: React.KeyboardEvent) => {
-      handleChatTabShortcut(e, isDocked || isOpen);
+      handleChatTabShortcut(e, effectiveIsOpen);
     },
-    [isDocked, isOpen],
+    [effectiveIsOpen],
   );
 
   const handleResizeKeyDown = useCallback(
@@ -392,8 +452,12 @@ export function ClaudeChatDrawer({
   );
 
   if (isDocked) {
+    if (!effectiveIsOpen) {
+      return null;
+    }
     return (
       <aside
+        ref={panelRef}
         aria-label="AI Assistant"
         onKeyDown={handleDrawerKeyDown}
         className="flex h-full w-full select-none flex-col overflow-hidden border-border border-l bg-background"
@@ -404,12 +468,25 @@ export function ClaudeChatDrawer({
             <span className="font-medium text-foreground text-xs">
               AI Assistant
             </span>
+            {anyStreaming && (
+              <span
+                role="status"
+                aria-live="polite"
+                className="inline-flex items-center gap-1.5 rounded-full bg-primary/10 px-2 py-0.5 font-medium text-[11px] text-primary"
+              >
+                <span
+                  aria-hidden="true"
+                  className="size-1.5 animate-pulse rounded-full bg-primary"
+                />
+                Streaming
+              </span>
+            )}
           </div>
           <div className="flex items-center gap-1">
             {clearButton}
             <button
               type="button"
-              onClick={onClose ?? handleClose}
+              onClick={closeDrawer}
               className="flex size-7 items-center justify-center rounded-md text-muted-foreground transition-colors hover:bg-muted hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
               aria-label="Close Assistant"
             >
@@ -418,7 +495,7 @@ export function ClaudeChatDrawer({
           </div>
         </div>
 
-        <ChatTabBar enabled={true} />
+        <ChatTabBar enabled={effectiveIsOpen} />
 
         {error && (
           <div
@@ -435,7 +512,7 @@ export function ClaudeChatDrawer({
           <ChatMessages />
         </div>
 
-        <ChatComposer isOpen={true} />
+        <ChatComposer isOpen={effectiveIsOpen} />
       </aside>
     );
   }
@@ -452,15 +529,15 @@ export function ClaudeChatDrawer({
       <button
         type="button"
         onClick={() => openDrawer()}
-        tabIndex={isOpen ? -1 : 0}
-        aria-hidden={isOpen}
+        tabIndex={effectiveIsOpen ? -1 : 0}
+        aria-hidden={effectiveIsOpen}
         className={cn(
           "pointer-events-auto absolute right-4 bottom-4 flex size-12 items-center justify-center rounded-full border border-border bg-background shadow-lg transition-all duration-300 ease-out hover:scale-105 hover:shadow-xl",
-          isOpen
+          effectiveIsOpen
             ? "pointer-events-none scale-50 opacity-0"
             : "scale-100 opacity-100",
           anyStreaming &&
-            !isOpen &&
+            !effectiveIsOpen &&
             "ring-2 ring-primary/40 ring-offset-2 ring-offset-background",
         )}
         aria-label={
@@ -468,7 +545,7 @@ export function ClaudeChatDrawer({
         }
       >
         <MessageCircleIcon className="size-5 text-foreground" />
-        {anyStreaming && !isOpen && (
+        {anyStreaming && !effectiveIsOpen && (
           <span className="absolute -top-0.5 -right-0.5 flex size-3">
             <span className="absolute inline-flex size-full animate-ping rounded-full bg-primary/60 opacity-75" />
             <span className="relative inline-flex size-3 rounded-full bg-primary" />
@@ -480,15 +557,15 @@ export function ClaudeChatDrawer({
       <aside
         ref={panelRef}
         aria-label="AI Assistant"
-        aria-hidden={!isOpen}
-        inert={!isOpen}
+        aria-hidden={!effectiveIsOpen}
+        inert={!effectiveIsOpen}
         onKeyDown={handleDrawerKeyDown}
         className={cn(
           "pointer-events-auto flex w-full flex-col overflow-hidden border bg-background transition-[height,max-width,border-radius,border-color,box-shadow,opacity,transform] duration-300 ease-out",
           isExpanded
             ? "border-transparent shadow-none"
             : "border-border border-t shadow-lg",
-          isOpen
+          effectiveIsOpen
             ? "scale-100 opacity-100"
             : "pointer-events-none origin-bottom scale-95 opacity-0",
           isDragging && "!transition-none",
@@ -509,7 +586,7 @@ export function ClaudeChatDrawer({
               </button>
               {headerActions}
             </div>
-            <ChatTabBar enabled={isOpen} />
+            <ChatTabBar enabled={effectiveIsOpen} />
           </>
         ) : (
           <>
@@ -536,7 +613,7 @@ export function ClaudeChatDrawer({
                 {headerActions}
               </div>
             </div>
-            <ChatTabBar enabled={isOpen} />
+            <ChatTabBar enabled={effectiveIsOpen} />
           </>
         )}
 
@@ -560,7 +637,7 @@ export function ClaudeChatDrawer({
         </div>
 
         {/* Composer */}
-        <ChatComposer isOpen={isOpen} />
+        <ChatComposer isOpen={effectiveIsOpen} />
       </aside>
     </div>
   );

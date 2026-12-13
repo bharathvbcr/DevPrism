@@ -1,4 +1,12 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import {
+  Fragment,
+  memo,
+  useCallback,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+} from "react";
 import {
   Panel,
   PanelGroup,
@@ -32,6 +40,7 @@ import { useEditorViewModeStore } from "@/stores/editor-view-mode-store";
 import { usePreviewStore } from "@/stores/preview-store";
 import { useWorkspaceBannerStore } from "@/stores/workspace-banner-store";
 import { useCompileRequest } from "@/hooks/use-compile-request";
+import { useClaudeEvents } from "@/hooks/use-claude-events";
 import { useSpaceFeatures } from "@/hooks/use-space-features";
 import {
   buildCompileFixPrompt,
@@ -45,6 +54,7 @@ import { dispatchOpenSettings } from "@/lib/home-flow-events";
 import {
   CHAT_DRAWER_OPEN_EVENT,
   CHAT_DRAWER_TOGGLE_EVENT,
+  type ChatDrawerOpenDetail,
 } from "@/lib/chat-drawer-events";
 import {
   getAllTypstDiagnostics,
@@ -75,6 +85,17 @@ const SIDEBAR_ANIMATION_MS = 280;
 function easeInOutSmooth(progress: number) {
   return progress * progress * (3 - 2 * progress);
 }
+
+type WorkspacePaneId = "sidebar" | "editor" | "assistant" | "preview";
+
+/**
+ * Keeps Tauri Claude streaming listeners alive for the full workspace session
+ * regardless of whether the docked Assistant pane is open or closed.
+ */
+const ClaudeEventsBridge = memo(function ClaudeEventsBridge() {
+  useClaudeEvents();
+  return null;
+});
 
 export function WorkspaceLayout() {
   useCompileRequest();
@@ -123,6 +144,7 @@ export function WorkspaceLayout() {
       : activeSection;
   const [problemsDockOpen, setProblemsDockOpen] = useState(false);
   const [assistantOpen, setAssistantOpen] = useState(false);
+  const [focusComposerRequest, setFocusComposerRequest] = useState(0);
   const [typstDiagCount, setTypstDiagCount] = useState(
     () => getAllTypstDiagnostics().length,
   );
@@ -165,9 +187,30 @@ export function WorkspaceLayout() {
         ? parseCompileErrors(compileError).length
         : 0;
 
+  const handleAssistantOpenChange = useCallback((open: boolean) => {
+    setAssistantOpen(open);
+    if (!open) {
+      setFocusComposerRequest(0);
+    }
+  }, []);
+
   useEffect(() => {
-    const onToggle = () => setAssistantOpen((prev) => !prev);
-    const onOpen = () => setAssistantOpen(true);
+    const onToggle = () => {
+      setAssistantOpen((prev) => {
+        const next = !prev;
+        if (!next) {
+          setFocusComposerRequest(0);
+        }
+        return next;
+      });
+    };
+    const onOpen = (event: Event) => {
+      const detail = (event as CustomEvent<ChatDrawerOpenDetail>).detail;
+      setAssistantOpen(true);
+      if (detail?.focusComposer) {
+        setFocusComposerRequest((n) => n + 1);
+      }
+    };
     window.addEventListener(CHAT_DRAWER_TOGGLE_EVENT, onToggle);
     window.addEventListener(CHAT_DRAWER_OPEN_EVENT, onOpen);
     return () => {
@@ -458,247 +501,308 @@ export function WorkspaceLayout() {
     };
   }, []);
 
-  if (!initialized) {
-    return <WorkspaceLoadingSkeleton />;
-  }
+  const visiblePanes: WorkspacePaneId[] = ["sidebar"];
+  if (codeVisible) visiblePanes.push("editor");
+  if (assistantOpen) visiblePanes.push("assistant");
+  if (previewVisible) visiblePanes.push("preview");
+
+  const renderResizeHandle = (
+    left: WorkspacePaneId,
+    right: WorkspacePaneId,
+  ) => {
+    if (left === "sidebar") {
+      return (
+        <WorkspacePanelResizeHandle
+          onReset={resetSidebarSize}
+          aria-label="Resize sidebar"
+        />
+      );
+    }
+    if (left === "editor" && right === "assistant") {
+      return <WorkspacePanelResizeHandle aria-label="Resize assistant panel" />;
+    }
+    if (left === "editor" && right === "preview") {
+      return (
+        <WorkspacePanelResizeHandle
+          onReset={resetEditorPreviewSplit}
+          aria-label="Resize editor and preview"
+        />
+      );
+    }
+    if (left === "assistant" && right === "preview") {
+      return codeVisible ? (
+        <WorkspacePanelResizeHandle
+          onReset={resetEditorPreviewSplit}
+          aria-label="Resize editor and preview"
+        />
+      ) : (
+        <WorkspacePanelResizeHandle aria-label="Resize assistant and preview" />
+      );
+    }
+    return <WorkspacePanelResizeHandle aria-label="Resize panels" />;
+  };
+
+  const renderPane = (pane: WorkspacePaneId) => {
+    switch (pane) {
+      case "sidebar":
+        return (
+          <Panel
+            id="sidebar"
+            order={1}
+            ref={sidebarPanelRef}
+            defaultSize={SIDEBAR_DEFAULT_SIZE}
+            minSize={SIDEBAR_MIN_SIZE}
+            maxSize={25}
+            collapsible
+            collapsedSize={0}
+            onCollapse={() => {
+              sidebarCollapsedRef.current = true;
+              setSidebarCollapsed(true);
+            }}
+            onExpand={() => {
+              sidebarCollapsedRef.current = false;
+              setSidebarCollapsed(false);
+            }}
+            onResize={(size) => {
+              if (!sidebarAnimatingRef.current && size >= SIDEBAR_MIN_SIZE) {
+                expandedSidebarSizeRef.current = size;
+              }
+            }}
+            className="min-w-0 overflow-hidden"
+          >
+            <div
+              data-workspace-pane="sidebar"
+              className="h-full min-h-0 overflow-hidden"
+            >
+              <Sidebar
+                collapsed={sidebarCollapsed}
+                onToggleCollapsed={toggleSidebarCollapsed}
+                section={effectiveActiveSection}
+                onSectionChange={handleSectionChange}
+                layoutControls={layoutControls}
+              />
+            </div>
+          </Panel>
+        );
+      case "editor":
+        return (
+          <Panel
+            id="editor"
+            order={2}
+            ref={editorPanelRef}
+            defaultSize={
+              previewVisible
+                ? assistantOpen
+                  ? 35
+                  : EDITOR_PREVIEW_DEFAULT_SIZE
+                : assistantOpen
+                  ? 55
+                  : 85
+            }
+            minSize={25}
+            className="min-w-0"
+          >
+            <div
+              data-workspace-pane="editor"
+              className="flex h-full min-h-0 flex-col overflow-hidden"
+            >
+              <EditorTabStrip />
+              <div className="relative min-h-0 flex-1 overflow-hidden">
+                {editorViewMode === "rich" && activeIsTex ? (
+                  <RichLatexEditor />
+                ) : (
+                  <LatexEditor />
+                )}
+              </div>
+              <ProblemsDock
+                isOpen={problemsDockOpen}
+                onToggle={() => setProblemsDockOpen(false)}
+              />
+            </div>
+          </Panel>
+        );
+      case "assistant":
+        return (
+          <Panel
+            id="assistant"
+            order={3}
+            ref={assistantPanelRef}
+            defaultSize={30}
+            minSize={20}
+            maxSize={45}
+            className="min-w-0"
+          >
+            <div data-workspace-pane="assistant" className="h-full min-h-0">
+              <ClaudeChatDrawer
+                isDocked
+                isOpen={assistantOpen}
+                onOpenChange={handleAssistantOpenChange}
+                focusComposerRequest={focusComposerRequest}
+                onClose={() => handleAssistantOpenChange(false)}
+              />
+            </div>
+          </Panel>
+        );
+      case "preview":
+        return (
+          <Panel
+            id="preview"
+            order={4}
+            ref={previewPanelRef}
+            defaultSize={
+              codeVisible
+                ? assistantOpen
+                  ? 25
+                  : EDITOR_PREVIEW_DEFAULT_SIZE
+                : assistantOpen
+                  ? 55
+                  : 85
+            }
+            minSize={25}
+            className="min-w-0"
+          >
+            <div data-workspace-pane="preview" className="h-full min-h-0">
+              <ArtifactPreview />
+            </div>
+          </Panel>
+        );
+    }
+  };
 
   return (
-    <div ref={workspaceRef} className="flex h-full flex-col">
-      <WorkspaceBannerBar />
-      <div className="flex min-h-0 flex-1 flex-row">
-        {/* Activity Bar Rail */}
-        <div
-          role="toolbar"
-          aria-label="Activity Bar"
-          className="z-20 flex w-12 shrink-0 select-none flex-col items-center justify-between border-border border-r bg-muted/30 py-2"
-        >
-          <div
-            ref={activityTabsRef}
-            role="tablist"
-            aria-orientation="vertical"
-            aria-label="Workspace sections"
-            onKeyDown={handleActivityTabKeyDown}
-            className="flex flex-col items-center gap-1.5"
-          >
-            {visibleSections.map((sectionItem) => {
-              const isSelected = effectiveActiveSection === sectionItem.id;
-              const isActive = isSelected && !sidebarCollapsed;
-              const Icon = sectionItem.icon;
-              return (
+    <>
+      <ClaudeEventsBridge />
+      {!initialized ? (
+        <WorkspaceLoadingSkeleton />
+      ) : (
+        <div ref={workspaceRef} className="flex h-full flex-col">
+          <WorkspaceBannerBar />
+          <div className="flex min-h-0 flex-1 flex-row">
+            {/* Activity Bar Rail */}
+            <div
+              role="toolbar"
+              aria-label="Activity Bar"
+              className="z-20 flex w-12 shrink-0 select-none flex-col items-center justify-between border-border border-r bg-muted/30 py-2"
+            >
+              <div
+                ref={activityTabsRef}
+                role="tablist"
+                aria-orientation="vertical"
+                aria-label="Workspace sections"
+                onKeyDown={handleActivityTabKeyDown}
+                className="flex flex-col items-center gap-1.5"
+              >
+                {visibleSections.map((sectionItem) => {
+                  const isSelected = effectiveActiveSection === sectionItem.id;
+                  const isActive = isSelected && !sidebarCollapsed;
+                  const Icon = sectionItem.icon;
+                  return (
+                    <button
+                      key={sectionItem.id}
+                      id={`sidebar-tab-${sectionItem.id}`}
+                      type="button"
+                      role="tab"
+                      aria-selected={isActive}
+                      aria-controls={`sidebar-panel-${sectionItem.id}`}
+                      tabIndex={isSelected ? 0 : -1}
+                      aria-label={sectionItem.label}
+                      data-active={isActive}
+                      onClick={() => handleActivitySectionClick(sectionItem.id)}
+                      title={sectionItem.label}
+                      className={cn(
+                        "relative flex size-9 items-center justify-center rounded-md outline-none transition-colors focus-visible:ring-2 focus-visible:ring-ring",
+                        isActive
+                          ? "border-l-2 border-l-primary bg-accent font-medium text-accent-foreground"
+                          : "text-muted-foreground hover:bg-muted/80 hover:text-foreground",
+                      )}
+                    >
+                      <Icon className="size-4" />
+                      {sectionItem.id === "comments" &&
+                        openCommentCount > 0 && (
+                          <>
+                            <span className="absolute top-1.5 right-1.5 size-1.5 rounded-full bg-warning" />
+                            <span className="sr-only">
+                              {openCommentCount} open comments
+                            </span>
+                          </>
+                        )}
+                    </button>
+                  );
+                })}
+              </div>
+
+              <div className="flex flex-col items-center gap-1.5">
                 <button
-                  key={sectionItem.id}
-                  id={`sidebar-tab-${sectionItem.id}`}
                   type="button"
-                  role="tab"
-                  aria-selected={isActive}
-                  aria-controls={`sidebar-panel-${sectionItem.id}`}
-                  tabIndex={isSelected ? 0 : -1}
-                  aria-label={sectionItem.label}
-                  data-active={isActive}
-                  onClick={() => handleActivitySectionClick(sectionItem.id)}
-                  title={sectionItem.label}
+                  aria-label="Problems & Diagnostics"
+                  aria-pressed={problemsDockOpen}
+                  data-active={problemsDockOpen}
+                  onClick={() => setProblemsDockOpen((prev) => !prev)}
+                  title="Problems & Diagnostics"
                   className={cn(
                     "relative flex size-9 items-center justify-center rounded-md outline-none transition-colors focus-visible:ring-2 focus-visible:ring-ring",
-                    isActive
+                    problemsDockOpen
                       ? "border-l-2 border-l-primary bg-accent font-medium text-accent-foreground"
                       : "text-muted-foreground hover:bg-muted/80 hover:text-foreground",
                   )}
                 >
-                  <Icon className="size-4" />
-                  {sectionItem.id === "comments" && openCommentCount > 0 && (
-                    <>
-                      <span className="absolute top-1.5 right-1.5 size-1.5 rounded-full bg-warning" />
-                      <span className="sr-only">
-                        {openCommentCount} open comments
-                      </span>
-                    </>
+                  <AlertCircleIcon className="size-4" />
+                  {diagnosticCount > 0 && (
+                    <span className="absolute -top-1 -right-1 flex size-3.5 items-center justify-center rounded-full bg-destructive font-bold text-[9px] text-destructive-foreground">
+                      {diagnosticCount > 9 ? "9+" : diagnosticCount}
+                    </span>
                   )}
                 </button>
-              );
-            })}
-          </div>
-
-          <div className="flex flex-col items-center gap-1.5">
-            <button
-              type="button"
-              aria-label="Problems & Diagnostics"
-              aria-pressed={problemsDockOpen}
-              data-active={problemsDockOpen}
-              onClick={() => setProblemsDockOpen((prev) => !prev)}
-              title="Problems & Diagnostics"
-              className={cn(
-                "relative flex size-9 items-center justify-center rounded-md outline-none transition-colors focus-visible:ring-2 focus-visible:ring-ring",
-                problemsDockOpen
-                  ? "border-l-2 border-l-primary bg-accent font-medium text-accent-foreground"
-                  : "text-muted-foreground hover:bg-muted/80 hover:text-foreground",
-              )}
-            >
-              <AlertCircleIcon className="size-4" />
-              {diagnosticCount > 0 && (
-                <span className="absolute -top-1 -right-1 flex size-3.5 items-center justify-center rounded-full bg-destructive font-bold text-[9px] text-destructive-foreground">
-                  {diagnosticCount > 9 ? "9+" : diagnosticCount}
-                </span>
-              )}
-            </button>
-            <button
-              type="button"
-              aria-label="Toggle AI Assistant"
-              aria-pressed={assistantOpen}
-              data-active={assistantOpen}
-              onClick={() => setAssistantOpen((prev) => !prev)}
-              title="Toggle AI Assistant"
-              className={cn(
-                "relative flex size-9 items-center justify-center rounded-md outline-none transition-colors focus-visible:ring-2 focus-visible:ring-ring",
-                assistantOpen
-                  ? "border-l-2 border-l-primary bg-accent font-medium text-accent-foreground"
-                  : "text-muted-foreground hover:bg-muted/80 hover:text-foreground",
-              )}
-            >
-              <MessageCircleIcon className="size-4" />
-              {anyStreaming && (
-                <span className="absolute -top-0.5 -right-0.5 flex size-2.5">
-                  <span className="absolute inline-flex size-full animate-ping rounded-full bg-primary/60 opacity-75" />
-                  <span className="relative inline-flex size-2.5 rounded-full bg-primary" />
-                </span>
-              )}
-            </button>
-            <button
-              type="button"
-              aria-label="Settings"
-              onClick={() => dispatchOpenSettings()}
-              title="Settings"
-              className="flex size-9 items-center justify-center rounded-md text-muted-foreground outline-none transition-colors hover:bg-muted/80 hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring"
-            >
-              <SettingsIcon className="size-4" />
-            </button>
-          </div>
-        </div>
-
-        {/* Main Resizable Panel Group */}
-        <WorkspaceFocusProvider>
-          <PanelGroup direction="horizontal" className="min-h-0 flex-1">
-            <Panel
-              ref={sidebarPanelRef}
-              defaultSize={SIDEBAR_DEFAULT_SIZE}
-              minSize={SIDEBAR_MIN_SIZE}
-              maxSize={25}
-              collapsible
-              collapsedSize={0}
-              onCollapse={() => {
-                sidebarCollapsedRef.current = true;
-                setSidebarCollapsed(true);
-              }}
-              onExpand={() => {
-                sidebarCollapsedRef.current = false;
-                setSidebarCollapsed(false);
-              }}
-              onResize={(size) => {
-                if (!sidebarAnimatingRef.current && size >= SIDEBAR_MIN_SIZE) {
-                  expandedSidebarSizeRef.current = size;
-                }
-              }}
-              className="min-w-0 overflow-hidden"
-            >
-              <div
-                data-workspace-pane="sidebar"
-                className="h-full min-h-0 overflow-hidden"
-              >
-                <Sidebar
-                  collapsed={sidebarCollapsed}
-                  onToggleCollapsed={toggleSidebarCollapsed}
-                  section={effectiveActiveSection}
-                  onSectionChange={handleSectionChange}
-                  layoutControls={layoutControls}
-                />
+                <button
+                  type="button"
+                  aria-label="Toggle AI Assistant"
+                  aria-pressed={assistantOpen}
+                  data-active={assistantOpen}
+                  onClick={() => handleAssistantOpenChange(!assistantOpen)}
+                  title="Toggle AI Assistant"
+                  className={cn(
+                    "relative flex size-9 items-center justify-center rounded-md outline-none transition-colors focus-visible:ring-2 focus-visible:ring-ring",
+                    assistantOpen
+                      ? "border-l-2 border-l-primary bg-accent font-medium text-accent-foreground"
+                      : "text-muted-foreground hover:bg-muted/80 hover:text-foreground",
+                  )}
+                >
+                  <MessageCircleIcon className="size-4" />
+                  {anyStreaming && (
+                    <span className="absolute -top-0.5 -right-0.5 flex size-2.5">
+                      <span className="absolute inline-flex size-full animate-ping rounded-full bg-primary/60 opacity-75" />
+                      <span className="relative inline-flex size-2.5 rounded-full bg-primary" />
+                    </span>
+                  )}
+                </button>
+                <button
+                  type="button"
+                  aria-label="Settings"
+                  onClick={() => dispatchOpenSettings()}
+                  title="Settings"
+                  className="flex size-9 items-center justify-center rounded-md text-muted-foreground outline-none transition-colors hover:bg-muted/80 hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring"
+                >
+                  <SettingsIcon className="size-4" />
+                </button>
               </div>
-            </Panel>
+            </div>
 
-            <WorkspacePanelResizeHandle
-              onReset={resetSidebarSize}
-              aria-label="Resize sidebar"
-            />
-
-            {codeVisible && (
-              <Panel
-                ref={editorPanelRef}
-                defaultSize={
-                  previewVisible
-                    ? assistantOpen
-                      ? 35
-                      : EDITOR_PREVIEW_DEFAULT_SIZE
-                    : assistantOpen
-                      ? 55
-                      : 85
-                }
-                minSize={25}
-                className="min-w-0"
-              >
-                <div
-                  data-workspace-pane="editor"
-                  className="flex h-full min-h-0 flex-col overflow-hidden"
-                >
-                  <EditorTabStrip />
-                  <div className="relative min-h-0 flex-1 overflow-hidden">
-                    {editorViewMode === "rich" && activeIsTex ? (
-                      <RichLatexEditor />
-                    ) : (
-                      <LatexEditor />
-                    )}
-                  </div>
-                  <ProblemsDock
-                    isOpen={problemsDockOpen}
-                    onToggle={() => setProblemsDockOpen(false)}
-                  />
-                </div>
-              </Panel>
-            )}
-
-            {assistantOpen && (
-              <>
-                <WorkspacePanelResizeHandle aria-label="Resize assistant panel" />
-                <Panel
-                  ref={assistantPanelRef}
-                  defaultSize={30}
-                  minSize={20}
-                  maxSize={45}
-                  className="min-w-0"
-                >
-                  <div
-                    data-workspace-pane="assistant"
-                    className="h-full min-h-0"
-                  >
-                    <ClaudeChatDrawer
-                      isDocked
-                      onClose={() => setAssistantOpen(false)}
-                    />
-                  </div>
-                </Panel>
-              </>
-            )}
-
-            {codeVisible && previewVisible && (
-              <WorkspacePanelResizeHandle
-                onReset={resetEditorPreviewSplit}
-                aria-label="Resize editor and preview"
-              />
-            )}
-
-            {previewVisible && (
-              <Panel
-                ref={previewPanelRef}
-                defaultSize={codeVisible ? EDITOR_PREVIEW_DEFAULT_SIZE : 85}
-                minSize={25}
-                className="min-w-0"
-              >
-                <div data-workspace-pane="preview" className="h-full min-h-0">
-                  <ArtifactPreview />
-                </div>
-              </Panel>
-            )}
-          </PanelGroup>
-        </WorkspaceFocusProvider>
-      </div>
-      <CommandPalette />
-    </div>
+            {/* Main Resizable Panel Group */}
+            <WorkspaceFocusProvider>
+              <PanelGroup direction="horizontal" className="min-h-0 flex-1">
+                {visiblePanes.map((pane, index) => (
+                  <Fragment key={pane}>
+                    {renderPane(pane)}
+                    {index < visiblePanes.length - 1 &&
+                      renderResizeHandle(pane, visiblePanes[index + 1])}
+                  </Fragment>
+                ))}
+              </PanelGroup>
+            </WorkspaceFocusProvider>
+          </div>
+          <CommandPalette />
+        </div>
+      )}
+    </>
   );
 }

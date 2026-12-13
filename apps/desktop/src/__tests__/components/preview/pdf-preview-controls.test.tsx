@@ -7,7 +7,11 @@ import {
   PREVIEW_PILL_HIDE_MS,
 } from "@/components/workspace/preview/pdf-preview";
 import { useDocumentStore, clearPdfBytesCache } from "@/stores/document-store";
+import { useClaudeChatStore } from "@/stores/claude-chat-store";
 import { useSettingsStore } from "@/stores/settings-store";
+import { CHAT_DRAWER_OPEN_EVENT } from "@/lib/chat-drawer-events";
+import { writeFile } from "@tauri-apps/plugin-fs";
+import { toast } from "sonner";
 import type { CaptureResult } from "@/components/workspace/preview/pdf-viewer";
 
 // Capture PdfViewer props so tests can invoke onLoadSuccess, onCapture, and inspect scrollToPageRef
@@ -486,5 +490,67 @@ describe("PdfPreview floating pill and responsive toolbar overflow", () => {
     expect(
       screen.queryByRole("button", { name: "More preview actions" }),
     ).not.toBeInTheDocument();
+  });
+
+  it("opens the chat drawer with focusComposer after saving a Capture & Ask region", async () => {
+    vi.mocked(writeFile).mockResolvedValueOnce(undefined);
+    const refreshSpy = vi
+      .spyOn(useDocumentStore.getState(), "refreshFiles")
+      .mockResolvedValueOnce(undefined);
+    useClaudeChatStore.setState({ pendingAttachments: [] });
+
+    const openSpy = vi.fn();
+    window.addEventListener(CHAT_DRAWER_OPEN_EVENT, openSpy);
+
+    try {
+      render(<PdfPreview />);
+      expect(viewerPropsStore.latest?.onCapture).toBeDefined();
+
+      await act(async () => {
+        await viewerPropsStore.latest?.onCapture?.({
+          dataUrl: "data:image/png;base64,iVBORw0KGgo=",
+          pageNumber: 2,
+          pdfX: 0,
+          pdfY: 0,
+        });
+      });
+
+      const attachments = useClaudeChatStore.getState().pendingAttachments;
+      expect(attachments).toHaveLength(1);
+      expect(attachments[0].label).toMatch(/^@attachments\/capture-p2-/);
+
+      expect(openSpy).toHaveBeenCalledTimes(1);
+      const event = openSpy.mock.calls[0][0] as CustomEvent<{
+        focusComposer?: boolean;
+      }>;
+      expect(event.detail).toEqual({ focusComposer: true });
+    } finally {
+      refreshSpy.mockRestore();
+      window.removeEventListener(CHAT_DRAWER_OPEN_EVENT, openSpy);
+    }
+  });
+
+  it("shows an error toast when saving a Capture & Ask region fails", async () => {
+    vi.mocked(writeFile).mockRejectedValueOnce(new Error("disk full"));
+    const toastErrorSpy = vi.spyOn(toast, "error").mockImplementation(() => "");
+
+    try {
+      render(<PdfPreview />);
+
+      await act(async () => {
+        await viewerPropsStore.latest?.onCapture?.({
+          dataUrl: "data:image/png;base64,iVBORw0KGgo=",
+          pageNumber: 1,
+          pdfX: 0,
+          pdfY: 0,
+        });
+      });
+
+      expect(toastErrorSpy).toHaveBeenCalledWith(
+        "Failed to save captured PDF region",
+      );
+    } finally {
+      toastErrorSpy.mockRestore();
+    }
   });
 });

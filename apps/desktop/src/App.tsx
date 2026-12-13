@@ -2,6 +2,7 @@ import { ThemeProvider, useTheme } from "next-themes";
 import { ErrorBoundary } from "react-error-boundary";
 import { Toaster } from "@/components/ui/sonner";
 import { useKeyboardShortcuts } from "@/hooks/use-keyboard-shortcuts";
+import { waitForClaudeEventsReady } from "@/hooks/use-claude-events";
 import { useUpdater } from "@/hooks/use-updater";
 import { toast } from "sonner";
 
@@ -257,19 +258,22 @@ function WorkspaceWithClaude() {
     };
   }, [initialized, projectRoot]);
 
-  // Consume pending initial prompt from project wizard
+  // Consume pending initial prompt from project wizard once stream listeners are ready
   useEffect(() => {
     if (!initialized) return;
-    // Delay to let ClaudeChatDrawer mount and register event listeners
-    const timer = setTimeout(() => {
+    let cancelled = false;
+    void waitForClaudeEventsReady({ waitForMount: true }).then(() => {
+      if (cancelled) return;
       const prompt = useClaudeChatStore
         .getState()
         .consumePendingInitialPrompt();
       if (prompt) {
-        useClaudeChatStore.getState().sendPrompt(prompt);
+        void useClaudeChatStore.getState().sendPrompt(prompt);
       }
-    }, 500);
-    return () => clearTimeout(timer);
+    });
+    return () => {
+      cancelled = true;
+    };
   }, [initialized]);
 
   return (

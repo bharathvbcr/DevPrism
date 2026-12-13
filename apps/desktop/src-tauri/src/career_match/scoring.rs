@@ -89,29 +89,12 @@ fn clamp01(n: f64) -> f64 {
     n.clamp(0.0, 1.0)
 }
 
-/// Exact + token/alias skill overlap; must-haves count double.
-pub fn skill_overlap(
-    block_skills: &[SkillTag],
+fn skill_overlap_with(
     must_have: &[String],
     nice_to_have: &[String],
     persona_weights: Option<&HashMap<String, f64>>,
+    match_one: impl Fn(&str) -> bool,
 ) -> f64 {
-    let names: Vec<&str> = block_skills
-        .iter()
-        .map(|s| s.name.as_str())
-        .filter(|n| !n.trim().is_empty())
-        .collect();
-    if names.is_empty() && must_have.is_empty() && nice_to_have.is_empty() {
-        return 0.0;
-    }
-
-    let match_one = |target: &str| -> bool {
-        if target.trim().is_empty() {
-            return false;
-        }
-        names.iter().any(|n| skills_match(n, target))
-    };
-
     let boost_for = |s: &str| -> f64 {
         let Some(pw) = persona_weights else {
             return 1.0;
@@ -168,6 +151,42 @@ pub fn skill_overlap(
         };
     }
     clamp01(hits / weight)
+}
+
+/// Exact + token/alias skill overlap over skill tags; must-haves count double.
+pub fn skill_overlap(
+    block_skills: &[SkillTag],
+    must_have: &[String],
+    nice_to_have: &[String],
+    persona_weights: Option<&HashMap<String, f64>>,
+) -> f64 {
+    let names: Vec<&str> = block_skills
+        .iter()
+        .map(|s| s.name.as_str())
+        .filter(|n| !n.trim().is_empty())
+        .collect();
+    if names.is_empty() && must_have.is_empty() && nice_to_have.is_empty() {
+        return 0.0;
+    }
+    skill_overlap_with(must_have, nice_to_have, persona_weights, |target| {
+        if target.trim().is_empty() {
+            return false;
+        }
+        names.iter().any(|n| skills_match(n, target))
+    })
+}
+
+/// Skill overlap over all four evidence sources on a block: skill tags,
+/// domains, bullets, and facts.
+pub fn block_skill_overlap(
+    block: &ExperienceBlock,
+    must_have: &[String],
+    nice_to_have: &[String],
+    persona_weights: Option<&HashMap<String, f64>>,
+) -> f64 {
+    skill_overlap_with(must_have, nice_to_have, persona_weights, |target| {
+        super::selection::covers_skill(block, target)
+    })
 }
 
 pub fn persona_affinity(block_personas: &[String], persona_id: &str) -> f64 {
@@ -284,12 +303,7 @@ pub fn hybrid_score(
 ) -> ScoredBlock {
     let components = ScoreComponents {
         embedding: clamp01(embedding_score),
-        skills: skill_overlap(
-            &block.skills,
-            ctx.must_have,
-            ctx.nice_to_have,
-            ctx.persona_weights,
-        ),
+        skills: block_skill_overlap(block, ctx.must_have, ctx.nice_to_have, ctx.persona_weights),
         persona: persona_affinity(&block.personas, ctx.persona_id),
         recency: recency_decay(&block.date_range, ctx.now_year, ctx.now_month),
         seniority: seniority_fit(&block.seniority_level, ctx.jd_seniority),
@@ -603,5 +617,49 @@ mod tests {
         pw.insert("python".to_string(), f64::NAN);
         // Falls back to weight 1.0 rather than propagating NaN.
         assert_eq!(skill_overlap(&s, &["python".into()], &[], Some(&pw)), 1.0);
+    }
+
+    #[test]
+    fn block_skill_overlap_and_hybrid_score_evaluate_facts_domains_and_bullets() {
+        let mut b = block("fact-block", &[]);
+        b.domains = vec!["distributed systems".into()];
+        b.bullets = vec![Bullet {
+            id: "b1".into(),
+            canonical: "Built Kubernetes operators for inference".into(),
+            variants: serde_json::Map::new(),
+            metrics: vec![],
+            evidence_refs: vec![],
+            locked: false,
+        }];
+        b.facts = vec![crate::career_db::BlockFact {
+            id: "f1".into(),
+            text: "Led Rust migration across backend services".into(),
+            skills: vec!["PyTorch".into()],
+            metrics: vec![],
+            source: "manual".into(),
+            created_at: "0".into(),
+        }];
+
+        let must = vec![
+            "rust".to_string(),
+            "pytorch".to_string(),
+            "kubernetes".to_string(),
+            "distributed systems".to_string(),
+        ];
+        assert_eq!(block_skill_overlap(&b, &must, &[], None), 1.0);
+
+        let ctx = ScoringContext {
+            must_have: &must,
+            nice_to_have: &[],
+            jd_seniority: "senior",
+            persona_id: "",
+            persona_weights: None,
+            weights: weights_for(false),
+            now_year: 2025,
+            now_month: 1,
+        };
+        let scored = hybrid_score(&b, &ctx, 0.0);
+        assert_eq!(scored.components.skills, 1.0);
+        assert!(scored.score > 0.5);
     }
 }

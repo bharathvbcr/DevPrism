@@ -23,6 +23,7 @@ pub mod latex;
 pub mod latexdiff;
 pub mod mcp;
 pub(crate) mod native_agent;
+mod openai_url;
 mod personalization;
 pub mod plugins;
 mod proc;

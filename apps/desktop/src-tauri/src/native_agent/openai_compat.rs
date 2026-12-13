@@ -34,84 +34,8 @@ fn build_client() -> reqwest::Client {
         .unwrap_or_else(|_| reqwest::Client::new())
 }
 
-/// True when `base_url` already includes a chat-API root (`/v1`–`/v4`, `/beta`,
-/// `/openai`, DeepSeek origin, etc.) so we should append `/chat/completions`
-/// rather than `/v1/chat/completions`. Ported from `claude.rs` so Gemini's
-/// `/v1beta/openai` root works natively.
-fn openai_compatible_base_url_has_chat_root(base_url: &str) -> bool {
-    let lower = base_url.to_ascii_lowercase();
-    if lower == "https://api.deepseek.com" {
-        return true;
-    }
-
-    let path = lower
-        .split_once("://")
-        .and_then(|(_, rest)| rest.split_once('/').map(|(_, path)| path))
-        .unwrap_or("")
-        .trim_matches('/');
-    if path.is_empty() {
-        return false;
-    }
-
-    let segments = path.split('/').collect::<Vec<_>>();
-    let last = segments.last().copied().unwrap_or_default();
-    matches!(last, "v1" | "v2" | "v3" | "v4" | "beta" | "openai")
-        || path.ends_with("/openai")
-        // Vertex AI OpenAI-compatible root ends with /endpoints/openapi
-        || path.ends_with("/endpoints/openapi")
-        || path.ends_with("compatible-mode/v1")
-}
-
-fn chat_completions_url(base_url: &str) -> String {
-    let clean = base_url.trim().trim_end_matches('/');
-    if clean.ends_with("/chat/completions") {
-        clean.to_string()
-    } else if openai_compatible_base_url_has_chat_root(clean) {
-        format!("{clean}/chat/completions")
-    } else {
-        format!("{clean}/v1/chat/completions")
-    }
-}
-
-fn models_url(base_url: &str) -> String {
-    let clean = base_url.trim().trim_end_matches('/');
-    if let Some(root) = clean.strip_suffix("/chat/completions") {
-        return format!("{}/models", root.trim_end_matches('/'));
-    }
-    if openai_compatible_base_url_has_chat_root(clean) {
-        format!("{clean}/models")
-    } else {
-        format!("{clean}/v1/models")
-    }
-}
-
-/// The OpenAI-compatible API root for this base URL — what a capability probe
-/// should be pointed at, since `/models` lives there.
-///
-/// Mirrors `chat_completions_url`'s root logic: a base that already ends in a
-/// chat-API root is used as-is; anything else gets `/v1` appended, exactly as
-/// the chat URL builder would.
-pub fn probe_base(base_url: &str) -> String {
-    let clean = base_url.trim().trim_end_matches('/');
-    if openai_compatible_base_url_has_chat_root(clean) {
-        clean.to_string()
-    } else {
-        format!("{clean}/v1")
-    }
-}
-
-fn embeddings_url(base_url: &str) -> String {
-    let clean = base_url.trim().trim_end_matches('/');
-    if clean.ends_with("/embeddings") {
-        clean.to_string()
-    } else if let Some(root) = clean.strip_suffix("/chat/completions") {
-        format!("{}/embeddings", root.trim_end_matches('/'))
-    } else if openai_compatible_base_url_has_chat_root(clean) {
-        format!("{clean}/embeddings")
-    } else {
-        format!("{clean}/v1/embeddings")
-    }
-}
+#[allow(unused_imports)]
+pub use crate::openai_url::probe_base;
 
 fn is_openrouter_base(base_url: &str) -> bool {
     base_url.to_ascii_lowercase().contains("openrouter.ai")
@@ -414,7 +338,7 @@ impl OpenAiCompatClient {
         tools: &Value,
         mut on_delta: F,
     ) -> Result<ChatTurn, String> {
-        let url = chat_completions_url(&self.base_url);
+        let url = crate::openai_url::chat_completions_url(&self.base_url);
         let mut body = json!({
             "model": self.model,
             "messages": messages,
@@ -646,7 +570,7 @@ impl OpenAiCompatClient {
         if inputs.is_empty() {
             return Ok(Vec::new());
         }
-        let url = embeddings_url(&self.base_url);
+        let url = crate::openai_url::embeddings_url(&self.base_url);
         let body = json!({
             "model": self.model,
             "input": inputs,
@@ -703,7 +627,7 @@ impl OpenAiCompatClient {
 
 /// List models from an OpenAI-compatible `/models` endpoint.
 pub async fn list_models(base_url: &str, api_key: &str) -> Result<Vec<String>, String> {
-    let url = models_url(base_url);
+    let url = crate::openai_url::models_url(base_url);
     let req = build_client().get(&url);
     let bearer_token = crate::google_auth::resolve_vertex_bearer_token(base_url, api_key).await?;
     let res = apply_provider_headers(req, base_url, bearer_token.as_deref())
@@ -747,61 +671,6 @@ pub fn embedding_client_for_credential(
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    #[test]
-    fn chat_completions_url_normalizes() {
-        assert_eq!(
-            chat_completions_url("https://api.groq.com/openai/v1"),
-            "https://api.groq.com/openai/v1/chat/completions"
-        );
-        // `/openai` is treated as a chat root (same as claude.rs) — used by Gemini.
-        assert_eq!(
-            chat_completions_url("https://api.groq.com/openai"),
-            "https://api.groq.com/openai/chat/completions"
-        );
-        assert_eq!(
-            chat_completions_url("https://generativelanguage.googleapis.com/v1beta/openai/"),
-            "https://generativelanguage.googleapis.com/v1beta/openai/chat/completions"
-        );
-        assert_eq!(
-            chat_completions_url(
-                "https://aiplatform.googleapis.com/v1/projects/my-proj/locations/global/endpoints/openapi"
-            ),
-            "https://aiplatform.googleapis.com/v1/projects/my-proj/locations/global/endpoints/openapi/chat/completions"
-        );
-        assert_eq!(
-            chat_completions_url("https://openrouter.ai/api/v1"),
-            "https://openrouter.ai/api/v1/chat/completions"
-        );
-        assert_eq!(
-            chat_completions_url("https://api.openai.com"),
-            "https://api.openai.com/v1/chat/completions"
-        );
-    }
-
-    #[test]
-    fn models_url_matches_chat_root() {
-        assert_eq!(
-            models_url("https://generativelanguage.googleapis.com/v1beta/openai"),
-            "https://generativelanguage.googleapis.com/v1beta/openai/models"
-        );
-        assert_eq!(
-            models_url("https://openrouter.ai/api/v1"),
-            "https://openrouter.ai/api/v1/models"
-        );
-    }
-
-    #[test]
-    fn embeddings_url_matches_chat_root() {
-        assert_eq!(
-            embeddings_url("https://generativelanguage.googleapis.com/v1beta/openai"),
-            "https://generativelanguage.googleapis.com/v1beta/openai/embeddings"
-        );
-        assert_eq!(
-            embeddings_url("https://api.openai.com"),
-            "https://api.openai.com/v1/embeddings"
-        );
-    }
 
     #[test]
     fn base_url_supports_embeddings_detects_gemini_and_openai() {

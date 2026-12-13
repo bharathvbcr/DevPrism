@@ -353,7 +353,7 @@ async fn handle_messages_to_stream(
         .read_timeout(std::time::Duration::from_secs(90))
         .build()
         .map_err(|err| format!("Failed to create provider client: {}", err))?;
-    let url = openai_chat_completions_url(&credential.base_url);
+    let url = crate::openai_url::chat_completions_url(&credential.base_url);
     let body = openai_request.to_string();
     // Vertex AI only accepts OAuth tokens; mint one from gcloud when needed.
     let bearer_token =
@@ -451,17 +451,6 @@ async fn handle_messages_to_stream(
     Ok(())
 }
 
-fn openai_chat_completions_url(base_url: &str) -> String {
-    let clean = base_url.trim_end_matches('/');
-    if clean.ends_with("/chat/completions") {
-        clean.to_string()
-    } else if openai_compatible_base_url_has_chat_root(clean) {
-        format!("{}/chat/completions", clean)
-    } else {
-        format!("{}/v1/chat/completions", clean)
-    }
-}
-
 fn with_optional_bearer_auth(
     request: reqwest::RequestBuilder,
     bearer_token: Option<&str>,
@@ -486,30 +475,6 @@ fn request_contains_openai_image_parts(value: &Value) -> bool {
 fn provider_rejects_openai_image_parts(credential: &OpenAiProxyCredential) -> bool {
     let base_url = credential.base_url.to_ascii_lowercase();
     base_url == "https://api.deepseek.com" || base_url.starts_with("https://api.deepseek.com/")
-}
-
-fn openai_compatible_base_url_has_chat_root(base_url: &str) -> bool {
-    let lower = base_url.to_ascii_lowercase();
-    if lower == "https://api.deepseek.com" {
-        return true;
-    }
-
-    let path = lower
-        .split_once("://")
-        .and_then(|(_, rest)| rest.split_once('/').map(|(_, path)| path))
-        .unwrap_or("")
-        .trim_matches('/');
-    if path.is_empty() {
-        return false;
-    }
-
-    let segments = path.split('/').collect::<Vec<_>>();
-    let last = segments.last().copied().unwrap_or_default();
-    matches!(last, "v1" | "v2" | "v3" | "v4" | "beta")
-        || path.ends_with("/openai")
-        // Vertex AI OpenAI-compatible root ends with /endpoints/openapi
-        || path.ends_with("/endpoints/openapi")
-        || path.ends_with("compatible-mode/v1")
 }
 
 fn json_response(status: u16, value: &Value) -> String {

@@ -72,8 +72,8 @@ describe("Shared SplitDiffView", () => {
 
     // Strikethrough applied to removed line
     expect(delRows[0].innerHTML).toContain("line-through");
-    // Emerald highlight applied to added lines
-    expect(addRows[0].innerHTML).toContain("bg-emerald-500/10");
+    // Semantic diff-add background applied to added lines
+    expect(addRows[0].innerHTML).toContain("bg-diff-add-bg");
   });
 
   it("renders inline word highlights in TailoringDiffReview Side-by-Side mode without raw pre panes", () => {
@@ -102,7 +102,7 @@ describe("Shared SplitDiffView", () => {
     expect(wordRows[0].textContent).toContain("Old");
     expect(wordRows[0].textContent).toContain("New");
     expect(wordRows[0].innerHTML).toContain("line-through");
-    expect(wordRows[0].innerHTML).toContain("bg-emerald-500/15");
+    expect(wordRows[0].innerHTML).toContain("bg-diff-add-highlight");
   });
 
   it("reuses shared SplitDiffView in ProposedChangesPanel split mode", () => {

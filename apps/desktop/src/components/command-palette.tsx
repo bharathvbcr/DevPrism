@@ -628,7 +628,7 @@ export function CommandPalette() {
         tabIndex={-1}
         aria-hidden="true"
         aria-label="Close command palette"
-        className="absolute inset-0 cursor-default bg-black/45 backdrop-blur-sm"
+        className="absolute inset-0 cursor-default bg-scrim/45 backdrop-blur-sm"
         onClick={() => close()}
       />
       <Command

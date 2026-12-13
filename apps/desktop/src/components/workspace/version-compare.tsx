@@ -10,7 +10,7 @@ import {
 } from "@/lib/tauri/variants";
 import { lineDiff, diffStats } from "@/lib/line-diff";
 import { toDisplayDiffRows } from "@/lib/diff-display";
-import { InlineWordDiff } from "@/components/workspace/inline-word-diff";
+import { DiffRow, DiffStatBadge } from "@/components/workspace/diff-primitives";
 import { canUseAiAssist, summarizeDiff } from "@/lib/ai-assist";
 import { useSettingsStore } from "@/stores/settings-store";
 import { cn } from "@/lib/utils";
@@ -269,16 +269,12 @@ export function VersionCompare({
                       <span className="flex-1 truncate font-mono">
                         {d.filePath}
                       </span>
-                      <span className="shrink-0 text-[10px] text-muted-foreground">
-                        {stats.added > 0 && (
-                          <span className="text-success">+{stats.added}</span>
-                        )}{" "}
-                        {stats.removed > 0 && (
-                          <span className="text-destructive">
-                            −{stats.removed}
-                          </span>
-                        )}
-                      </span>
+                      <DiffStatBadge
+                        added={stats.added}
+                        removed={stats.removed}
+                        variant="inline"
+                        className="text-[10px]"
+                      />
                     </button>
                   );
                 })}
@@ -287,41 +283,18 @@ export function VersionCompare({
               {/* Unified diff for the selected file */}
               <div className="min-w-0 flex-1 overflow-auto rounded-md border border-border bg-muted/30">
                 {current && (
-                  <pre className="min-w-full font-mono text-xs leading-relaxed">
+                  <div className="min-w-full font-mono text-xs leading-relaxed">
                     {lines.map((row, idx) => (
-                      <div
+                      <DiffRow
                         key={idx}
-                        className={cn(
-                          "flex px-2",
-                          row.kind === "word" && "bg-diff-word-bg",
-                          row.kind === "add" &&
-                            "bg-diff-add-bg text-diff-add-text",
-                          row.kind === "del" &&
-                            "bg-diff-del-bg text-diff-del-text line-through",
-                        )}
-                      >
-                        <span className="w-4 shrink-0 select-none text-muted-foreground">
-                          {row.kind === "word"
-                            ? "~"
-                            : row.kind === "add"
-                              ? "+"
-                              : row.kind === "del"
-                                ? "−"
-                                : " "}
-                        </span>
-                        {row.kind === "word" ? (
-                          <InlineWordDiff
-                            oldLine={row.oldText}
-                            newLine={row.newText}
-                          />
-                        ) : (
-                          <span className="whitespace-pre-wrap break-words">
-                            {row.text || " "}
-                          </span>
-                        )}
-                      </div>
+                        kind={row.kind}
+                        text={row.kind === "word" ? undefined : row.text}
+                        oldText={row.kind === "word" ? row.oldText : undefined}
+                        newText={row.kind === "word" ? row.newText : undefined}
+                        compact
+                      />
                     ))}
-                  </pre>
+                  </div>
                 )}
               </div>
             </div>

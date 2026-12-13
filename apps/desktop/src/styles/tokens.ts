@@ -49,10 +49,15 @@ export const TAILWIND_COLOR_TOKENS = [
   // Semantic status & accent roles
   "destructive",
   "destructive-foreground",
+  "destructive-text",
+  "destructive-tint-foreground",
   "warning",
   "warning-foreground",
+  "warning-text",
+  "warning-tint-foreground",
   "success",
   "success-foreground",
+  "success-text",
   "info",
   "info-foreground",
   "ai",
@@ -69,6 +74,7 @@ export const TAILWIND_COLOR_TOKENS = [
   "diff-remove-highlight",
   "diff-remove-foreground",
   "diff-change",
+  "diff-change-bg",
   // Overlay & media surface roles (replaces raw black/white)
   "scrim",
   "overlay-frame",
@@ -168,10 +174,15 @@ export const LIGHT_TOKENS: TokenMap = {
   // Semantic status & accent roles (tuned for >= 4.5:1 on light surfaces)
   destructive: "oklch(0.52 0.21 25)",
   "destructive-foreground": "oklch(0.99 0.01 25)",
-  warning: "oklch(0.5 0.14 68)",
-  "warning-foreground": "oklch(0.99 0.01 80)",
+  "destructive-text": "oklch(0.48 0.21 27)",
+  "destructive-tint-foreground": "oklch(0.48 0.21 27)",
+  warning: "oklch(0.68 0.15 70)",
+  "warning-foreground": "oklch(0.2 0.04 70)",
+  "warning-text": "oklch(0.44 0.13 68)",
+  "warning-tint-foreground": "oklch(0.44 0.13 68)",
   success: "oklch(0.47 0.14 155)",
   "success-foreground": "oklch(0.99 0.01 155)",
+  "success-text": "oklch(0.44 0.12 160)",
   info: "oklch(0.49 0.16 245)",
   "info-foreground": "oklch(0.99 0.01 245)",
   ai: "oklch(0.49 0.2 290)",
@@ -188,7 +199,8 @@ export const LIGHT_TOKENS: TokenMap = {
   "diff-remove-bg": "oklch(0.95 0.03 22)",
   "diff-remove-highlight": "oklch(0.89 0.07 22)",
   "diff-remove-foreground": "oklch(0.37 0.15 22)",
-  "diff-change": "oklch(0.5 0.14 68)",
+  "diff-change": "oklch(0.44 0.13 68)",
+  "diff-change-bg": "oklch(0.96 0.03 80)",
 
   // Overlay & media surfaces
   scrim: "oklch(0 0 0)",
@@ -281,10 +293,15 @@ export const DARK_TOKENS: TokenMap = {
   // Semantic status & accent roles (tuned for >= 4.5:1 on dark card & muted)
   destructive: "oklch(0.71 0.18 22)",
   "destructive-foreground": "oklch(0.18 0.04 22)",
+  "destructive-text": "oklch(0.75 0.17 22)",
+  "destructive-tint-foreground": "oklch(0.75 0.17 22)",
   warning: "oklch(0.82 0.15 82)",
   "warning-foreground": "oklch(0.2 0.04 80)",
+  "warning-text": "oklch(0.85 0.14 82)",
+  "warning-tint-foreground": "oklch(0.85 0.14 82)",
   success: "oklch(0.76 0.15 160)",
   "success-foreground": "oklch(0.18 0.04 160)",
+  "success-text": "oklch(0.78 0.14 162)",
   info: "oklch(0.75 0.14 235)",
   "info-foreground": "oklch(0.18 0.04 235)",
   ai: "oklch(0.75 0.16 290)",
@@ -302,6 +319,7 @@ export const DARK_TOKENS: TokenMap = {
   "diff-remove-highlight": "oklch(0.32 0.09 22)",
   "diff-remove-foreground": "oklch(0.89 0.1 22)",
   "diff-change": "oklch(0.82 0.15 82)",
+  "diff-change-bg": "oklch(0.25 0.045 80)",
 
   // Overlay & media surfaces
   scrim: "oklch(0 0 0)",
@@ -496,21 +514,33 @@ export const CONTRAST_PAIRS: readonly ContrastPair[] = [
     minRatio: 4.5,
   },
   {
-    name: "warning text on background",
-    foreground: "warning",
+    name: "warning-text on background",
+    foreground: "warning-text",
     background: "background",
     minRatio: 4.5,
   },
   {
-    name: "warning text on card",
-    foreground: "warning",
+    name: "warning-text on card",
+    foreground: "warning-text",
     background: "card",
     minRatio: 4.5,
   },
   {
-    name: "warning text on muted",
-    foreground: "warning",
+    name: "warning-text on muted",
+    foreground: "warning-text",
     background: "muted",
+    minRatio: 4.5,
+  },
+  {
+    name: "destructive-text on background",
+    foreground: "destructive-text",
+    background: "background",
+    minRatio: 4.5,
+  },
+  {
+    name: "success-text on background",
+    foreground: "success-text",
+    background: "background",
     minRatio: 4.5,
   },
   {
@@ -628,6 +658,18 @@ export const CONTRAST_PAIRS: readonly ContrastPair[] = [
     background: "background",
     minRatio: 4.5,
   },
+  {
+    name: "diff-change icon/text on diff-change-bg",
+    foreground: "diff-change",
+    background: "diff-change-bg",
+    minRatio: 4.5,
+  },
+  {
+    name: "foreground on diff-change-bg",
+    foreground: "foreground",
+    background: "diff-change-bg",
+    minRatio: 4.5,
+  },
   // UI graphic / icon contrast checks (3.0:1 minimum)
   {
     name: "overlay-frame on scrim",
@@ -636,6 +678,30 @@ export const CONTRAST_PAIRS: readonly ContrastPair[] = [
     minRatio: 3.0,
   },
 ];
+
+export const HIGH_CONTRAST_LIGHT_OVERRIDES: Partial<TokenMap> = {
+  border: "oklch(0.72 0 0)",
+  ring: "oklch(0.4 0 0)",
+  "diff-add-bg": "oklch(0.92 0.055 155)",
+  "diff-add-highlight": "oklch(0.84 0.1 155)",
+  "diff-add-foreground": "oklch(0.26 0.11 155)",
+  "diff-remove-bg": "oklch(0.92 0.045 22)",
+  "diff-remove-highlight": "oklch(0.84 0.095 22)",
+  "diff-remove-foreground": "oklch(0.3 0.16 22)",
+  "diff-change-bg": "oklch(0.93 0.05 80)",
+};
+
+export const HIGH_CONTRAST_DARK_OVERRIDES: Partial<TokenMap> = {
+  border: "oklch(1 0 0 / 35%)",
+  ring: "oklch(0.78 0 0)",
+  "diff-add-bg": "oklch(0.28 0.065 158)",
+  "diff-add-highlight": "oklch(0.36 0.105 158)",
+  "diff-add-foreground": "oklch(0.94 0.1 158)",
+  "diff-remove-bg": "oklch(0.28 0.07 22)",
+  "diff-remove-highlight": "oklch(0.36 0.11 22)",
+  "diff-remove-foreground": "oklch(0.94 0.09 22)",
+  "diff-change-bg": "oklch(0.29 0.06 80)",
+};
 
 export const THEME_CSS_START_MARKER =
   "/* BEGIN GENERATED THEME TOKENS (from apps/desktop/src/styles/tokens.ts) */";
@@ -646,9 +712,18 @@ function renderVarDecls(tokens: TokenMap): string {
   return allKeys.map((key) => `  --${key}: ${tokens[key]};`).join("\n");
 }
 
+function renderPartialVarDecls(
+  overrides: Partial<TokenMap>,
+  indent = "    ",
+): string {
+  return Object.entries(overrides)
+    .map(([key, value]) => `${indent}--${key}: ${value};`)
+    .join("\n");
+}
+
 /**
- * Generates the `@theme inline`, `:root`, and `.dark` CSS blocks synchronized
- * into `apps/desktop/src/styles/globals.css`.
+ * Generates the `@theme inline`, `:root`, `.dark`, and `@media (prefers-contrast: more)`
+ * CSS blocks synchronized into `apps/desktop/src/styles/globals.css`.
  */
 export function generateThemeCssBlocks(): string {
   const colorMappings = TAILWIND_COLOR_TOKENS.map(
@@ -683,6 +758,15 @@ export function generateThemeCssBlocks(): string {
     ".dark {",
     "  color-scheme: dark;",
     renderVarDecls(DARK_TOKENS),
+    "}",
+    "",
+    "@media (prefers-contrast: more) {",
+    "  :root {",
+    renderPartialVarDecls(HIGH_CONTRAST_LIGHT_OVERRIDES),
+    "  }",
+    "  .dark {",
+    renderPartialVarDecls(HIGH_CONTRAST_DARK_OVERRIDES),
+    "  }",
     "}",
     THEME_CSS_END_MARKER,
   ].join("\n");

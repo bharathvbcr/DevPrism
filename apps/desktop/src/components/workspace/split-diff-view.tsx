@@ -1,5 +1,6 @@
 import { useMemo, useState } from "react";
 import type { DisplayDiffRow } from "@/lib/diff-display";
+import { DiffGutter } from "@/components/workspace/diff-primitives";
 import { InlineWordDiff } from "@/components/workspace/inline-word-diff";
 import { cn } from "@/lib/utils";
 
@@ -20,23 +21,16 @@ interface NumberedSplitRow {
 
 const ROW_BASE =
   "grid grid-cols-[2.5rem_minmax(0,1fr)_2.5rem_minmax(0,1fr)] border-border/40 border-b";
-const ROW_WORD = `${ROW_BASE} bg-amber-500/10`;
-
-const GUTTER_BASE =
-  "select-none border-border/50 border-r px-2 py-0.5 text-right text-[10px]";
-const GUTTER_CONTEXT = `${GUTTER_BASE} bg-muted/30 text-muted-foreground`;
-const GUTTER_WORD = `${GUTTER_BASE} bg-amber-500/15 text-amber-700 dark:text-amber-300`;
-const GUTTER_DEL = `${GUTTER_BASE} bg-rose-500/15 text-rose-700 dark:text-rose-300`;
-const GUTTER_ADD = `${GUTTER_BASE} bg-emerald-500/15 text-emerald-700 dark:text-emerald-300`;
+const ROW_WORD = `${ROW_BASE} bg-diff-change-bg`;
 
 const LEFT_CELL_BASE =
   "min-w-0 whitespace-pre-wrap break-words border-border border-r px-3 py-0.5";
 const LEFT_CELL_CONTEXT = `${LEFT_CELL_BASE} text-muted-foreground`;
-const LEFT_CELL_DEL = `${LEFT_CELL_BASE} bg-rose-500/10 text-rose-950 line-through dark:text-rose-100`;
+const LEFT_CELL_DEL = `${LEFT_CELL_BASE} bg-diff-remove-bg text-diff-remove-foreground line-through`;
 
 const RIGHT_CELL_BASE = "min-w-0 whitespace-pre-wrap break-words px-3 py-0.5";
 const RIGHT_CELL_CONTEXT = `${RIGHT_CELL_BASE} text-muted-foreground`;
-const RIGHT_CELL_ADD = `${RIGHT_CELL_BASE} bg-emerald-500/10 text-emerald-950 dark:text-emerald-100`;
+const RIGHT_CELL_ADD = `${RIGHT_CELL_BASE} bg-diff-add-bg text-diff-add-foreground`;
 
 /**
  * Shared synchronized side-by-side diff view.
@@ -99,7 +93,9 @@ export function SplitDiffView({
             if (row.kind === "word") {
               return (
                 <div key={idx} data-diff-kind="word" className={ROW_WORD}>
-                  <span className={GUTTER_WORD}>{leftLine}</span>
+                  <DiffGutter kind="word" className="w-auto">
+                    {leftLine}
+                  </DiffGutter>
                   <div className={LEFT_CELL_BASE}>
                     <InlineWordDiff
                       oldLine={row.oldText}
@@ -107,7 +103,9 @@ export function SplitDiffView({
                       side="old"
                     />
                   </div>
-                  <span className={GUTTER_WORD}>{rightLine}</span>
+                  <DiffGutter kind="word" className="w-auto">
+                    {rightLine}
+                  </DiffGutter>
                   <div className={RIGHT_CELL_BASE}>
                     <InlineWordDiff
                       oldLine={row.oldText}
@@ -122,7 +120,9 @@ export function SplitDiffView({
             if (row.kind === "del") {
               return (
                 <div key={idx} data-diff-kind="del" className={ROW_BASE}>
-                  <span className={GUTTER_DEL}>{leftLine}</span>
+                  <DiffGutter kind="del" className="w-auto">
+                    {leftLine}
+                  </DiffGutter>
                   <div className={LEFT_CELL_DEL}>{row.text || " "}</div>
                   <div className="col-span-2 bg-muted/30" />
                 </div>
@@ -133,7 +133,9 @@ export function SplitDiffView({
               return (
                 <div key={idx} data-diff-kind="add" className={ROW_BASE}>
                   <div className="col-span-2 border-border border-r bg-muted/30" />
-                  <span className={GUTTER_ADD}>{rightLine}</span>
+                  <DiffGutter kind="add" className="w-auto">
+                    {rightLine}
+                  </DiffGutter>
                   <div className={RIGHT_CELL_ADD}>{row.text || " "}</div>
                 </div>
               );
@@ -141,9 +143,13 @@ export function SplitDiffView({
 
             return (
               <div key={idx} data-diff-kind="context" className={ROW_BASE}>
-                <span className={GUTTER_CONTEXT}>{leftLine}</span>
+                <DiffGutter kind="context" className="w-auto">
+                  {leftLine}
+                </DiffGutter>
                 <div className={LEFT_CELL_CONTEXT}>{row.text || " "}</div>
-                <span className={GUTTER_CONTEXT}>{rightLine}</span>
+                <DiffGutter kind="context" className="w-auto">
+                  {rightLine}
+                </DiffGutter>
                 <div className={RIGHT_CELL_CONTEXT}>{row.text || " "}</div>
               </div>
             );

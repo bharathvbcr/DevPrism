@@ -1,4 +1,10 @@
-import { type ButtonHTMLAttributes, type FC, useEffect, useState } from "react";
+import {
+  type ButtonHTMLAttributes,
+  type FC,
+  type ReactNode,
+  useEffect,
+  useState,
+} from "react";
 import { invoke } from "@tauri-apps/api/core";
 import {
   AlertCircleIcon,
@@ -233,7 +239,7 @@ const BashWidget: FC<{
     typeof result?.content === "string" ? result.content : "";
 
   return (
-    <div className="my-1.5 rounded-lg border border-border bg-muted/70 text-sm dark:bg-neutral-900">
+    <div className="my-1.5 rounded-lg border border-border bg-muted/70 text-sm dark:bg-card">
       <ToolRowButton
         rounded={expanded && resultContent ? "rounded-t-lg" : "rounded-lg"}
         aria-expanded={expanded}
@@ -442,6 +448,54 @@ export function groupAssistantToolBlocks(
   return result;
 }
 
+// ─── Shared AskUserCard Primitive ───
+
+export interface AskUserCardProps {
+  interactive: boolean;
+  headerLabel: string;
+  headerBadge?: string;
+  leadingIcon?: ReactNode;
+  children: ReactNode;
+}
+
+/**
+ * Shared accessible card container for interactive assistant questions
+ * (`AskUserQuestionWidget` and `NativeAskUserWidget`), styled with semantic
+ * `--info` and `--info-foreground` tokens.
+ */
+export function AskUserCard({
+  interactive,
+  headerLabel,
+  headerBadge,
+  leadingIcon,
+  children,
+}: AskUserCardProps) {
+  return (
+    <div
+      data-slot="ask-user-card"
+      className={`my-1.5 rounded-lg border text-sm ${
+        interactive ? "border-info/50 bg-info/10" : "border-info/25 bg-info/5"
+      }`}
+    >
+      <div className="flex items-center justify-between gap-2 px-3 py-2">
+        <div className="flex items-center gap-2">
+          {leadingIcon}
+          <MessageCircleQuestionIcon className="size-3.5 shrink-0 text-info" />
+          <span className="font-medium text-info">{headerLabel}</span>
+        </div>
+        {headerBadge && (
+          <span className="inline-block rounded-full bg-info px-2 py-0.5 font-medium text-info-foreground text-xs">
+            {headerBadge}
+          </span>
+        )}
+      </div>
+      <div className="space-y-2.5 border-info/25 border-t px-3 py-2.5">
+        {children}
+      </div>
+    </div>
+  );
+}
+
 // ─── AskUserQuestion Widget ───
 
 const AskUserQuestionWidget: FC<{ input: any; result?: ContentBlock }> = ({
@@ -491,103 +545,89 @@ const AskUserQuestionWidget: FC<{ input: any; result?: ContentBlock }> = ({
         : "Question answered";
 
   return (
-    <div
-      className={`my-1.5 rounded-lg border text-sm ${
-        needsUserAnswer
-          ? "border-blue-500/40 bg-blue-500/10"
-          : "border-blue-500/20 bg-blue-500/5"
-      }`}
+    <AskUserCard
+      interactive={Boolean(needsUserAnswer)}
+      headerLabel={headerLabel}
+      leadingIcon={
+        !needsUserAnswer ? <StatusIcon result={result} /> : undefined
+      }
     >
-      <div className="flex items-center gap-2 px-3 py-2">
-        {needsUserAnswer ? (
-          <MessageCircleQuestionIcon className="size-3.5 text-blue-500" />
-        ) : (
-          <>
-            <StatusIcon result={result} />
-            <MessageCircleQuestionIcon className="size-3.5 text-blue-500" />
-          </>
-        )}
-        <span className="font-medium text-blue-600 dark:text-blue-400">
-          {headerLabel}
-        </span>
-      </div>
-      <div className="space-y-3 border-blue-500/20 border-t px-3 py-2.5">
-        {questions.map((q: any, qIdx: number) => {
-          const questionId = `askuser-q-${qIdx}`;
-          return (
-            <div key={qIdx} className="space-y-1.5">
-              {q.header && (
-                <span className="inline-block rounded-full bg-blue-500/15 px-2 py-0.5 font-medium text-blue-600 text-xs dark:text-blue-400">
-                  {q.header}
-                </span>
-              )}
-              <p
-                id={questionId}
-                className="font-medium text-foreground text-sm"
-              >
-                {q.question}
-              </p>
-              <div
-                className="space-y-1 pl-1"
-                role="radiogroup"
-                aria-labelledby={questionId}
-              >
-                {q.options?.map((opt: any, oIdx: number) => {
-                  const selected = selectedLabel[qIdx] === opt.label;
-                  return (
-                    <button
-                      type="button"
-                      key={oIdx}
-                      role="radio"
-                      aria-checked={selected}
-                      disabled={!needsUserAnswer}
-                      onClick={() =>
-                        needsUserAnswer && handleOptionClick(qIdx, opt.label)
-                      }
-                      className={`flex w-full items-start gap-2 rounded-md px-2 py-1.5 text-left transition-colors ${
-                        needsUserAnswer
-                          ? "cursor-pointer hover:bg-blue-500/15"
-                          : "cursor-default"
-                      }`}
-                    >
-                      <div className="mt-0.5">
-                        {selected ? (
-                          <CheckIcon className="size-3.5 text-blue-500" />
-                        ) : (
-                          <CircleIcon
-                            className={`size-3.5 ${
-                              needsUserAnswer
-                                ? "text-blue-500/50"
-                                : "text-muted-foreground"
-                            }`}
-                          />
-                        )}
-                      </div>
-                      <div className="min-w-0 flex-1">
-                        <span
-                          className={`text-sm ${selected ? "font-medium" : ""}${
+      {questions.map((q: any, qIdx: number) => {
+        const questionId = `askuser-q-${qIdx}`;
+        return (
+          <div key={qIdx} className="space-y-1.5">
+            {q.header && (
+              <span className="inline-block rounded-full bg-info px-2 py-0.5 font-medium text-info-foreground text-xs">
+                {q.header}
+              </span>
+            )}
+            <p id={questionId} className="font-medium text-foreground text-sm">
+              {q.question}
+            </p>
+            <div
+              className="space-y-1 pl-1"
+              role="radiogroup"
+              aria-labelledby={questionId}
+            >
+              {q.options?.map((opt: any, oIdx: number) => {
+                const selected = selectedLabel[qIdx] === opt.label;
+                return (
+                  <button
+                    type="button"
+                    key={oIdx}
+                    role="radio"
+                    aria-checked={selected}
+                    disabled={!needsUserAnswer}
+                    onClick={() =>
+                      needsUserAnswer && handleOptionClick(qIdx, opt.label)
+                    }
+                    className={`flex w-full items-start gap-2 rounded-md border px-2.5 py-1.5 text-left transition-colors ${
+                      selected
+                        ? "border-info bg-info/10"
+                        : "border-border/60 bg-background/80"
+                    } ${
+                      needsUserAnswer
+                        ? "cursor-pointer hover:border-info/60 hover:bg-info/10"
+                        : "cursor-default"
+                    }`}
+                  >
+                    <div className="mt-0.5">
+                      {selected ? (
+                        <CheckIcon className="size-3.5 text-info" />
+                      ) : (
+                        <CircleIcon
+                          className={`size-3.5 ${
                             needsUserAnswer
-                              ? "text-foreground"
+                              ? "text-info"
                               : "text-muted-foreground"
                           }`}
-                        >
-                          {opt.label}
-                        </span>
-                        {opt.description && (
-                          <p className="mt-0.5 text-muted-foreground text-xs">
-                            {opt.description}
-                          </p>
-                        )}
-                      </div>
-                    </button>
-                  );
-                })}
-              </div>
+                        />
+                      )}
+                    </div>
+                    <div className="min-w-0 flex-1">
+                      <span
+                        className={`text-sm ${selected ? "font-medium" : ""}${
+                          needsUserAnswer
+                            ? "text-foreground"
+                            : "text-muted-foreground"
+                        }`}
+                      >
+                        {opt.label}
+                      </span>
+                      {opt.description && (
+                        <p className="mt-0.5 text-muted-foreground text-xs">
+                          {opt.description}
+                        </p>
+                      )}
+                    </div>
+                  </button>
+                );
+              })}
             </div>
-          );
-        })}
-      </div>
-    </div>
+          </div>
+        );
+      })}
+    </AskUserCard>
   );
 };
 
@@ -657,129 +697,120 @@ const NativeAskUserWidget: FC<{
     typeof result?.content === "string" ? result.content : undefined;
 
   return (
-    <div
-      className={`my-1.5 rounded-lg border text-sm ${
-        canAnswer
-          ? "border-blue-500/40 bg-blue-500/10"
-          : "border-blue-500/20 bg-blue-500/5"
-      }`}
+    <AskUserCard
+      interactive={canAnswer}
+      headerLabel={headerLabel}
+      leadingIcon={!canAnswer ? <StatusIcon result={result} /> : undefined}
     >
-      <div className="flex items-center gap-2 px-3 py-2">
-        {!canAnswer && <StatusIcon result={result} />}
-        <MessageCircleQuestionIcon className="size-3.5 text-blue-500" />
-        <span className="font-medium text-blue-600 dark:text-blue-400">
-          {headerLabel}
-        </span>
-      </div>
-      <div className="space-y-2 border-blue-500/20 border-t px-3 py-2.5">
-        <p
-          id={`native-askuser-q-${requestId ?? "x"}`}
-          className="font-medium text-foreground text-sm"
+      <p
+        id={`native-askuser-q-${requestId ?? "x"}`}
+        className="font-medium text-foreground text-sm"
+      >
+        {question}
+      </p>
+      {options.length > 0 && (
+        // biome-ignore lint/a11y/useAriaPropsSupportedByRole: the role is group or radiogroup, and both support aria-labelledby; biome cannot resolve a conditional role
+        <div
+          className="space-y-1"
+          role={multiSelect ? "group" : "radiogroup"}
+          aria-labelledby={`native-askuser-q-${requestId ?? "x"}`}
         >
-          {question}
-        </p>
-        {options.length > 0 && (
-          // biome-ignore lint/a11y/useAriaPropsSupportedByRole: the role is group or radiogroup, and both support aria-labelledby; biome cannot resolve a conditional role
-          <div
-            className="space-y-1"
-            role={multiSelect ? "group" : "radiogroup"}
-            aria-labelledby={`native-askuser-q-${requestId ?? "x"}`}
-          >
-            {options.map((opt, oIdx) => {
-              const selected = multiSelect
-                ? selectedMany.includes(opt)
-                : selectedOption === opt;
-              return (
-                // biome-ignore lint/a11y/useAriaPropsSupportedByRole: the role is checkbox or radio, and both support aria-checked; biome cannot resolve a conditional role
-                <button
-                  type="button"
-                  key={oIdx}
-                  role={multiSelect ? "checkbox" : "radio"}
-                  aria-checked={selected}
-                  disabled={!canAnswer}
-                  onClick={() => {
-                    if (multiSelect) {
-                      setSelectedMany((current) =>
-                        current.includes(opt)
-                          ? current.filter((item) => item !== opt)
-                          : [...current, opt],
-                      );
-                      return;
-                    }
-                    void submit(opt);
-                  }}
-                  className={`flex w-full items-start gap-2 rounded-md px-2 py-1.5 text-left transition-colors ${
-                    canAnswer
-                      ? "cursor-pointer hover:bg-blue-500/15"
-                      : "cursor-default"
-                  }`}
-                >
-                  {selected ? (
-                    <CheckIcon className="mt-0.5 size-3.5 shrink-0 text-blue-500" />
-                  ) : (
-                    <CircleIcon
-                      className={`mt-0.5 size-3.5 shrink-0 ${
-                        canAnswer ? "text-blue-500/50" : "text-muted-foreground"
-                      }`}
-                    />
-                  )}
-                  <span
-                    className={`min-w-0 text-sm ${
-                      selected ? "font-medium" : ""
-                    }${
-                      canAnswer ? "text-foreground" : "text-muted-foreground"
+          {options.map((opt, oIdx) => {
+            const selected = multiSelect
+              ? selectedMany.includes(opt)
+              : selectedOption === opt;
+            return (
+              // biome-ignore lint/a11y/useAriaPropsSupportedByRole: the role is checkbox or radio, and both support aria-checked; biome cannot resolve a conditional role
+              <button
+                type="button"
+                key={oIdx}
+                role={multiSelect ? "checkbox" : "radio"}
+                aria-checked={selected}
+                disabled={!canAnswer}
+                onClick={() => {
+                  if (multiSelect) {
+                    setSelectedMany((current) =>
+                      current.includes(opt)
+                        ? current.filter((item) => item !== opt)
+                        : [...current, opt],
+                    );
+                    return;
+                  }
+                  void submit(opt);
+                }}
+                className={`flex w-full items-start gap-2 rounded-md border px-2.5 py-1.5 text-left transition-colors ${
+                  selected
+                    ? "border-info bg-info/10"
+                    : "border-border/60 bg-background/80"
+                } ${
+                  canAnswer
+                    ? "cursor-pointer hover:border-info/60 hover:bg-info/10"
+                    : "cursor-default"
+                }`}
+              >
+                {selected ? (
+                  <CheckIcon className="mt-0.5 size-3.5 shrink-0 text-info" />
+                ) : (
+                  <CircleIcon
+                    className={`mt-0.5 size-3.5 shrink-0 ${
+                      canAnswer ? "text-info" : "text-muted-foreground"
                     }`}
-                  >
-                    {opt}
-                  </span>
-                </button>
-              );
-            })}
-          </div>
-        )}
-        {canAnswer && multiSelect && (
+                  />
+                )}
+                <span
+                  className={`min-w-0 text-sm ${
+                    selected ? "font-medium" : ""
+                  }${canAnswer ? "text-foreground" : "text-muted-foreground"}`}
+                >
+                  {opt}
+                </span>
+              </button>
+            );
+          })}
+        </div>
+      )}
+      {canAnswer && multiSelect && (
+        <Button
+          type="button"
+          size="sm"
+          disabled={selectedMany.length === 0}
+          onClick={() => void submit(JSON.stringify(selectedMany))}
+        >
+          Send selection
+        </Button>
+      )}
+      {canAnswer && (
+        <form
+          className="flex items-center gap-2"
+          onSubmit={(e) => {
+            e.preventDefault();
+            void submit(text);
+          }}
+        >
+          <input
+            type="text"
+            value={text}
+            onChange={(e) => setText(e.target.value)}
+            placeholder="Type your answer…"
+            className="h-8 min-w-0 flex-1 rounded-md border border-info/40 bg-background px-2 text-sm outline-none placeholder:text-muted-foreground focus:border-info"
+          />
           <Button
-            type="button"
-            size="sm"
-            disabled={selectedMany.length === 0}
-            onClick={() => void submit(JSON.stringify(selectedMany))}
+            type="submit"
+            size="icon-sm"
+            disabled={!text.trim()}
+            aria-label="Send answer"
+            className="bg-info text-info-foreground hover:opacity-90"
           >
-            Send selection
+            <SendIcon className="size-3.5" />
           </Button>
-        )}
-        {canAnswer && (
-          <form
-            className="flex items-center gap-2"
-            onSubmit={(e) => {
-              e.preventDefault();
-              void submit(text);
-            }}
-          >
-            <input
-              type="text"
-              value={text}
-              onChange={(e) => setText(e.target.value)}
-              placeholder="Type your answer…"
-              className="h-8 min-w-0 flex-1 rounded-md border border-blue-500/30 bg-background px-2 text-sm outline-none placeholder:text-muted-foreground focus:border-blue-500/60"
-            />
-            <Button
-              type="submit"
-              size="icon-sm"
-              disabled={!text.trim()}
-              aria-label="Send answer"
-              className="bg-blue-500 text-white hover:bg-blue-500/90"
-            >
-              <SendIcon className="size-3.5" />
-            </Button>
-          </form>
-        )}
-        {!canAnswer && resultText && (
-          <p className="text-muted-foreground text-xs">
-            {truncate(resultText, 300)}
-          </p>
-        )}
-      </div>
-    </div>
+        </form>
+      )}
+      {!canAnswer && resultText && (
+        <p className="text-muted-foreground text-xs">
+          {truncate(resultText, 300)}
+        </p>
+      )}
+    </AskUserCard>
   );
 };
 
@@ -868,7 +899,7 @@ const TodoWriteWidget: FC<{ input: any; result?: ContentBlock }> = ({
       case "completed":
         return <CheckIcon className="size-3.5 text-success" />;
       case "in_progress":
-        return <ClockIcon className="size-3.5 animate-pulse text-blue-500" />;
+        return <ClockIcon className="size-3.5 animate-pulse text-info" />;
       default:
         return <CircleIcon className="size-3.5 text-muted-foreground" />;
     }

@@ -43,6 +43,10 @@ pub fn list_resume_tools() -> Vec<ToolDefinition> {
                     "jd_text": {
                         "type": "string",
                         "description": "Full text of the job description or job posting"
+                    },
+                    "role_title": {
+                        "type": "string",
+                        "description": "Optional explicit job title used for seniority detection instead of heuristic line scanning"
                     }
                 },
                 "required": ["jd_text"]
@@ -63,9 +67,13 @@ pub fn list_resume_tools() -> Vec<ToolDefinition> {
                         "type": "string",
                         "description": "Target job description text"
                     },
+                    "role_title": {
+                        "type": "string",
+                        "description": "Optional explicit job title used for seniority detection instead of heuristic line scanning"
+                    },
                     "persona_id": {
                         "type": "string",
-                        "description": "Optional persona ID to bias evaluation (e.g. 'ai', 'management', 'life-sciences')"
+                        "description": "Optional persona ID to bias evaluation (e.g. 'ai', 'management', 'life-sciences'); omit or leave empty for persona-neutral scoring"
                     },
                     "page_budget": {
                         "type": "integer",
@@ -88,9 +96,13 @@ pub fn list_resume_tools() -> Vec<ToolDefinition> {
                         "type": "string",
                         "description": "Target job description text"
                     },
+                    "role_title": {
+                        "type": "string",
+                        "description": "Optional explicit job title used for seniority detection instead of heuristic line scanning"
+                    },
                     "persona_id": {
                         "type": "string",
-                        "description": "Optional persona id"
+                        "description": "Optional persona id; omit or leave empty for persona-neutral scoring"
                     },
                     "page_budget": {
                         "type": "integer",
@@ -439,10 +451,38 @@ struct ResumeContext {
     extraction: jd::JdExtraction,
 }
 
-fn load_context(db: &career_db::CareerDbState, jd_text: &str) -> Result<ResumeContext, String> {
-    let extraction = jd::extract_profile(jd_text);
+fn load_context(
+    db: &career_db::CareerDbState,
+    jd_text: &str,
+    role_title: Option<&str>,
+) -> Result<ResumeContext, String> {
+    let extraction = jd::extract_profile_with_title(jd_text, role_title);
     let blocks = db.with_conn(|conn| career_db::list_blocks_blocking(conn, false))?;
     Ok(ResumeContext { blocks, extraction })
+}
+
+fn load_persona_skill_weights(
+    db: &career_db::CareerDbState,
+    persona_id: &str,
+) -> Result<Option<HashMap<String, f64>>, String> {
+    let trimmed = persona_id.trim();
+    if trimmed.is_empty() {
+        return Ok(None);
+    }
+    let personas = db.with_conn(career_db::list_personas_blocking)?;
+    let Some(persona) = personas.into_iter().find(|p| p.id == trimmed) else {
+        return Ok(None);
+    };
+    let weights: HashMap<String, f64> = persona
+        .skill_weights
+        .into_iter()
+        .filter_map(|(k, v)| v.as_f64().filter(|n| n.is_finite()).map(|n| (k, n)))
+        .collect();
+    if weights.is_empty() {
+        Ok(None)
+    } else {
+        Ok(Some(weights))
+    }
 }
 
 fn current_year_month() -> (i32, u32) {
@@ -505,22 +545,37 @@ fn require_str<'a>(args: &'a Value, key: &str) -> Result<&'a str, JsonRpcError> 
         .ok_or_else(|| JsonRpcError::invalid_params(format!("Missing required '{key}'")))
 }
 
-/// Build the scoring context for a persona.
+fn optional_bounded_str<'a>(args: &'a Value, key: &str) -> Result<Option<&'a str>, JsonRpcError> {
+    args.get(key)
+        .and_then(|v| v.as_str())
+        .map(|s| bounded_bytes(s, key, MAX_TEXT_BYTES))
+        .transpose()
+}
+
+/// Build the scoring context for a persona (or persona-neutral when `persona_id` is empty).
 fn scoring_context<'a>(
     profile: &'a jd::JdProfile,
     persona_id: &'a str,
+    persona_weights: Option<&'a HashMap<String, f64>>,
     now: (i32, u32),
 ) -> scoring::ScoringContext<'a> {
+    let trimmed_persona = persona_id.trim();
+    let persona_active = !trimmed_persona.is_empty();
     scoring::ScoringContext {
         must_have: &profile.must_have_skills,
         nice_to_have: &profile.nice_to_have_skills,
         jd_seniority: &profile.seniority,
-        persona_id,
-        persona_weights: None,
+        persona_id: trimmed_persona,
+        persona_weights: if persona_active {
+            persona_weights
+        } else {
+            None
+        },
         // The MCP server has no guaranteed embedding provider, so semantic
         // similarity is unavailable and its weight is redistributed rather
-        // than silently counted as zero signal.
-        weights: scoring::weights_for(false),
+        // than silently counted as zero signal. When no persona is active,
+        // the persona weight is also zeroed and renormalized.
+        weights: scoring::weights_for_context(false, persona_active),
         now_year: now.0,
         now_month: now.1,
     }
@@ -542,7 +597,8 @@ pub async fn execute_resume_tool(
                 "jd_text",
                 MAX_TEXT_BYTES,
             )?;
-            let extraction = jd::extract_profile(jd_text);
+            let role_title = optional_bounded_str(arguments, "role_title")?;
+            let extraction = jd::extract_profile_with_title(jd_text, role_title);
             let mut out = serde_json::to_value(&extraction)
                 .map_err(|e| JsonRpcError::internal_error(format!("profile encode: {e}")))?;
             if let Some(obj) = out.as_object_mut() {
@@ -571,22 +627,25 @@ pub async fn execute_resume_tool(
                 MAX_TEXT_BYTES,
             )?
             .to_string();
+            let role_title = optional_bounded_str(arguments, "role_title")?.map(str::to_string);
             let persona_id = arguments
                 .get("persona_id")
                 .and_then(|v| v.as_str())
-                .unwrap_or("ai")
+                .map(str::trim)
+                .unwrap_or("")
                 .to_string();
             let page_budget = page_budget_arg(arguments)?;
 
             let db_clone = db.clone();
             let now = current_year_month();
             let report = tokio::task::spawn_blocking(move || -> Result<Value, String> {
-                let ctx = load_context(&db_clone, &jd_text)?;
+                let ctx = load_context(&db_clone, &jd_text, role_title.as_deref())?;
                 let profile = &ctx.extraction.profile;
+                let persona_weights = load_persona_skill_weights(&db_clone, &persona_id)?;
 
                 // "Selected" means the blocks that would actually be printed,
                 // so coverage reflects the resume, not the whole database.
-                let sctx = scoring_context(profile, &persona_id, now);
+                let sctx = scoring_context(profile, &persona_id, persona_weights.as_ref(), now);
                 let scored = scoring::score_blocks(&ctx.blocks, &sctx, &HashMap::new());
                 let budget = selection::SelectionBudget::for_pages(page_budget as usize);
                 let sel = selection::knapsack_select(
@@ -664,19 +723,22 @@ pub async fn execute_resume_tool(
                 MAX_TEXT_BYTES,
             )?
             .to_string();
+            let role_title = optional_bounded_str(arguments, "role_title")?.map(str::to_string);
             let persona_id = arguments
                 .get("persona_id")
                 .and_then(|v| v.as_str())
-                .unwrap_or("ai")
+                .map(str::trim)
+                .unwrap_or("")
                 .to_string();
             let requested_pages = page_budget_arg(arguments)?;
 
             let db_clone = db.clone();
             let now = current_year_month();
             let selection_json = tokio::task::spawn_blocking(move || -> Result<Value, String> {
-                let ctx = load_context(&db_clone, &jd_text)?;
+                let ctx = load_context(&db_clone, &jd_text, role_title.as_deref())?;
                 let profile = &ctx.extraction.profile;
-                let sctx = scoring_context(profile, &persona_id, now);
+                let persona_weights = load_persona_skill_weights(&db_clone, &persona_id)?;
+                let sctx = scoring_context(profile, &persona_id, persona_weights.as_ref(), now);
                 let scored = scoring::score_blocks(&ctx.blocks, &sctx, &HashMap::new());
                 let budget = selection::SelectionBudget::for_pages(requested_pages as usize);
                 let sel = selection::knapsack_select(
@@ -774,7 +836,7 @@ pub async fn execute_resume_tool(
 
             let db_clone = db.clone();
             let result = tokio::task::spawn_blocking(move || -> Result<Value, String> {
-                let ctx = load_context(&db_clone, &jd_text)?;
+                let ctx = load_context(&db_clone, &jd_text, None)?;
                 let block = ctx
                     .blocks
                     .iter()
@@ -1006,9 +1068,10 @@ pub async fn execute_resume_tool(
                 let db_clone = db.clone();
                 let now = current_year_month();
                 move || -> Result<Value, String> {
-                    let ctx = load_context(&db_clone, &jd_text)?;
+                    let ctx = load_context(&db_clone, &jd_text, None)?;
                     let profile = &ctx.extraction.profile;
-                    let sctx = scoring_context(profile, &persona_id, now);
+                    let persona_weights = load_persona_skill_weights(&db_clone, &persona_id)?;
+                    let sctx = scoring_context(profile, &persona_id, persona_weights.as_ref(), now);
                     let scored = scoring::score_blocks(&ctx.blocks, &sctx, &HashMap::new());
                     let budget = selection::SelectionBudget::for_pages(page_budget as usize);
                     let sel = selection::knapsack_select(
@@ -1588,5 +1651,198 @@ mod tests {
             out.get("sections").is_some() || out.get("heatmap").is_some(),
             "ats_check lost its report fields"
         );
+    }
+
+    fn seed_block(
+        db: &CareerDbState,
+        id: &str,
+        org: &str,
+        personas: &[&str],
+        skills: &[&str],
+        seniority_level: &str,
+    ) {
+        let block = ExperienceBlock {
+            id: id.to_string(),
+            kind: "experience".into(),
+            title: "Engineer".into(),
+            org: org.to_string(),
+            date_range: career_db::DateRange {
+                start: "2024-01".into(),
+                end: None,
+            },
+            personas: personas.iter().map(|s| s.to_string()).collect(),
+            domains: vec![],
+            skills: skills
+                .iter()
+                .map(|s| career_db::SkillTag {
+                    name: s.to_string(),
+                    level: 4,
+                    years: None,
+                })
+                .collect(),
+            seniority_level: seniority_level.to_string(),
+            location: None,
+            url: None,
+            url_label: None,
+            extra: None,
+            bullets: vec![career_db::Bullet {
+                id: format!("{id}-b1"),
+                canonical: format!("Shipped {} systems at {org}.", skills.join(", ")),
+                variants: serde_json::Map::new(),
+                metrics: vec![],
+                evidence_refs: vec![],
+                locked: false,
+            }],
+            facts: vec![],
+            notes: None,
+            embedding_text: None,
+            updated_at: "2026-01-01T00:00:00Z".into(),
+        };
+        db.with_conn(|c| career_db::upsert_block_blocking(c, &block))
+            .unwrap();
+    }
+
+    #[tokio::test]
+    async fn omitted_persona_is_neutral_and_explicit_persona_applies_skill_weights() {
+        let db = db();
+        let tasks = Arc::new(TaskManager::new());
+
+        // Two identical blocks differing only in persona tag.
+        seed_block(&db, "blk-ai", "OrgA", &["ai"], &["Rust"], "senior");
+        seed_block(
+            &db,
+            "blk-mgmt",
+            "OrgB",
+            &["management"],
+            &["Rust"],
+            "senior",
+        );
+
+        let jd = "Senior Backend Engineer\nMinimum Qualifications\n* Rust\n";
+
+        // Without persona_id: persona-neutral scoring gives identical scores and personaId="".
+        let gap_out = execute_resume_tool(
+            &db,
+            &tasks,
+            "resume_gap_analysis",
+            &json!({ "jd_text": jd }),
+        )
+        .await
+        .unwrap();
+        assert_eq!(gap_out["personaId"], "");
+        assert_eq!(gap_out["coveragePercentage"], 100);
+
+        let sel_out = execute_resume_tool(
+            &db,
+            &tasks,
+            "resume_score_and_select",
+            &json!({ "jd_text": jd }),
+        )
+        .await
+        .unwrap();
+        let blocks = sel_out["selectedBlocks"].as_array().unwrap();
+        assert_eq!(blocks.len(), 2);
+        let ai_blk = blocks.iter().find(|b| b["blockId"] == "blk-ai").unwrap();
+        let mgmt_blk = blocks.iter().find(|b| b["blockId"] == "blk-mgmt").unwrap();
+        assert!(
+            (ai_blk["score"].as_f64().unwrap() - mgmt_blk["score"].as_f64().unwrap()).abs() < 1e-9,
+            "neutral scoring should treat ai and management equally: ai={ai_blk} mgmt={mgmt_blk}"
+        );
+        assert_eq!(ai_blk["scoreComponents"]["persona"], 0.5);
+        assert_eq!(mgmt_blk["scoreComponents"]["persona"], 0.5);
+
+        // Now verify explicit persona_id loads and applies stored persona skill_weights.
+        let db2 = CareerDbState::open_in_memory().unwrap();
+        // Both blocks share the same persona tag ("ai"), so persona_affinity is equal (1.0).
+        // Seeded "ai" persona weights "python": 1.2 (boosted) vs "rust" (unweighted = 1.0).
+        seed_block(&db2, "blk-py", "OrgP", &["ai"], &["Python"], "senior");
+        seed_block(&db2, "blk-rs", "OrgR", &["ai"], &["Rust"], "senior");
+
+        let jd2 = "Senior Engineer\nMinimum Qualifications\n* Python\n* Rust\n";
+        let sel_ai = execute_resume_tool(
+            &db2,
+            &tasks,
+            "resume_score_and_select",
+            &json!({ "jd_text": jd2, "persona_id": "ai" }),
+        )
+        .await
+        .unwrap();
+        let blocks_ai = sel_ai["selectedBlocks"].as_array().unwrap();
+        let py = blocks_ai.iter().find(|b| b["blockId"] == "blk-py").unwrap();
+        let rs = blocks_ai.iter().find(|b| b["blockId"] == "blk-rs").unwrap();
+        assert!(
+            py["scoreComponents"]["skills"].as_f64().unwrap()
+                > rs["scoreComponents"]["skills"].as_f64().unwrap(),
+            "expected ai persona skill_weights to boost Python over Rust: py={py} rs={rs}"
+        );
+        assert!(
+            py["score"].as_f64().unwrap() > rs["score"].as_f64().unwrap(),
+            "expected overall score to reflect persona skill_weights: py={py} rs={rs}"
+        );
+
+        let gap_ai = execute_resume_tool(
+            &db2,
+            &tasks,
+            "resume_gap_analysis",
+            &json!({ "jd_text": jd2, "persona_id": "ai" }),
+        )
+        .await
+        .unwrap();
+        assert_eq!(gap_ai["personaId"], "ai");
+        assert_eq!(gap_ai["coveragePercentage"], 100);
+    }
+
+    #[tokio::test]
+    async fn role_title_overrides_heuristic_seniority_in_mcp_tools() {
+        let db = db();
+        let tasks = Arc::new(TaskManager::new());
+
+        // Prose-only JD whose first line does not mention seniority.
+        let jd = "About this opportunity\n\
+                  We collaborate with junior analysts on Rust and Kubernetes systems.\n\
+                  Minimum Qualifications\n\
+                  * Rust\n";
+
+        let analyzed = execute_resume_tool(
+            &db,
+            &tasks,
+            "resume_analyze_jd",
+            &json!({ "jd_text": jd, "role_title": "Director of Engineering" }),
+        )
+        .await
+        .unwrap();
+        assert_eq!(analyzed["profile"]["roleTitle"], "Director of Engineering");
+        assert_eq!(analyzed["profile"]["seniority"], "director");
+
+        // Verify resume_score_and_select uses role_title for seniority scoring.
+        seed_block(&db, "blk-ic", "OrgI", &[], &["Rust"], "ic");
+        seed_block(&db, "blk-dir", "OrgD", &[], &["Rust"], "director");
+
+        let sel = execute_resume_tool(
+            &db,
+            &tasks,
+            "resume_score_and_select",
+            &json!({ "jd_text": jd, "role_title": "Director of Engineering" }),
+        )
+        .await
+        .unwrap();
+        let blocks = sel["selectedBlocks"].as_array().unwrap();
+        let dir = blocks.iter().find(|b| b["blockId"] == "blk-dir").unwrap();
+        let ic = blocks.iter().find(|b| b["blockId"] == "blk-ic").unwrap();
+        assert_eq!(dir["scoreComponents"]["seniority"], 1.0);
+        assert!(
+            dir["score"].as_f64().unwrap() > ic["score"].as_f64().unwrap(),
+            "director block should outscore ic block when role_title is Director: dir={dir} ic={ic}"
+        );
+
+        let gap = execute_resume_tool(
+            &db,
+            &tasks,
+            "resume_gap_analysis",
+            &json!({ "jd_text": jd, "role_title": "Director of Engineering" }),
+        )
+        .await
+        .unwrap();
+        assert_eq!(gap["coveragePercentage"], 100);
     }
 }

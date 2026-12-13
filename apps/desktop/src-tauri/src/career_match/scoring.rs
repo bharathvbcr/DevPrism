@@ -17,10 +17,11 @@
 //! ties broke arbitrarily), and tried to score bullets by asking whether the JD
 //! text contained the entire bullet, which is never true.
 
-use crate::career_db::{DateRange, ExperienceBlock, SkillTag};
+use crate::career_db::{DateRange, ExperienceBlock};
 use std::collections::HashMap;
 
-use super::text::{canonical_skill_key, norm_skill, skills_match};
+use super::selection::covers_skill;
+use super::text::{canonical_skill_key, norm_skill};
 
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct ScoreWeights {
@@ -60,16 +61,26 @@ pub fn renormalize_weights(w: ScoreWeights) -> ScoreWeights {
     }
 }
 
+/// Weights for a run where semantic matching and/or persona scoring may be unavailable.
+pub fn weights_for_context(semantic_available: bool, persona_active: bool) -> ScoreWeights {
+    renormalize_weights(ScoreWeights {
+        embedding: if semantic_available {
+            DEFAULT_WEIGHTS.embedding
+        } else {
+            0.0
+        },
+        persona: if persona_active {
+            DEFAULT_WEIGHTS.persona
+        } else {
+            0.0
+        },
+        ..DEFAULT_WEIGHTS
+    })
+}
+
 /// Weights for a run where semantic matching may be unavailable.
 pub fn weights_for(semantic_available: bool) -> ScoreWeights {
-    if semantic_available {
-        DEFAULT_WEIGHTS
-    } else {
-        renormalize_weights(ScoreWeights {
-            embedding: 0.0,
-            ..DEFAULT_WEIGHTS
-        })
-    }
+    weights_for_context(semantic_available, true)
 }
 
 #[derive(Debug, Clone, Copy, Default, PartialEq, serde::Serialize)]
@@ -89,28 +100,15 @@ fn clamp01(n: f64) -> f64 {
     n.clamp(0.0, 1.0)
 }
 
-/// Exact + token/alias skill overlap; must-haves count double.
+/// Exact + token/alias skill overlap across all four block evidence sources
+/// (`skills`, `domains`, `bullets`, and `facts`); must-haves count double.
 pub fn skill_overlap(
-    block_skills: &[SkillTag],
+    block: &ExperienceBlock,
     must_have: &[String],
     nice_to_have: &[String],
     persona_weights: Option<&HashMap<String, f64>>,
 ) -> f64 {
-    let names: Vec<&str> = block_skills
-        .iter()
-        .map(|s| s.name.as_str())
-        .filter(|n| !n.trim().is_empty())
-        .collect();
-    if names.is_empty() && must_have.is_empty() && nice_to_have.is_empty() {
-        return 0.0;
-    }
-
-    let match_one = |target: &str| -> bool {
-        if target.trim().is_empty() {
-            return false;
-        }
-        names.iter().any(|n| skills_match(n, target))
-    };
+    let match_one = |target: &str| -> bool { covers_skill(block, target) };
 
     let boost_for = |s: &str| -> f64 {
         let Some(pw) = persona_weights else {
@@ -284,12 +282,7 @@ pub fn hybrid_score(
 ) -> ScoredBlock {
     let components = ScoreComponents {
         embedding: clamp01(embedding_score),
-        skills: skill_overlap(
-            &block.skills,
-            ctx.must_have,
-            ctx.nice_to_have,
-            ctx.persona_weights,
-        ),
+        skills: skill_overlap(block, ctx.must_have, ctx.nice_to_have, ctx.persona_weights),
         persona: persona_affinity(&block.personas, ctx.persona_id),
         recency: recency_decay(&block.date_range, ctx.now_year, ctx.now_month),
         seniority: seniority_fit(&block.seniority_level, ctx.jd_seniority),
@@ -390,36 +383,100 @@ mod tests {
     }
 
     #[test]
+    fn weights_renormalize_to_one_without_embeddings_or_persona() {
+        let w = weights_for_context(false, false);
+        let sum = w.embedding + w.skills + w.persona + w.recency + w.seniority;
+        assert!((sum - 1.0).abs() < 1e-9, "sum was {sum}");
+        assert_eq!(w.embedding, 0.0);
+        assert_eq!(w.persona, 0.0);
+        assert!(w.skills > 0.6);
+    }
+
+    #[test]
     fn must_haves_count_double() {
-        let s = vec![skill("Python")];
-        let only_must = skill_overlap(&s, &["python".into()], &[], None);
-        let only_nice = skill_overlap(&s, &[], &["python".into()], None);
+        let b = block("p", &["Python"]);
+        let only_must = skill_overlap(&b, &["python".into()], &[], None);
+        let only_nice = skill_overlap(&b, &[], &["python".into()], None);
         assert_eq!(only_must, 1.0);
         assert_eq!(only_nice, 1.0);
         // Half the weight satisfied when only the nice-to-have matches.
-        let mixed = skill_overlap(&s, &["rust".into()], &["python".into()], None);
+        let mixed = skill_overlap(&b, &["rust".into()], &["python".into()], None);
         assert!((mixed - (1.0 / 3.0)).abs() < 1e-9, "got {mixed}");
     }
 
     #[test]
     fn skill_overlap_uses_word_boundary_matching() {
-        let s = vec![skill("MongoDB")];
+        let b = block("m", &["MongoDB"]);
         // "go" must not be satisfied by "mongodb".
-        assert_eq!(skill_overlap(&s, &["go".into()], &[], None), 0.0);
+        assert_eq!(skill_overlap(&b, &["go".into()], &[], None), 0.0);
     }
 
     #[test]
     fn skill_overlap_is_bounded() {
-        let s = vec![skill("Python"), skill("Rust"), skill("Go")];
+        let b = block("all", &["Python", "Rust", "Go"]);
         let v = skill_overlap(
-            &s,
+            &b,
             &["python".into(), "rust".into(), "go".into()],
             &[],
             None,
         );
         assert!((0.0..=1.0).contains(&v));
         assert_eq!(v, 1.0);
-        assert_eq!(skill_overlap(&[], &[], &[], None), 0.0);
+        assert_eq!(skill_overlap(&block("empty", &[]), &[], &[], None), 0.0);
+    }
+
+    #[test]
+    fn skill_overlap_evaluates_facts_domains_and_bullets() {
+        use crate::career_db::BlockFact;
+
+        let mut from_fact_skill = block("fs", &[]);
+        from_fact_skill.facts = vec![BlockFact {
+            id: "f1".into(),
+            text: "unrelated".into(),
+            skills: vec!["PyTorch".into()],
+            metrics: vec![],
+            source: "manual".into(),
+            created_at: "0".into(),
+        }];
+        assert_eq!(
+            skill_overlap(&from_fact_skill, &["pytorch".into()], &[], None),
+            1.0
+        );
+
+        let mut from_fact_text = block("ft", &[]);
+        from_fact_text.facts = vec![BlockFact {
+            id: "f2".into(),
+            text: "Operated Kubernetes clusters at scale".into(),
+            skills: vec![],
+            metrics: vec![],
+            source: "manual".into(),
+            created_at: "0".into(),
+        }];
+        assert_eq!(
+            skill_overlap(&from_fact_text, &["kubernetes".into()], &[], None),
+            1.0
+        );
+
+        let mut from_domain = block("dom", &[]);
+        from_domain.domains = vec!["machine learning".into()];
+        assert_eq!(
+            skill_overlap(&from_domain, &["machine learning".into()], &[], None),
+            1.0
+        );
+
+        let mut from_bullet = block("bul", &[]);
+        from_bullet.bullets = vec![Bullet {
+            id: "b1".into(),
+            canonical: "Designed Rust storage engine".into(),
+            variants: serde_json::Map::new(),
+            metrics: vec![],
+            evidence_refs: vec![],
+            locked: false,
+        }];
+        assert_eq!(
+            skill_overlap(&from_bullet, &["rust".into()], &[], None),
+            1.0
+        );
     }
 
     #[test]
@@ -533,11 +590,11 @@ mod tests {
 
     #[test]
     fn persona_weights_boost_but_never_below_half() {
-        let s = vec![skill("Python")];
+        let b = block("p", &["Python"]);
         let mut pw = HashMap::new();
         pw.insert("python".to_string(), 0.1);
         // Boost is floored at 0.5, so a tiny weight cannot erase the hit.
-        let v = skill_overlap(&s, &["python".into()], &[], Some(&pw));
+        let v = skill_overlap(&b, &["python".into()], &[], Some(&pw));
         assert!((v - 0.5).abs() < 1e-9, "got {v}");
     }
 
@@ -578,7 +635,7 @@ mod tests {
 
     #[test]
     fn persona_only_scoring_is_deterministic_and_nan_safe() {
-        let s = vec![skill("Python"), skill("Rust")];
+        let b = block("pr", &["Python", "Rust"]);
         let mut pw = HashMap::new();
         for (k, v) in [
             ("python", 1.0),
@@ -588,9 +645,9 @@ mod tests {
         ] {
             pw.insert(k.to_string(), v);
         }
-        let first = skill_overlap(&s, &[], &[], Some(&pw));
+        let first = skill_overlap(&b, &[], &[], Some(&pw));
         for _ in 0..50 {
-            assert_eq!(skill_overlap(&s, &[], &[], Some(&pw)), first);
+            assert_eq!(skill_overlap(&b, &[], &[], Some(&pw)), first);
         }
         assert!(first.is_finite());
         assert!((0.0..=1.0).contains(&first));
@@ -598,10 +655,10 @@ mod tests {
 
     #[test]
     fn a_non_finite_persona_weight_does_not_erase_a_match() {
-        let s = vec![skill("Python")];
+        let b = block("p", &["Python"]);
         let mut pw = HashMap::new();
         pw.insert("python".to_string(), f64::NAN);
         // Falls back to weight 1.0 rather than propagating NaN.
-        assert_eq!(skill_overlap(&s, &["python".into()], &[], Some(&pw)), 1.0);
+        assert_eq!(skill_overlap(&b, &["python".into()], &[], Some(&pw)), 1.0);
     }
 }

@@ -150,7 +150,7 @@ pub fn estimate_block_lines(block: &ExperienceBlock, chars_per_line: usize) -> u
     estimate_block_lines_capped(block, chars_per_line, DEFAULT_MAX_BULLETS_PER_BLOCK)
 }
 
-/// True when a block shows evidence of a skill in tags, domains, or bullets.
+/// True when a block shows evidence of a skill in tags, domains, bullets, or facts.
 pub fn covers_skill(block: &ExperienceBlock, skill: &str) -> bool {
     if skill.trim().is_empty() {
         return false;
@@ -169,10 +169,17 @@ pub fn covers_skill(block: &ExperienceBlock, skill: &str) -> bool {
     {
         return true;
     }
-    block
+    if block
         .bullets
         .iter()
         .any(|b| text_covers_skill(&b.canonical, skill))
+    {
+        return true;
+    }
+    block.facts.iter().any(|f| {
+        f.skills.iter().any(|s| super::text::skills_match(s, skill))
+            || text_covers_skill(&f.text, skill)
+    })
 }
 
 #[derive(Debug, Clone, serde::Serialize)]
@@ -267,7 +274,7 @@ pub fn knapsack_select(
     // must-have, sacrificing the lowest-scoring selected block that covers
     // nothing still-uncovered.
     let mut swaps: Vec<SelectionSwap> = Vec::new();
-    let selected_ids: HashSet<String> = selected.iter().map(|s| s.block.id.clone()).collect();
+    let mut selected_ids: HashSet<String> = selected.iter().map(|s| s.block.id.clone()).collect();
 
     for skill in must_have_skills {
         if selected.iter().any(|s| covers_skill(&s.block, skill)) {
@@ -293,6 +300,7 @@ pub fn knapsack_select(
         if lines + cand_cost <= budget.total_lines
             && section_has_room(&section_counts, &cand_section)
         {
+            selected_ids.insert(candidate.block.id.clone());
             selected.push(candidate.clone());
             lines += cand_cost;
             *section_counts.entry(cand_section).or_insert(0) += 1;
@@ -304,11 +312,14 @@ pub fn knapsack_select(
             continue;
         }
 
-        // Need room: drop the weakest block that is not the sole cover for any
-        // other must-have.
+        // Need room: drop the weakest redundant block that is not the sole
+        // cover for any must-have skill. When `cand_section` is already at its
+        // cap, only victims in `cand_section` can free a slot for `candidate`.
+        let need_section_slot = !section_has_room(&section_counts, &cand_section);
         let victim = selected
             .iter()
             .enumerate()
+            .filter(|(_, s)| !need_section_slot || section_for_block(&s.block) == cand_section)
             .filter(|(_, s)| {
                 !must_have_skills.iter().any(|m| {
                     covers_skill(&s.block, m)
@@ -319,28 +330,26 @@ pub fn knapsack_select(
                             == 1
                 })
             })
+            .filter(|(_, s)| {
+                lines.saturating_sub(pack_cost(&s.block)) + cand_cost <= budget.total_lines
+            })
             .min_by(|a, b| {
                 a.1.score
                     .partial_cmp(&b.1.score)
                     .unwrap_or(std::cmp::Ordering::Equal)
+                    .then_with(|| a.1.block.id.cmp(&b.1.block.id))
             })
             .map(|(i, s)| (i, s.clone()));
 
         let Some((idx, weakest)) = victim else {
             continue;
         };
-        if weakest.score >= candidate.score {
-            continue;
-        }
-        // Dropping the victim may still not free enough room. Committing the
-        // swap regardless would push the resume past its page budget, which is
-        // the one invariant selection exists to hold.
+        // Dropping the victim must free enough line budget and leave room in
+        // `cand_section`.
         let freed = pack_cost(&weakest.block);
         if lines.saturating_sub(freed) + cand_cost > budget.total_lines {
             continue;
         }
-        // The candidate's section needs headroom *after* the victim leaves it
-        // (they are usually different sections).
         let victim_section = section_for_block(&weakest.block);
         let mut projected = section_counts.clone();
         let freed_slot = projected.entry(victim_section).or_insert(1);
@@ -348,8 +357,11 @@ pub fn knapsack_select(
         if !section_has_room(&projected, &cand_section) {
             continue;
         }
+        *projected.entry(cand_section).or_insert(0) += 1;
         lines = lines.saturating_sub(freed);
         selected.remove(idx);
+        selected_ids.remove(&weakest.block.id);
+        selected_ids.insert(candidate.block.id.clone());
         selected.push(candidate.clone());
         lines += cand_cost;
         section_counts = projected;
@@ -688,17 +700,84 @@ mod tests {
         let must = vec!["rust".into(), "kubernetes".into()];
         let r = knapsack_select(&blocks, &budget, &must, DEFAULT_ORG_SCORE_GAP);
 
-        // Pre-fix this selected all four experience blocks: the repair pass
-        // added "d" for kubernetes with no cap check.
+        // Pre-fix this either overflowed the cap (4 blocks) or refused to swap
+        // because `d.score < c.score`. Coverage repair must swap `d` in for one
+        // redundant Rust block (`c`) while keeping the section cap intact.
         assert!(
             budget_violations(&r.selected, &budget).is_empty(),
             "a fresh selection violates its own budget: {:?}",
             budget_violations(&r.selected, &budget)
         );
         assert_eq!(r.selected.len(), 3);
-        // The skill that cannot be covered within the caps is reported, not
-        // silently smuggled onto the page.
-        assert_eq!(r.uncovered_must_haves, vec!["kubernetes".to_string()]);
+        assert!(
+            r.selected.iter().any(|s| s.block.id == "d"),
+            "expected block d to swap in for a redundant Rust block: {:?}",
+            r.selected.iter().map(|s| &s.block.id).collect::<Vec<_>>()
+        );
+        assert!(r.uncovered_must_haves.is_empty());
+        assert_eq!(r.swaps.len(), 1);
+        assert_eq!(r.swaps[0].dropped_id, "c");
+        assert_eq!(r.swaps[0].added_id, "d");
+        assert_eq!(r.swaps[0].skill, "kubernetes");
+    }
+
+    #[test]
+    fn covers_skill_and_repair_recognize_facts_domains_and_bullets() {
+        use crate::career_db::BlockFact;
+
+        let mut fact_skill_blk = scored("fact-skill", "org-fs", 0.30, vec![], &[]);
+        fact_skill_blk.block.facts = vec![BlockFact {
+            id: "f1".into(),
+            text: "unrelated prose".into(),
+            skills: vec!["PyTorch".into()],
+            metrics: vec![],
+            source: "manual".into(),
+            created_at: "0".into(),
+        }];
+        assert!(covers_skill(&fact_skill_blk.block, "pytorch"));
+
+        let mut fact_text_blk = scored("fact-text", "org-ft", 0.25, vec![], &[]);
+        fact_text_blk.block.facts = vec![BlockFact {
+            id: "f2".into(),
+            text: "Migrated microservices to Kubernetes clusters".into(),
+            skills: vec![],
+            metrics: vec![],
+            source: "manual".into(),
+            created_at: "0".into(),
+        }];
+        assert!(covers_skill(&fact_text_blk.block, "kubernetes"));
+
+        let mut domain_blk = scored("dom", "org-d", 0.20, vec![], &[]);
+        domain_blk.block.domains = vec!["machine learning".into()];
+        assert!(covers_skill(&domain_blk.block, "machine learning"));
+
+        let bullet_blk = scored(
+            "bul",
+            "org-b",
+            0.15,
+            vec![bullet("b1", "Built Terraform modules")],
+            &[],
+        );
+        assert!(covers_skill(&bullet_blk.block, "terraform"));
+
+        // Verify coverage repair swaps in a block whose only evidence is in `block.facts`.
+        let budget = SelectionBudget::for_pages(1);
+        let blocks = vec![
+            scored("a", "org-a", 0.90, vec![bullet("x", "Rust")], &["Rust"]),
+            scored("b", "org-b", 0.89, vec![bullet("y", "Rust")], &["Rust"]),
+            scored("c", "org-c", 0.88, vec![bullet("z", "Rust")], &["Rust"]),
+            fact_text_blk,
+        ];
+        let r = knapsack_select(
+            &blocks,
+            &budget,
+            &["rust".into(), "kubernetes".into()],
+            DEFAULT_ORG_SCORE_GAP,
+        );
+        assert_eq!(r.selected.len(), 3);
+        assert!(r.selected.iter().any(|s| s.block.id == "fact-text"));
+        assert!(r.uncovered_must_haves.is_empty());
+        assert!(budget_violations(&r.selected, &budget).is_empty());
     }
 
     #[test]

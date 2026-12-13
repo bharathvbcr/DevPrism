@@ -548,7 +548,10 @@ fn push_unique(out: &mut Vec<String>, value: &str) {
 ///
 /// Scanning the whole JD matched prose like "you will work with senior
 /// stakeholders" or "reports to the director" and promoted an IC role.
-fn seniority_scope(jd_text: &str) -> String {
+fn seniority_scope(jd_text: &str, explicit_title: Option<&str>) -> String {
+    if let Some(title) = explicit_title.map(str::trim).filter(|s| !s.is_empty()) {
+        return title.to_lowercase();
+    }
     // The detected role title when there is one. Widening this even to the
     // first few lines was wrong: "Partner with senior stakeholders and the
     // director" promoted an analyst role to director.
@@ -678,6 +681,13 @@ fn vocabulary_variants() -> &'static [(&'static str, Vec<String>)] {
 
 /// Extract a canonical [`JdProfile`] from raw JD text.
 pub fn extract_profile(jd_text: &str) -> JdExtraction {
+    extract_profile_with_title(jd_text, None)
+}
+
+/// Extract a canonical [`JdProfile`] from raw JD text, using `role_title` when
+/// non-empty instead of heuristic title line scanning for `role_title` and
+/// `seniority`.
+pub fn extract_profile_with_title(jd_text: &str, role_title: Option<&str>) -> JdExtraction {
     let mut must: Vec<String> = Vec::new();
     let mut nice: Vec<String> = Vec::new();
     let mut ats: Vec<String> = Vec::new();
@@ -778,9 +788,14 @@ pub fn extract_profile(jd_text: &str) -> JdExtraction {
         }
     }
 
+    let explicit_title = role_title.map(str::trim).filter(|s| !s.is_empty());
+    let resolved_title = explicit_title
+        .map(str::to_string)
+        .unwrap_or_else(|| detect_role_title(jd_text));
+
     let profile = JdProfile {
-        role_title: detect_role_title(jd_text),
-        seniority: detect_seniority(&seniority_scope(jd_text), &lower),
+        role_title: resolved_title,
+        seniority: detect_seniority(&seniority_scope(jd_text, explicit_title), &lower),
         must_have_skills: must,
         nice_to_have_skills: nice,
         domains,
@@ -1623,5 +1638,29 @@ Please see here for our Privacy Statement.
         );
         assert!(has(&p.nice_to_have_skills, "kubernetes"));
         assert!(has(&p.nice_to_have_skills, "docker"));
+    }
+
+    #[test]
+    fn explicit_role_title_overrides_heuristic_seniority_detection() {
+        let jd = "About our team\n\
+                  We partner with junior analysts to build Rust and Kubernetes services.\n\
+                  Requirements\n\
+                  * Rust\n\
+                  * Kubernetes\n";
+        // Without explicit title, heuristic scans the prose / title line and sees "ic".
+        assert_eq!(extract_profile(jd).profile.seniority, "ic");
+
+        // Explicit title overrides seniority_scope and role_title.
+        let staff = extract_profile_with_title(jd, Some("Staff Backend Engineer")).profile;
+        assert_eq!(staff.role_title, "Staff Backend Engineer");
+        assert_eq!(staff.seniority, "lead");
+
+        let dir = extract_profile_with_title(jd, Some("Director of Platform Engineering")).profile;
+        assert_eq!(dir.role_title, "Director of Platform Engineering");
+        assert_eq!(dir.seniority, "director");
+
+        // Blank explicit title falls back to heuristic extraction.
+        let blank = extract_profile_with_title(jd, Some("   ")).profile;
+        assert_eq!(blank.seniority, "ic");
     }
 }

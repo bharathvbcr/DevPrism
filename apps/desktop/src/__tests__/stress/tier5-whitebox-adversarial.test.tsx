@@ -875,8 +875,8 @@ Title after comment}
       act(() => {
         fireEvent.click(sideBySideBtn);
       });
-      expect(getByText("Canonical Master Document")).toBeDefined();
-      expect(getByText(/Tailored Variant Output/)).toBeDefined();
+      expect(getByText("Original Resume")).toBeDefined();
+      expect(getByText(/Tailored Resume/)).toBeDefined();
 
       // Toggle back to Unified
       const unifiedBtn = screen.getByRole("button", { name: /Unified Diff/ });
@@ -887,6 +887,24 @@ Title after comment}
     });
 
     it("verifies TailoringStudioModal unmount race: cancelling in-flight run invokes manvi_cancel_run", async () => {
+      useDocumentStore.setState({
+        files: [
+          {
+            id: "main.typ",
+            name: "main.typ",
+            relativePath: "main.typ",
+            absolutePath: "/test-project/main.typ",
+            content:
+              "= Jane Doe\n- Built distributed systems reducing latency by 40%.",
+            type: "typst",
+            isDirty: false,
+          },
+        ],
+        activeFileId: "main.typ",
+        compileError: null,
+        projectRoot: "/test-project",
+      });
+
       let cancelledRunId: string | null = null;
       invokeMock.mockImplementation(async (cmd: string, args: any) => {
         if (cmd === "career_list_personas") return [];

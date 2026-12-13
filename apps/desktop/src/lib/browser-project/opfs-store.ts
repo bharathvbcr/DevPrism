@@ -149,7 +149,13 @@ export async function opfsContainsTex(projectId: string): Promise<boolean> {
   await walkOpfsProject(projectId, (relativePath, kind) => {
     if (kind === "file") {
       const lower = relativePath.toLowerCase();
-      if (lower.endsWith(".tex") || lower.endsWith(".ltx")) found = true;
+      if (
+        lower.endsWith(".tex") ||
+        lower.endsWith(".ltx") ||
+        lower.endsWith(".typ")
+      ) {
+        found = true;
+      }
     }
   });
   return found;

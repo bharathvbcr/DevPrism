@@ -6,7 +6,7 @@ import { useSpacesStore } from "@/stores/spaces-store";
 
 export const OPEN_PROJECT_WIZARD_EVENT = "devprism:open-project-wizard";
 
-export type ProjectWizardLaunchMode = "template" | "scratch";
+export type ProjectWizardLaunchMode = "template" | "scratch" | "import";
 
 export type SettingsDetailSection =
   | "provider"

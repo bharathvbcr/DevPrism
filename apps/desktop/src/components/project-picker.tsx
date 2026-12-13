@@ -42,6 +42,7 @@ import {
   PencilIcon,
   Trash2Icon,
   FileArchiveIcon,
+  UploadIcon,
   GraduationCapIcon,
   BriefcaseIcon,
   FlaskConicalIcon,
@@ -585,7 +586,8 @@ export function ProjectPicker() {
       if (paths.length > 0) {
         setPickerError({
           title: "Unsupported drop",
-          message: "Drop a .zip archive, LaTeX files, or a project folder.",
+          message:
+            "Drop a .zip archive, .tex / .typ files, or a project folder.",
         });
       }
       return;
@@ -1316,6 +1318,14 @@ export function ProjectPicker() {
                   Open Folder
                 </Button>
                 <Button
+                  onClick={() => setWizardMode("import")}
+                  variant="secondary"
+                  className="h-9 shrink-0 gap-1.5 rounded-lg px-3.5"
+                >
+                  <UploadIcon className="size-4" />
+                  Import
+                </Button>
+                <Button
                   onClick={() => setWizardMode("template")}
                   className="h-9 shrink-0 gap-1.5 rounded-lg px-4"
                 >
@@ -1463,13 +1473,20 @@ export function ProjectPicker() {
                       <FileTextIcon className="mb-4 size-10 text-muted-foreground" />
                       <h2 className="font-semibold text-lg">No projects</h2>
                       <p className="mt-1.5 max-w-md text-muted-foreground text-sm">
-                        Create a new LaTeX project or open an existing folder to
-                        start writing.
+                        Create a new project, import an archive or repository,
+                        or open an existing folder to start writing.
                       </p>
                       <div className="mt-5 flex flex-wrap justify-center gap-3">
                         <Button onClick={() => setWizardMode("template")}>
                           <PlusIcon className="mr-2 size-4" />
                           New
+                        </Button>
+                        <Button
+                          onClick={() => setWizardMode("import")}
+                          variant="outline"
+                        >
+                          <UploadIcon className="mr-2 size-4" />
+                          Import
                         </Button>
                         <Button onClick={handleOpenFolder} variant="outline">
                           <FolderOpenIcon className="mr-2 size-4" />
@@ -1889,8 +1906,8 @@ export function ProjectPicker() {
               </p>
               <p className="mt-1 text-muted-foreground text-sm">
                 {isImporting
-                  ? "Extracting your LaTeX archive"
-                  : "Release a .zip archive, LaTeX files, or a project folder"}
+                  ? "Extracting your project archive"
+                  : "Release a .zip archive, .tex / .typ files, or a project folder"}
               </p>
             </div>
           </div>

@@ -10,6 +10,18 @@ export interface ImportedProject {
   name: string;
 }
 
+export type ProjectImportFormat = "latex" | "typst";
+
+export interface ZipProjectInspection {
+  suggestedName: string;
+  format: ProjectImportFormat;
+  entryFile: string;
+  fileCount: number;
+  totalBytes: number;
+  texCount: number;
+  typstCount: number;
+}
+
 export function sanitizeProjectName(raw: string): string {
   const cleaned = raw
     .split("")
@@ -100,5 +112,121 @@ export function safeZipRelativePath(raw: string): string | null {
 
 export function isTexFileName(name: string): boolean {
   const lower = name.toLowerCase();
-  return lower.endsWith(".tex") || lower.endsWith(".ltx");
+  return (
+    lower.endsWith(".tex") || lower.endsWith(".ltx") || lower.endsWith(".typ")
+  );
+}
+
+export function isTypstFileName(name: string): boolean {
+  return name.toLowerCase().endsWith(".typ");
+}
+
+function entryFilePriority(relPath: string): [number, number, string] {
+  const normalized = relPath.replace(/\\/g, "/").replace(/^\/+/, "");
+  const depth = (normalized.match(/\//g) ?? []).length;
+  const lower = normalized.toLowerCase();
+  const base = lower.split("/").pop() ?? lower;
+  let rank = 4;
+  if (depth === 0) {
+    if (base === "main.typ" || base === "main.tex" || base === "main.ltx") {
+      rank = 0;
+    } else if (
+      base === "document.typ" ||
+      base === "document.tex" ||
+      base === "paper.typ" ||
+      base === "paper.tex" ||
+      base === "thesis.typ" ||
+      base === "thesis.tex"
+    ) {
+      rank = 1;
+    } else {
+      rank = 2;
+    }
+  } else if (
+    base === "main.typ" ||
+    base === "main.tex" ||
+    base === "main.ltx"
+  ) {
+    rank = 3;
+  }
+  return [rank, depth, lower];
+}
+
+export function detectProjectFormatFromFiles(relativePaths: string[]): {
+  format: ProjectImportFormat;
+  entryFile: string;
+  texCount: number;
+  typstCount: number;
+} | null {
+  let texCount = 0;
+  let typstCount = 0;
+  const candidates: string[] = [];
+
+  for (const raw of relativePaths) {
+    const normalized = raw.replace(/\\/g, "/").replace(/^\/+/, "");
+    const base = normalized.split("/").pop() ?? "";
+    if (!base) continue;
+    if (isTypstFileName(base)) {
+      typstCount += 1;
+      candidates.push(normalized);
+    } else if (isTexFileName(base)) {
+      texCount += 1;
+      candidates.push(normalized);
+    }
+  }
+
+  if (candidates.length === 0) return null;
+
+  candidates.sort((a, b) => {
+    const [ra, da, la] = entryFilePriority(a);
+    const [rb, db, lb] = entryFilePriority(b);
+    if (ra !== rb) return ra - rb;
+    if (da !== db) return da - db;
+    return la.localeCompare(lb);
+  });
+
+  const entryFile = candidates[0];
+  return {
+    format: isTypstFileName(entryFile) ? "typst" : "latex",
+    entryFile,
+    texCount,
+    typstCount,
+  };
+}
+
+export function validateGitUrlClient(raw: string): string | null {
+  const trimmed = raw.trim();
+  if (!trimmed) return "Enter a Git repository URL.";
+  if (trimmed.startsWith("-")) return "Invalid Git repository URL.";
+  if (/\s/.test(trimmed)) {
+    return "Git repository URL must not contain whitespace.";
+  }
+  if (/^(https?|ssh):\/\//i.test(trimmed)) {
+    const rest = trimmed.replace(/^(https?|ssh):\/\//i, "");
+    if (!rest || rest.startsWith("/")) {
+      return "Git repository URL is missing a host.";
+    }
+    return null;
+  }
+  if (trimmed.startsWith("git@")) {
+    const rest = trimmed.slice(4);
+    const colonIdx = rest.indexOf(":");
+    if (colonIdx <= 0) {
+      return "SSH Git URL must use the format git@host:owner/repo.git.";
+    }
+    const host = rest.slice(0, colonIdx);
+    const repoPath = rest.slice(colonIdx + 1);
+    if (!host || !repoPath || host.includes("/")) {
+      return "SSH Git URL must use the format git@host:owner/repo.git.";
+    }
+    return null;
+  }
+  return "Unsupported Git URL scheme. Use https://, http://, ssh://, or git@host:owner/repo.git.";
+}
+
+export function repoNameFromGitUrl(url: string): string {
+  const trimmed = url.trim().replace(/\/+$/, "");
+  const segment = trimmed.split(/[/:]/).pop() ?? "git-project";
+  const stripped = segment.replace(/\.git$/i, "");
+  return stripped ? sanitizeProjectName(stripped) : "git-project";
 }

@@ -51,9 +51,10 @@ import {
 } from "@/lib/space-features";
 import { masterFileNameForKind } from "@/lib/space-master";
 import { cn } from "@/lib/utils";
+import { ImportProjectView } from "./project-import-view";
 import { WizardSetupChecklist } from "./wizard-setup-checklist";
 
-function WizardOnboardingStep({ step }: { step: 1 | 2 }) {
+export function WizardOnboardingStep({ step }: { step: 1 | 2 }) {
   const launchedFromOnboarding = useSetupFlowStore(
     (s) => s.launchedFromOnboarding,
   );
@@ -72,7 +73,7 @@ function WizardOnboardingStep({ step }: { step: 1 | 2 }) {
 
 // ─── Helpers ───
 
-function NewProjectSpaceHint({ className }: { className?: string }) {
+export function NewProjectSpaceHint({ className }: { className?: string }) {
   const activeSpaceId = useSpacesStore((s) => s.activeSpaceId);
   const spaces = useSpacesStore((s) => s.spaces);
   const space = spaces.find((s) => s.id === activeSpaceId) ?? null;
@@ -107,8 +108,72 @@ function NewProjectSpaceHint({ className }: { className?: string }) {
 
 // ─── Wizard Component ───
 
-export type CreationMode = "template" | "scratch";
+export type CreationMode = "template" | "scratch" | "import";
 export type WizardMode = CreationMode;
+
+const WIZARD_MODES: Array<{ value: CreationMode; label: string }> = [
+  { value: "template", label: "Templates" },
+  { value: "scratch", label: "Blank" },
+  { value: "import", label: "Import" },
+];
+
+export function WizardHeader({
+  mode,
+  onBack,
+  onSelectMode,
+}: {
+  mode: CreationMode;
+  onBack: () => void;
+  onSelectMode?: (mode: CreationMode) => void;
+}) {
+  return (
+    <div className="flex h-[calc(52px+var(--titlebar-height))] shrink-0 items-center justify-between gap-3 border-border/60 border-b px-4 pt-[var(--titlebar-height)]">
+      <div className="flex min-w-0 items-center gap-3">
+        <Button
+          variant="ghost"
+          size="icon"
+          className="size-7 shrink-0 rounded-lg"
+          onClick={onBack}
+          aria-label="Back to projects"
+        >
+          <ArrowLeftIcon className="size-4" />
+        </Button>
+        <span className="truncate font-semibold text-sm">
+          Create New Project
+        </span>
+      </div>
+
+      {onSelectMode && (
+        <nav
+          aria-label="Project creation method"
+          className="flex items-center rounded-full border border-border/60 bg-muted p-0.5"
+        >
+          {WIZARD_MODES.map((item) => {
+            const active = mode === item.value;
+            return (
+              <button
+                key={item.value}
+                type="button"
+                aria-current={active ? "page" : undefined}
+                onClick={() => onSelectMode(item.value)}
+                className={cn(
+                  "rounded-full px-3.5 py-1 font-medium text-xs transition-all focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
+                  active
+                    ? "border border-border/60 bg-background text-foreground shadow-xs"
+                    : "text-muted-foreground hover:text-foreground",
+                )}
+              >
+                {item.label}
+              </button>
+            );
+          })}
+        </nav>
+      )}
+
+      <div aria-hidden="true" className="hidden w-32 sm:block" />
+    </div>
+  );
+}
 
 interface ProjectWizardProps {
   mode: WizardMode;
@@ -123,37 +188,27 @@ export function ProjectWizard({
   onSelectMode,
   onOpenSettings,
 }: ProjectWizardProps) {
+  if (mode === "import") {
+    return (
+      <ImportProjectView
+        onBack={onBack}
+        onSelectMode={onSelectMode}
+        onOpenSettings={onOpenSettings}
+      />
+    );
+  }
+
   // ── Template mode: the primary creation surface ──
   // The gallery is inline; picking a template opens a single TemplatePreview
   // dialog that hosts preview + name + location together (no extra steps).
-  // "Start blank" keeps the scratch path one click away without an
-  // intermediate chooser screen.
   if (mode === "template") {
     return (
       <div className="flex h-full flex-col bg-background">
-        <div className="flex h-[calc(48px+var(--titlebar-height))] shrink-0 items-center gap-3 border-border/60 border-b px-4 pt-[var(--titlebar-height)]">
-          <Button
-            variant="ghost"
-            size="icon"
-            className="size-7 rounded-lg"
-            onClick={onBack}
-            aria-label="Back to projects"
-          >
-            <ArrowLeftIcon className="size-4" />
-          </Button>
-          <span className="font-semibold text-sm">Create New Project</span>
-          {onSelectMode && (
-            <Button
-              variant="ghost"
-              size="sm"
-              className="ml-auto gap-1.5 text-muted-foreground hover:text-foreground"
-              onClick={() => onSelectMode("scratch")}
-            >
-              <FileTextIcon className="size-3.5" />
-              Start blank instead
-            </Button>
-          )}
-        </div>
+        <WizardHeader
+          mode="template"
+          onBack={onBack}
+          onSelectMode={onSelectMode}
+        />
         <WizardOnboardingStep step={2} />
         <NewProjectSpaceHint className="mx-4 mt-3 shrink-0" />
         <WizardSetupChecklist
@@ -168,16 +223,24 @@ export function ProjectWizard({
   }
 
   // ── Scratch mode: inline details form ──
-  return <ScratchForm onBack={onBack} onOpenSettings={onOpenSettings} />;
+  return (
+    <ScratchForm
+      onBack={onBack}
+      onSelectMode={onSelectMode}
+      onOpenSettings={onOpenSettings}
+    />
+  );
 }
 
 // ─── Scratch mode form (no template preview) ───
 
 function ScratchForm({
   onBack,
+  onSelectMode,
   onOpenSettings,
 }: {
   onBack: () => void;
+  onSelectMode?: (mode: CreationMode) => void;
   onOpenSettings?: () => void;
 }) {
   const [purpose, setPurpose] = useState("");
@@ -417,18 +480,11 @@ function ScratchForm({
   return (
     <div className="flex h-full flex-col bg-background">
       {/* Header */}
-      <div className="flex h-[calc(48px+var(--titlebar-height))] shrink-0 items-center gap-3 border-border/60 border-b px-4 pt-[var(--titlebar-height)]">
-        <Button
-          variant="ghost"
-          size="icon"
-          className="size-7 rounded-lg"
-          onClick={onBack}
-          aria-label="Back"
-        >
-          <ArrowLeftIcon className="size-4" />
-        </Button>
-        <span className="font-semibold text-sm">New Document</span>
-      </div>
+      <WizardHeader
+        mode="scratch"
+        onBack={onBack}
+        onSelectMode={onSelectMode}
+      />
       <WizardOnboardingStep step={2} />
 
       {/* Form */}

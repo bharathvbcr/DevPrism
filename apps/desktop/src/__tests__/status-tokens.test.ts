@@ -47,9 +47,7 @@ function parseOklchToSrgb(raw: string): Srgb {
 }
 
 function parseOklchAlpha(raw: string): number {
-  const match = raw
-    .trim()
-    .match(/\/\s*([0-9.]+)(%?)\s*\)$/);
+  const match = raw.trim().match(/\/\s*([0-9.]+)(%?)\s*\)$/);
   if (!match) return 1;
   return match[2] === "%" ? Number(match[1]) / 100 : Number(match[1]);
 }

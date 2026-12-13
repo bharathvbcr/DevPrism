@@ -6,7 +6,6 @@ import {
   waitFor,
   act,
 } from "@testing-library/react";
-import { writeTextFile } from "@tauri-apps/plugin-fs";
 import { PhaseProgressRail } from "@/components/workspace/tailoring-studio/phase-progress-rail";
 import { ApprovalModal } from "@/components/workspace/tailoring-studio/approval-modal";
 import { TailoringDiffReview } from "@/components/workspace/tailoring-studio/tailoring-diff-review";
@@ -656,9 +655,12 @@ describe("Tailoring Studio Components", () => {
         docState.files[0];
       expect(activeFile).toBeDefined();
       expect(activeFile.content).toBe(tailoredContent);
-      expect(writeTextFile).toHaveBeenCalledWith(
-        expect.stringContaining("main.typ"),
-        tailoredContent,
+      expect(invokeMock).toHaveBeenCalledWith(
+        "write_file_if_unmodified",
+        expect.objectContaining({
+          path: expect.stringContaining("main.typ"),
+          content: tailoredContent,
+        }),
       );
     });
 

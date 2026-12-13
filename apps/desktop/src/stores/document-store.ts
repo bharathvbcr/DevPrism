@@ -2312,7 +2312,9 @@ useDocumentStore.subscribe((state) => {
   }
   lastSyncedDirtyCount = dirtyCount;
   lastSyncedConflictCount = conflictCount;
-  void invoke("set_unsaved_state", { dirtyCount, conflictCount }).catch(() => {
+  void Promise.resolve(
+    invoke("set_unsaved_state", { dirtyCount, conflictCount }),
+  ).catch(() => {
     // Ignore IPC errors in non-Tauri / test environments.
   });
 });

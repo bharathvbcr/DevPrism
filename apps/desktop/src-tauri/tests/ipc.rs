@@ -42,6 +42,9 @@ const IPC_TESTED_COMMANDS: &[&str] = &[
     "export_document",
     "compile_latex",
     "detect_latexdiff",
+    "search_project_text",
+    "replace_project_text",
+    "get_project_outline",
 ];
 
 /// Build an app with the same managed state `run()` installs.
@@ -49,6 +52,8 @@ fn app() -> App<MockRuntime> {
     mock_builder()
         .manage(claude_prism_desktop_lib::latex::LatexCompilerState::default())
         .manage(claude_prism_desktop_lib::career_typst::TypstReportState::default())
+        .manage(claude_prism_desktop_lib::history::HistoryState::default())
+        .manage(claude_prism_desktop_lib::project_search::ProjectOutlineIndexState::default())
         .invoke_handler(tauri::generate_handler![
             claude_prism_desktop_lib::career_typst::career_typst_compile,
             claude_prism_desktop_lib::career_typst::career_typst_build_report,
@@ -60,6 +65,9 @@ fn app() -> App<MockRuntime> {
             claude_prism_desktop_lib::export::export_document,
             claude_prism_desktop_lib::latex::compile_latex,
             claude_prism_desktop_lib::latexdiff::detect_latexdiff,
+            claude_prism_desktop_lib::project_search::search_project_text,
+            claude_prism_desktop_lib::project_search::replace_project_text,
+            claude_prism_desktop_lib::project_search::get_project_outline,
         ])
         .build(mock_context(noop_assets()))
         .expect("failed to build mock app")
@@ -704,6 +712,142 @@ fn ipc_tested_commands_are_registered_in_the_app() {
             "{cmd} is IPC-tested but missing from command_handler()"
         );
     }
+}
+
+#[test]
+fn project_search_replace_and_outline_round_trip_over_ipc() {
+    let app = app();
+    let wv = webview(&app);
+
+    let dir = tempfile::tempdir().unwrap();
+    let root = dir.path();
+    std::fs::create_dir_all(root.join("chapters")).unwrap();
+    std::fs::write(
+        root.join("main.tex"),
+        "\\chapter{Overview}\n\\input{chapters/methods}\nLet \\vect{x} be a vector.\n",
+    )
+    .unwrap();
+    std::fs::write(
+        root.join("chapters/methods.tex"),
+        "\\section{Optimization}\n\\min \\vect{x} - \\vect{y}\n\\include{main}\n",
+    )
+    .unwrap();
+    std::fs::write(root.join("refs.bib"), "@article{a, title={\\vect{z}}}\n").unwrap();
+
+    let root_str = root.to_string_lossy().to_string();
+
+    // 1. Search with extension filter and dirty buffer override.
+    let search_res = invoke(
+        &wv,
+        "search_project_text",
+        json!({
+            "request": {
+                "projectRoot": root_str,
+                "query": "\\vect{",
+                "caseSensitive": true,
+                "wholeWord": false,
+                "isRegex": false,
+                "extensions": [".tex"],
+                "dirtyBuffers": {
+                    "main.tex": "\\chapter{Overview}\n\\input{chapters/methods}\nLet \\vect{a} and \\vect{b}.\n"
+                }
+            }
+        }),
+    )
+    .expect("search_project_text should succeed");
+
+    assert_eq!(search_res["totalFilesMatched"], json!(2));
+    assert_eq!(search_res["totalMatches"], json!(4));
+    assert_eq!(
+        search_res["groups"][0]["relativePath"],
+        json!("chapters/methods.tex")
+    );
+    assert_eq!(search_res["groups"][1]["relativePath"], json!("main.tex"));
+
+    // 2. Reject path traversal over IPC.
+    let traversal_err = invoke(
+        &wv,
+        "search_project_text",
+        json!({
+            "request": {
+                "projectRoot": root_str,
+                "query": "x",
+                "dirtyBuffers": { "../escape.tex": "evil" }
+            }
+        }),
+    );
+    assert!(traversal_err.is_err(), "path traversal must be rejected");
+
+    // 3. Dry-run replace preview does not mutate disk.
+    let preview = invoke(
+        &wv,
+        "replace_project_text",
+        json!({
+            "request": {
+                "projectRoot": root_str,
+                "query": "\\vect{",
+                "replacement": "\\bm{",
+                "caseSensitive": true,
+                "extensions": [".tex"],
+                "dryRun": true
+            }
+        }),
+    )
+    .expect("dry-run replace_project_text should succeed");
+    assert_eq!(preview["dryRun"], json!(true));
+    assert_eq!(preview["totalReplacements"], json!(3));
+    assert!(std::fs::read_to_string(root.join("main.tex"))
+        .unwrap()
+        .contains("\\vect{x}"));
+
+    // 4. Apply replace creates a history snapshot and writes atomically.
+    let applied = invoke(
+        &wv,
+        "replace_project_text",
+        json!({
+            "request": {
+                "projectRoot": root_str,
+                "query": "\\vect{",
+                "replacement": "\\bm{",
+                "caseSensitive": true,
+                "extensions": [".tex"],
+                "selectedFiles": ["chapters/methods.tex"],
+                "dryRun": false
+            }
+        }),
+    )
+    .expect("apply replace_project_text should succeed");
+    assert_eq!(applied["dryRun"], json!(false));
+    assert_eq!(applied["totalReplacements"], json!(2));
+    assert!(applied["updatedContents"]["chapters/methods.tex"]
+        .as_str()
+        .unwrap()
+        .contains("\\bm{x}"));
+    // Unselected file remains unchanged on disk.
+    assert!(std::fs::read_to_string(root.join("main.tex"))
+        .unwrap()
+        .contains("\\vect{x}"));
+    assert!(std::fs::read_to_string(root.join("chapters/methods.tex"))
+        .unwrap()
+        .contains("\\bm{x}"));
+
+    // 5. Multi-file outline follows includes, guards circular include, and caches.
+    let outline = invoke(
+        &wv,
+        "get_project_outline",
+        json!({
+            "request": {
+                "projectRoot": root_str,
+                "entryFile": "main.tex"
+            }
+        }),
+    )
+    .expect("get_project_outline should succeed");
+    let items = outline["items"].as_array().unwrap();
+    assert_eq!(items.len(), 2);
+    assert_eq!(items[0]["title"], json!("Overview"));
+    assert_eq!(items[1]["title"], json!("Optimization"));
+    assert_eq!(items[1]["filePath"], json!("chapters/methods.tex"));
 }
 
 fn collect_invoked_commands(dir: &std::path::Path, out: &mut std::collections::BTreeSet<String>) {

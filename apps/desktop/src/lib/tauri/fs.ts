@@ -11,6 +11,24 @@ import {
 import { convertFileSrc, invoke } from "@tauri-apps/api/core";
 import { join as tauriJoin } from "@tauri-apps/api/path";
 import { createLogger } from "@/lib/debug/logger";
+import { isTauri } from "@/lib/runtime/is-tauri";
+import {
+  getProjectOutlineInBrowser,
+  replaceProjectTextInBrowser,
+  searchProjectTextInBrowser,
+  type BrowserSearchableFile,
+  type FileMatchGroup,
+  type FileReplacePreview,
+  type ProjectOutlineItem,
+  type ProjectOutlineRequest,
+  type ProjectOutlineResponse,
+  type ProjectReplaceRequest,
+  type ProjectReplaceResponse,
+  type ProjectSearchRequest,
+  type ProjectSearchResponse,
+  type ReplaceHunk,
+  type SearchMatch,
+} from "./project-search";
 import {
   browserJoin,
   isBrowserProjectPath,
@@ -45,7 +63,22 @@ import {
 
 const log = createLogger("fs");
 
-export type { ProjectFileType, FsProjectFile, ScanResult };
+export type {
+  ProjectFileType,
+  FsProjectFile,
+  ScanResult,
+  ProjectSearchRequest,
+  ProjectSearchResponse,
+  FileMatchGroup,
+  SearchMatch,
+  ProjectReplaceRequest,
+  ProjectReplaceResponse,
+  FileReplacePreview,
+  ReplaceHunk,
+  ProjectOutlineRequest,
+  ProjectOutlineResponse,
+  ProjectOutlineItem,
+};
 export {
   engineForFileType,
   getProjectFileType,
@@ -263,4 +296,78 @@ export async function join(...parts: string[]): Promise<string> {
 
 export async function exists(absolutePath: string): Promise<boolean> {
   return pathExists(absolutePath);
+}
+
+async function getBrowserSearchableFiles(
+  rootPath: string,
+  overrideFiles?: readonly BrowserSearchableFile[],
+): Promise<readonly BrowserSearchableFile[]> {
+  if (overrideFiles) return overrideFiles;
+  const { useDocumentStore } = await import("@/stores/document-store");
+  const storeFiles = useDocumentStore.getState().files;
+  if (storeFiles.length > 0) {
+    return storeFiles;
+  }
+  if (isBrowserProjectPath(rootPath)) {
+    const scanned = await scanBrowserProjectFolder(rootPath);
+    const loaded: BrowserSearchableFile[] = [];
+    for (const f of scanned.files) {
+      if (f.type === "pdf" || f.type === "image") continue;
+      try {
+        const content = await readBrowserTextFile(f.absolutePath);
+        loaded.push({
+          relativePath: f.relativePath,
+          absolutePath: f.absolutePath,
+          type: f.type,
+          content,
+        });
+      } catch {
+        // Skip unreadable files in browser fallback
+      }
+    }
+    return loaded;
+  }
+  return [];
+}
+
+export async function searchProjectText(
+  request: ProjectSearchRequest,
+  browserFiles?: readonly BrowserSearchableFile[],
+): Promise<ProjectSearchResponse> {
+  if (!isTauri() || isBrowserProjectPath(request.projectRoot)) {
+    const files = await getBrowserSearchableFiles(
+      request.projectRoot,
+      browserFiles,
+    );
+    return searchProjectTextInBrowser(request, files);
+  }
+  return invoke<ProjectSearchResponse>("search_project_text", { request });
+}
+
+export async function replaceProjectText(
+  request: ProjectReplaceRequest,
+  browserFiles?: readonly BrowserSearchableFile[],
+): Promise<ProjectReplaceResponse> {
+  if (!isTauri() || isBrowserProjectPath(request.projectRoot)) {
+    const files = await getBrowserSearchableFiles(
+      request.projectRoot,
+      browserFiles,
+    );
+    return replaceProjectTextInBrowser(request, files, writeTexFileContent);
+  }
+  return invoke<ProjectReplaceResponse>("replace_project_text", { request });
+}
+
+export async function getProjectOutline(
+  request: ProjectOutlineRequest,
+  browserFiles?: readonly BrowserSearchableFile[],
+): Promise<ProjectOutlineResponse> {
+  if (!isTauri() || isBrowserProjectPath(request.projectRoot)) {
+    const files = await getBrowserSearchableFiles(
+      request.projectRoot,
+      browserFiles,
+    );
+    return getProjectOutlineInBrowser(request, files);
+  }
+  return invoke<ProjectOutlineResponse>("get_project_outline", { request });
 }

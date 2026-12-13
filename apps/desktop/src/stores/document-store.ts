@@ -329,6 +329,8 @@ export interface DocumentState {
     targetFolder: string | null,
   ) => Promise<void>;
   reloadFile: (relativePath: string) => Promise<void>;
+  /** Synchronize contents written by multi-file replace back into open buffers. */
+  applyReplacedFiles: (updatedContents: Record<string, string>) => void;
   applyFsChanges: (event: ProjectFsChangeEvent) => Promise<void>;
   refreshFiles: () => Promise<void>;
   /** Load content for a file that was skipped during project open (large file). */
@@ -1510,6 +1512,35 @@ export const useDocumentStore = create<DocumentState>()((set, get) => ({
         contentGeneration: s.contentGeneration + 1,
       }));
     }
+  },
+
+  applyReplacedFiles: (updatedContents) => {
+    const entries = Object.entries(updatedContents);
+    if (entries.length === 0) return;
+    const normalized = new Map<string, string>();
+    for (const [relPath, content] of entries) {
+      normalized.set(normalizeRelativePath(relPath), content);
+    }
+    set((s) => {
+      let changed = false;
+      const nextFiles = s.files.map((f) => {
+        const key = normalizeRelativePath(f.relativePath);
+        const nextContent = normalized.get(key);
+        if (nextContent === undefined) return f;
+        // Keep intentionally unloaded large files unloaded; sync all loaded buffers.
+        if (f.content === undefined && (f.fileSize ?? 0) > LARGE_FILE_THRESHOLD) {
+          return f;
+        }
+        if (f.content === nextContent && !f.isDirty) return f;
+        changed = true;
+        return { ...f, content: nextContent, isDirty: false };
+      });
+      if (!changed) return s;
+      return {
+        files: nextFiles,
+        contentGeneration: s.contentGeneration + 1,
+      };
+    });
   },
 
   applyFsChanges: async (event) => {

@@ -213,7 +213,7 @@ describe("WorkspaceLayout consolidated Activity Bar navigation", () => {
     vi.restoreAllMocks();
   });
 
-  it("opens and stays on all 7 sidebar sections in a resume space without resetting to Files and persists to localStorage", () => {
+  it("opens and stays on all 8 sidebar sections in a resume space without resetting to Files and persists to localStorage", () => {
     useDocumentStore.setState({ projectRoot: "/tmp/my-resume" });
     render(<WorkspaceLayout />);
 
@@ -222,7 +222,7 @@ describe("WorkspaceLayout consolidated Activity Bar navigation", () => {
       name: "Workspace sections",
     });
     const tabs = within(tablist).getAllByRole("tab");
-    expect(tabs).toHaveLength(7);
+    expect(tabs).toHaveLength(8);
     expect(
       screen.getByRole("button", { name: "Career database" }),
     ).not.toBeNull();
@@ -258,7 +258,7 @@ describe("WorkspaceLayout consolidated Activity Bar navigation", () => {
       name: "Workspace sections",
     });
     const tabs = within(tablist).getAllByRole("tab");
-    expect(tabs).toHaveLength(6);
+    expect(tabs).toHaveLength(7);
     expect(
       within(tablist).queryByRole("tab", { name: "Resume Organizer" }),
     ).toBeNull();
@@ -271,7 +271,13 @@ describe("WorkspaceLayout consolidated Activity Bar navigation", () => {
     expect(filesTab.getAttribute("data-active")).toBe("true");
     expect(localStorage.getItem(SIDEBAR_SECTION_STORAGE_KEY)).toBe("files");
 
-    // ArrowRight from Outline skips Resume Organizer and lands on BibTeX
+    // ArrowRight from Files -> Search -> Outline -> skips Resume Organizer and lands on BibTeX
+    fireEvent.keyDown(tablist, { key: "ArrowRight" });
+    expect(
+      within(tablist)
+        .getByRole("tab", { name: "Search" })
+        .getAttribute("data-active"),
+    ).toBe("true");
     fireEvent.keyDown(tablist, { key: "ArrowRight" });
     expect(
       within(tablist)
@@ -389,10 +395,10 @@ describe("WorkspaceLayout consolidated Activity Bar navigation", () => {
     const tablist = screen.getByRole("tablist", { name: "Workspace sections" });
     expect(screen.getByText("1 open comments")).not.toBeNull();
 
-    // ArrowDown from Files -> Outline
+    // ArrowDown from Files -> Search
     fireEvent.keyDown(tablist, { key: "ArrowDown" });
     expect(
-      screen.getByRole("tab", { name: "Outline" }).getAttribute("data-active"),
+      screen.getByRole("tab", { name: "Search" }).getAttribute("data-active"),
     ).toBe("true");
 
     // End -> Environment

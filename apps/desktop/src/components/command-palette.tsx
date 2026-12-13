@@ -48,9 +48,14 @@ const ASK_ACTION_ID = "ask";
 /** Dispatched to ask the sidebar to switch to a section (expanding it if collapsed). */
 export const OPEN_SIDEBAR_SECTION_EVENT = "devprism:open-sidebar-section";
 
-function dispatchOpenSidebarSection(section: string) {
+function dispatchOpenSidebarSection(
+  section: string,
+  focus?: "search" | "replace",
+) {
   window.dispatchEvent(
-    new CustomEvent(OPEN_SIDEBAR_SECTION_EVENT, { detail: { section } }),
+    new CustomEvent(OPEN_SIDEBAR_SECTION_EVENT, {
+      detail: focus ? { section, focus } : { section },
+    }),
   );
 }
 
@@ -68,6 +73,38 @@ function buildActions(): PaletteAction[] {
       keywords: ["sidebar", "files", "explorer", "tree", "project"],
       hint: "Sidebar",
       run: () => dispatchOpenSidebarSection("files"),
+    },
+    {
+      id: "find-in-project",
+      label: "Find in Project",
+      keywords: [
+        "search",
+        "find",
+        "grep",
+        "project",
+        "files",
+        "sidebar",
+        "text",
+      ],
+      hint: "⇧⌘F",
+      managesFocus: true,
+      run: () => dispatchOpenSidebarSection("search", "search"),
+    },
+    {
+      id: "replace-in-project",
+      label: "Replace in Project",
+      keywords: [
+        "replace",
+        "search",
+        "refactor",
+        "project",
+        "files",
+        "multi-file",
+        "diff",
+      ],
+      hint: "⇧⌘H",
+      managesFocus: true,
+      run: () => dispatchOpenSidebarSection("search", "replace"),
     },
     {
       id: "open-sidebar-outline",

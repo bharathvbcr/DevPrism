@@ -47,6 +47,27 @@ impl HistoryState {
             .or_insert_with(|| Arc::new(Mutex::new(())))
             .clone()
     }
+
+    /// Initialize project history if needed and create a snapshot under the
+    /// per-project mutation lock. Used by atomic multi-file operations such as
+    /// `project_search::replace_project_text`.
+    pub(crate) async fn snapshot_for_project(
+        &self,
+        project_root: String,
+        message: String,
+    ) -> Result<Option<SnapshotInfo>, String> {
+        let lock = self.lock_for(&project_root).await;
+        let _guard = lock.lock().await;
+        tauri::async_runtime::spawn_blocking(move || {
+            let git_dir = history_path(&project_root);
+            if !git_dir.exists() {
+                history_init_blocking(project_root.clone())?;
+            }
+            history_snapshot_blocking(project_root, message)
+        })
+        .await
+        .map_err(|e| format!("history_snapshot task failed: {e}"))?
+    }
 }
 
 // ─── Helpers ───

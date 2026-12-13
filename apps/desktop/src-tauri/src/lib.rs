@@ -18,7 +18,7 @@ mod elevation;
 pub mod export;
 mod google_auth;
 mod groq_setup;
-mod history;
+pub mod history;
 pub mod latex;
 pub mod latexdiff;
 pub mod mcp;
@@ -28,6 +28,7 @@ pub mod plugins;
 mod proc;
 mod project_context;
 mod project_import;
+pub mod project_search;
 pub mod project_watcher;
 mod retry;
 mod semantic_layer;
@@ -872,6 +873,9 @@ pub fn command_handler() -> impl Fn(tauri::ipc::Invoke<tauri::Wry>) -> bool + Se
         scan_project_folder,
         project_watcher::start_project_watcher,
         project_watcher::stop_project_watcher,
+        project_search::search_project_text,
+        project_search::replace_project_text,
+        project_search::get_project_outline,
         latex::check_tectonic_bundle,
         project_import::import_zip_project,
         project_import::import_loose_files,
@@ -1062,6 +1066,7 @@ pub fn run() {
         .manage(zotero::ZoteroOAuthState::default())
         .manage(comments::CommentsWatcherState::default())
         .manage(project_watcher::ProjectWatcherState::default())
+        .manage(project_search::ProjectOutlineIndexState::default())
         .manage(career_db::CareerDbState::default())
         .manage(mcp::McpServerState::new(career_db::CareerDbState::default()))
         .setup(|app| {

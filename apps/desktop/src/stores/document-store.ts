@@ -5,6 +5,10 @@ import { isBrowserProjectPath } from "@/lib/browser-project/constants";
 import { ensureBrowserProjectAccessible } from "@/lib/browser-project/fsa-persistence";
 import { isTauri } from "@/lib/runtime/is-tauri";
 import {
+  isStagedBrowserFilePath,
+  stagedBrowserFileName,
+} from "@/lib/browser-project/attachment-staging";
+import {
   scanProjectFolder,
   readTexFileContent,
   writeTexFileContent,
@@ -1383,8 +1387,10 @@ export const useDocumentStore = create<DocumentState>()((set, get) => ({
 
     const importedPaths: string[] = [];
     for (const sourcePath of sourcePaths) {
-      // Handle both Unix (/) and Windows (\) path separators
-      const fileName = sourcePath.split(/[/\\]/).pop() || sourcePath;
+      // Handle staged browser files as well as Unix (/) and Windows (\) paths
+      const fileName = isStagedBrowserFilePath(sourcePath)
+        ? stagedBrowserFileName(sourcePath)
+        : sourcePath.split(/[/\\]/).pop() || sourcePath;
       const targetName = targetFolder
         ? `${targetFolder}/${fileName}`
         : fileName;

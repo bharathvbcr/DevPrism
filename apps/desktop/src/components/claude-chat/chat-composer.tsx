@@ -10,7 +10,9 @@ import {
   useState,
 } from "react";
 import { createPortal } from "react-dom";
-import { open } from "@tauri-apps/plugin-dialog";
+import { pickProjectFiles } from "@/lib/platform-dialog";
+import { subscribeFileDragDrop } from "@/lib/runtime/drag-drop";
+import { getTempDir } from "@/lib/runtime/paths";
 import {
   ArrowUpIcon,
   SquareIcon,
@@ -37,9 +39,7 @@ import {
   RefreshCwIcon,
 } from "lucide-react";
 import { toast } from "sonner";
-import { getCurrentWebview } from "@tauri-apps/api/webview";
 import { writeFile, mkdir, exists, remove } from "@tauri-apps/plugin-fs";
-import { join, tempDir } from "@tauri-apps/api/path";
 import { invoke } from "@tauri-apps/api/core";
 import {
   CLAUDE_CODE_PROVIDER_ID,
@@ -69,13 +69,12 @@ import {
   useBackendAvailability,
   type BackendAvailabilityStatus,
 } from "@/lib/backend-availability";
-import { getUniqueTargetName } from "@/lib/tauri/fs";
+import { getUniqueTargetName, isTextContent, join } from "@/lib/tauri/fs";
 import {
   getBackendIconSrc,
   getProviderDisplayName,
   getProviderIconSrc,
 } from "@/lib/provider-icons";
-import { isTextContent } from "@/lib/tauri/fs";
 import {
   getModelCapabilities,
   isChatModelOption,
@@ -1399,62 +1398,38 @@ const ChatComposerInner: FC<{ isOpen?: boolean }> = ({ isOpen }) => {
 
   const handleAttachFiles = useCallback(async () => {
     if (!projectRoot) return;
-    const selected = await open({
+    const selected = await pickProjectFiles({
       multiple: true,
-      directory: false,
       title: "Attach files",
     });
-    const paths =
-      typeof selected === "string"
-        ? [selected]
-        : Array.isArray(selected)
-          ? selected
-          : [];
-    if (paths.length === 0) return;
-    await handleFileDropRef.current(paths);
+    if (!selected || selected.length === 0) return;
+    await handleFileDropRef.current(selected);
   }, [projectRoot]);
 
-  // Listen for Tauri drag-drop events (OS file drops)
+  // Listen for unified Tauri + HTML5 file drag-drop events
   useEffect(() => {
-    let unlisten: (() => void) | undefined;
-    let cancelled = false;
-
-    getCurrentWebview()
-      .onDragDropEvent(async (event) => {
-        if (cancelled) return;
-        const { type } = event.payload;
-        if (type === "enter") {
-          setIsDragOver(true);
-        } else if (type === "drop") {
-          setIsDragOver(false);
-          // Skip if the sidebar already handled this drop (OS file dropped on sidebar file tree)
-          if ((window as any).__sidebarHandledDrop) {
-            log.debug("skipped — sidebar handled this drop");
-            return;
-          }
-          const paths = (event.payload as { paths: string[] }).paths;
-          if (paths?.length > 0) {
-            await handleFileDropRef.current?.(paths);
-          }
-        } else if (type === "leave") {
-          setIsDragOver(false);
+    return subscribeFileDragDrop({
+      onEnterOrOver: () => {
+        setIsDragOver(true);
+      },
+      onLeave: () => {
+        setIsDragOver(false);
+      },
+      onDropPaths: async (paths) => {
+        setIsDragOver(false);
+        // Skip if the sidebar or editor already handled this drop
+        if (
+          (window as Window & { __sidebarHandledDrop?: boolean })
+            .__sidebarHandledDrop
+        ) {
+          log.debug("skipped — sidebar or editor handled this drop");
+          return;
         }
-      })
-      .then((fn) => {
-        if (cancelled) {
-          fn();
-        } else {
-          unlisten = fn;
+        if (paths.length > 0) {
+          await handleFileDropRef.current?.(paths);
         }
-      })
-      .catch(() => {
-        // Not in Tauri environment (dev mode), ignore
-      });
-
-    return () => {
-      cancelled = true;
-      unlisten?.();
-    };
+      },
+    });
   }, []);
 
   // Handle clipboard paste — detect files (screenshots, images) and save to attachments/
@@ -1477,7 +1452,7 @@ const ChatComposerInner: FC<{ isOpen?: boolean }> = ({ isOpen }) => {
           try {
             const fileName = safePastedFileName(file, index);
             const tempRoot = await join(
-              await tempDir(),
+              await getTempDir(),
               "DevPrism",
               "chat-pastes",
             );

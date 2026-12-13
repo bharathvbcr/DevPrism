@@ -1,8 +1,17 @@
 import { useState, useCallback, useEffect, useRef } from "react";
-import { open } from "@tauri-apps/plugin-dialog";
-import { mkdir } from "@tauri-apps/plugin-fs";
-import { getCurrentWebview } from "@tauri-apps/api/webview";
-import { homeDir } from "@tauri-apps/api/path";
+import { pickProjectFiles, pickProjectFolder } from "@/lib/platform-dialog";
+import { subscribeFileDragDrop } from "@/lib/runtime/drag-drop";
+import { isTauri } from "@/lib/runtime/is-tauri";
+import { getDefaultProjectFolder } from "@/lib/runtime/paths";
+import {
+  isStagedBrowserFilePath,
+  stagedBrowserFileName,
+} from "@/lib/browser-project/attachment-staging";
+import {
+  FSA_SCHEME,
+  isBrowserProjectPath,
+  OPFS_SCHEME,
+} from "@/lib/browser-project/constants";
 import { toast } from "sonner";
 import {
   ChevronLeftIcon,
@@ -36,7 +45,6 @@ import { useDocumentStore } from "@/stores/document-store";
 import { getTemplateById } from "@/lib/template-registry";
 import { getTemplatePdfUrl } from "@/lib/template-preview-cache";
 import { getMupdfClient } from "@/lib/mupdf/mupdf-client";
-import { join } from "@/lib/tauri/fs";
 import {
   setupNewProjectInSpace,
   formatNewProjectSetupToast,
@@ -50,6 +58,10 @@ import {
 import { getProjectNameError, normalizeProjectName } from "@/lib/project-name";
 import { useSettingsStore } from "@/stores/settings-store";
 import { canUseAiAssist, suggestProjectName } from "@/lib/ai-assist";
+import {
+  type BrowserStorageMode,
+  ProjectStorageSelector,
+} from "@/components/project-storage-selector";
 import { WizardSetupChecklist } from "@/components/wizard-setup-checklist";
 
 const log = createLogger("template-preview");
@@ -86,9 +98,14 @@ export function TemplatePreview({
   const loadGenRef = useRef(0);
 
   // ── Creation form state ──
+  const browserPreview = !isTauri();
   const [purpose, setPurpose] = useState("");
   const [attachments, setAttachments] = useState<string[]>([]);
-  const [projectFolder, setProjectFolder] = useState<string | null>(null);
+  const [storageMode, setStorageMode] = useState<BrowserStorageMode>("opfs");
+  const [linkedFolder, setLinkedFolder] = useState<string | null>(null);
+  const [projectFolder, setProjectFolder] = useState<string | null>(() =>
+    browserPreview ? OPFS_SCHEME : null,
+  );
   const [projectName, setProjectName] = useState("");
   const [projectNameError, setProjectNameError] = useState("");
   const [isCreating, setIsCreating] = useState(false);
@@ -196,21 +213,18 @@ export function TemplatePreview({
 
   // Default project folder
   useEffect(() => {
+    if (browserPreview) return;
     if (projectFolder) return;
-    if (lastProjectFolder) {
+    if (lastProjectFolder && !isBrowserProjectPath(lastProjectFolder)) {
       setProjectFolder(lastProjectFolder);
     } else {
-      homeDir()
-        .then((home) => join(home, "Documents", "DevPrism"))
-        .then(async (dir) => {
-          await mkdir(dir, { recursive: true }).catch(() => {});
-          setProjectFolder(dir);
-        })
+      getDefaultProjectFolder()
+        .then((dir) => setProjectFolder(dir))
         .catch((err) =>
           console.warn("Failed to resolve default project folder:", err),
         );
     }
-  }, []); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [browserPreview]); // eslint-disable-line react-hooks/exhaustive-deps
 
   // Auto-focus the project name field when the dialog opens
   useEffect(() => {
@@ -364,52 +378,36 @@ export function TemplatePreview({
   // ── Drag-drop for reference files ──
   useEffect(() => {
     if (!previewTemplateId) return;
-    let unlisten: (() => void) | undefined;
-    let cancelled = false;
-
-    getCurrentWebview()
-      .onDragDropEvent((event) => {
-        if (cancelled) return;
-        const { type } = event.payload;
-        if (type === "enter") {
-          setIsDragOver(true);
-          setRefFilesOpen(true);
-        } else if (type === "drop") {
-          setIsDragOver(false);
-          const paths = (event.payload as { paths: string[] }).paths;
-          if (paths?.length > 0) {
-            setAttachments((prev) => [
-              ...prev,
-              ...paths.filter((p) => !prev.includes(p)),
-            ]);
-          }
-        } else if (type === "leave") {
-          setIsDragOver(false);
+    return subscribeFileDragDrop({
+      onEnterOrOver: () => {
+        setIsDragOver(true);
+        setRefFilesOpen(true);
+      },
+      onLeave: () => {
+        setIsDragOver(false);
+      },
+      onDropPaths: (paths) => {
+        setIsDragOver(false);
+        if (paths.length > 0) {
+          setAttachments((prev) => [
+            ...prev,
+            ...paths.filter((p) => !prev.includes(p)),
+          ]);
         }
-      })
-      .then((fn) => {
-        if (cancelled) fn();
-        else unlisten = fn;
-      })
-      .catch(() => {});
-
-    return () => {
-      cancelled = true;
-      unlisten?.();
-    };
+      },
+    });
   }, [previewTemplateId]);
 
   // ── File handlers ──
   const handleAddAttachments = useCallback(async () => {
-    const selected = await open({
+    const selected = await pickProjectFiles({
       multiple: true,
       title: "Add Reference Files",
     });
     if (selected) {
-      const paths = Array.isArray(selected) ? selected : [selected];
       setAttachments((prev) => [
         ...prev,
-        ...paths.filter((p) => !prev.includes(p)),
+        ...selected.filter((p) => !prev.includes(p)),
       ]);
     }
   }, []);
@@ -418,17 +416,35 @@ export function TemplatePreview({
     setAttachments((prev) => prev.filter((p) => p !== path));
   };
 
+  const handleStorageModeChange = useCallback(
+    (mode: BrowserStorageMode) => {
+      setStorageMode(mode);
+      if (mode === "opfs") {
+        setProjectFolder(OPFS_SCHEME);
+      } else {
+        setProjectFolder(linkedFolder);
+      }
+    },
+    [linkedFolder],
+  );
+
   const handleChooseFolder = useCallback(async () => {
-    const selected = await open({
-      directory: true,
-      multiple: false,
+    const selected = await pickProjectFolder({
       title: "Choose Location for New Project",
     });
     if (selected) {
-      setProjectFolder(selected);
-      setLastProjectFolder(selected);
+      if (browserPreview) {
+        if (selected.startsWith(FSA_SCHEME)) {
+          setLinkedFolder(selected);
+          setStorageMode("fsa");
+        }
+        setProjectFolder(selected);
+      } else {
+        setProjectFolder(selected);
+        setLastProjectFolder(selected);
+      }
     }
-  }, [setLastProjectFolder]);
+  }, [browserPreview, setLastProjectFolder]);
 
   // ── Create project ──
   const handleCreate = async () => {
@@ -450,7 +466,9 @@ export function TemplatePreview({
         purpose,
       });
 
-      setLastProjectFolder(projectFolder);
+      if (!browserPreview) {
+        setLastProjectFolder(projectFolder);
+      }
       const setup = await setupNewProjectInSpace(projectPath);
       addRecentProject(projectPath);
       await openProject(projectPath);
@@ -578,7 +596,9 @@ export function TemplatePreview({
                       )}
                     </span>
                     <p className="mt-0.5 text-muted-foreground text-xs leading-relaxed">
-                      This becomes the folder name on disk.
+                      {browserPreview
+                        ? "This names your project in browser storage or a linked folder."
+                        : "This becomes the folder name on disk."}
                     </p>
                   </div>
                   <Input
@@ -664,24 +684,29 @@ export function TemplatePreview({
                       <div className="space-y-2.5 px-4 pb-3">
                         {attachments.length > 0 && (
                           <div className="flex flex-wrap gap-1.5">
-                            {attachments.map((path) => (
-                              <div
-                                key={path}
-                                className="flex items-center gap-1.5 rounded-lg border border-border/50 bg-muted/40 py-1 pr-1.5 pl-2.5 text-xs transition-colors hover:bg-muted/60"
-                              >
-                                <PaperclipIcon className="size-3 shrink-0 text-muted-foreground" />
-                                <span className="max-w-30 truncate text-foreground/80">
-                                  {path.split(/[/\\]/).pop()}
-                                </span>
-                                <button
-                                  onClick={() => handleRemoveAttachment(path)}
-                                  aria-label={`Remove ${path.split(/[/\\]/).pop()}`}
-                                  className="flex size-6 shrink-0 items-center justify-center rounded-md text-muted-foreground transition-colors hover:bg-destructive/10 hover:text-destructive"
+                            {attachments.map((path) => {
+                              const displayName = isStagedBrowserFilePath(path)
+                                ? stagedBrowserFileName(path)
+                                : (path.split(/[/\\]/).pop() ?? path);
+                              return (
+                                <div
+                                  key={path}
+                                  className="flex items-center gap-1.5 rounded-lg border border-border/50 bg-muted/40 py-1 pr-1.5 pl-2.5 text-xs transition-colors hover:bg-muted/60"
                                 >
-                                  <XIcon className="size-3" />
-                                </button>
-                              </div>
-                            ))}
+                                  <PaperclipIcon className="size-3 shrink-0 text-muted-foreground" />
+                                  <span className="max-w-30 truncate text-foreground/80">
+                                    {displayName}
+                                  </span>
+                                  <button
+                                    onClick={() => handleRemoveAttachment(path)}
+                                    aria-label={`Remove ${displayName}`}
+                                    className="flex size-6 shrink-0 items-center justify-center rounded-md text-muted-foreground transition-colors hover:bg-destructive/10 hover:text-destructive"
+                                  >
+                                    <XIcon className="size-3" />
+                                  </button>
+                                </div>
+                              );
+                            })}
                           </div>
                         )}
                         <div
@@ -719,53 +744,66 @@ export function TemplatePreview({
                     )}
                   </div>
 
-                  {/* Project location */}
-                  <div>
-                    <button
-                      type="button"
-                      onClick={() => setLocationOpen(!locationOpen)}
-                      aria-expanded={locationOpen}
-                      className="flex w-full items-center gap-3 px-4 py-2.5 text-left transition-colors hover:bg-muted/30 focus-visible:bg-muted/30 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset"
-                    >
-                      <div className="flex size-6 shrink-0 items-center justify-center rounded-md bg-muted/50">
-                        <MapPinIcon className="size-3 text-muted-foreground" />
-                      </div>
-                      <div className="min-w-0 flex-1">
-                        <span className="font-medium text-sm">
-                          Project location
-                        </span>
-                      </div>
-                      {!locationOpen && projectFolder && projectName.trim() && (
-                        <span className="min-w-0 max-w-35 truncate rounded-md bg-muted/40 px-2 py-0.5 font-mono text-[11px] text-muted-foreground">
-                          .../{projectFolder.split(/[/\\]/).pop()}/
-                          {normalizeProjectName(projectName)}
-                        </span>
-                      )}
-                      <ChevronDownIcon
-                        className={`size-4 text-muted-foreground transition-transform duration-200 ${locationOpen ? "rotate-180" : ""}`}
-                      />
-                    </button>
-                    {locationOpen && (
-                      <div className="space-y-2 px-4 pb-3">
-                        <div className="flex items-center gap-2">
-                          <p className="min-w-0 flex-1 truncate rounded-md bg-muted/30 px-2.5 py-1.5 font-mono text-[11px] text-muted-foreground">
-                            {projectFolder
-                              ? `${projectFolder}/${normalizeProjectName(projectName) || "..."}`
-                              : "Choose a location"}
-                          </p>
-                          <Button
-                            variant="outline"
-                            size="sm"
-                            className="shrink-0 gap-1.5 rounded-lg border-border/60"
-                            onClick={handleChooseFolder}
-                          >
-                            <FolderOpenIcon className="size-3.5" />
-                            {projectFolder ? "Change" : "Choose"}
-                          </Button>
+                  {/* Project location / browser storage selector */}
+                  {browserPreview ? (
+                    <ProjectStorageSelector
+                      storageMode={storageMode}
+                      onStorageModeChange={handleStorageModeChange}
+                      projectName={projectName}
+                      linkedFolder={linkedFolder}
+                      onChooseLinkedFolder={handleChooseFolder}
+                      compact
+                    />
+                  ) : (
+                    <div>
+                      <button
+                        type="button"
+                        onClick={() => setLocationOpen(!locationOpen)}
+                        aria-expanded={locationOpen}
+                        className="flex w-full items-center gap-3 px-4 py-2.5 text-left transition-colors hover:bg-muted/30 focus-visible:bg-muted/30 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset"
+                      >
+                        <div className="flex size-6 shrink-0 items-center justify-center rounded-md bg-muted/50">
+                          <MapPinIcon className="size-3 text-muted-foreground" />
                         </div>
-                      </div>
-                    )}
-                  </div>
+                        <div className="min-w-0 flex-1">
+                          <span className="font-medium text-sm">
+                            Project location
+                          </span>
+                        </div>
+                        {!locationOpen &&
+                          projectFolder &&
+                          projectName.trim() && (
+                            <span className="min-w-0 max-w-35 truncate rounded-md bg-muted/40 px-2 py-0.5 font-mono text-[11px] text-muted-foreground">
+                              .../{projectFolder.split(/[/\\]/).pop()}/
+                              {normalizeProjectName(projectName)}
+                            </span>
+                          )}
+                        <ChevronDownIcon
+                          className={`size-4 text-muted-foreground transition-transform duration-200 ${locationOpen ? "rotate-180" : ""}`}
+                        />
+                      </button>
+                      {locationOpen && (
+                        <div className="space-y-2 px-4 pb-3">
+                          <div className="flex items-center gap-2">
+                            <p className="min-w-0 flex-1 truncate rounded-md bg-muted/30 px-2.5 py-1.5 font-mono text-[11px] text-muted-foreground">
+                              {projectFolder
+                                ? `${projectFolder}/${normalizeProjectName(projectName) || "..."}`
+                                : "Choose a location"}
+                            </p>
+                            <Button
+                              variant="outline"
+                              size="sm"
+                              className="shrink-0 gap-1.5 rounded-lg border-border/60"
+                              onClick={handleChooseFolder}
+                            >
+                              <FolderOpenIcon className="size-3.5" />
+                              {projectFolder ? "Change" : "Choose"}
+                            </Button>
+                          </div>
+                        </div>
+                      )}
+                    </div>
+                  )}
                 </div>
               </div>
             </div>

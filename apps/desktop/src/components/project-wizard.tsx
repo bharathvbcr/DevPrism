@@ -1,14 +1,17 @@
 import { useState, useCallback, useEffect, useRef } from "react";
 import { pickProjectFolder, pickProjectFiles } from "@/lib/platform-dialog";
 import { isTauri } from "@/lib/runtime/is-tauri";
+import { subscribeFileDragDrop } from "@/lib/runtime/drag-drop";
+import { getDefaultProjectFolder } from "@/lib/runtime/paths";
 import {
-  collectBrowserDropFiles,
-  hasBrowserFileDrag,
-} from "@/lib/browser-project/drag-drop";
-import { stageBrowserFile } from "@/lib/browser-project/attachment-staging";
-import { mkdir } from "@tauri-apps/plugin-fs";
-import { getCurrentWebview } from "@tauri-apps/api/webview";
-import { homeDir } from "@tauri-apps/api/path";
+  isStagedBrowserFilePath,
+  stagedBrowserFileName,
+} from "@/lib/browser-project/attachment-staging";
+import {
+  FSA_SCHEME,
+  isBrowserProjectPath,
+  OPFS_SCHEME,
+} from "@/lib/browser-project/constants";
 import { toast } from "sonner";
 import {
   ArrowLeftIcon,
@@ -29,7 +32,6 @@ import { Textarea } from "@/components/ui/textarea";
 import { Input } from "@/components/ui/input";
 import { useProjectStore } from "@/stores/project-store";
 import { useDocumentStore } from "@/stores/document-store";
-import { join } from "@/lib/tauri/fs";
 import {
   setupNewProjectInSpace,
   formatNewProjectSetupToast,
@@ -51,6 +53,10 @@ import {
 } from "@/lib/space-features";
 import { masterFileNameForKind } from "@/lib/space-master";
 import { cn } from "@/lib/utils";
+import {
+  type BrowserStorageMode,
+  ProjectStorageSelector,
+} from "./project-storage-selector";
 import { WizardSetupChecklist } from "./wizard-setup-checklist";
 
 function WizardOnboardingStep({ step }: { step: 1 | 2 }) {
@@ -180,9 +186,14 @@ function ScratchForm({
   onBack: () => void;
   onOpenSettings?: () => void;
 }) {
+  const browserPreview = !isTauri();
   const [purpose, setPurpose] = useState("");
   const [attachments, setAttachments] = useState<string[]>([]);
-  const [projectFolder, setProjectFolder] = useState<string | null>(null);
+  const [storageMode, setStorageMode] = useState<BrowserStorageMode>("opfs");
+  const [linkedFolder, setLinkedFolder] = useState<string | null>(null);
+  const [projectFolder, setProjectFolder] = useState<string | null>(() =>
+    browserPreview ? OPFS_SCHEME : null,
+  );
   const [projectName, setProjectName] = useState("");
   const [projectNameError, setProjectNameError] = useState("");
   const [isCreating, setIsCreating] = useState(false);
@@ -216,21 +227,18 @@ function ScratchForm({
   }, []);
 
   useEffect(() => {
+    if (browserPreview) return;
     if (projectFolder) return;
-    if (lastProjectFolder) {
+    if (lastProjectFolder && !isBrowserProjectPath(lastProjectFolder)) {
       setProjectFolder(lastProjectFolder);
     } else {
-      homeDir()
-        .then((home) => join(home, "Documents", "DevPrism"))
-        .then(async (dir) => {
-          await mkdir(dir, { recursive: true }).catch(() => {});
-          setProjectFolder(dir);
-        })
+      getDefaultProjectFolder()
+        .then((dir) => setProjectFolder(dir))
         .catch((err) =>
           console.warn("Failed to resolve default project folder:", err),
         );
     }
-  }, []); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [browserPreview]); // eslint-disable-line react-hooks/exhaustive-deps
 
   // ── Debounced AI name suggestion from the purpose text ──
   // Only prefills while the user has not manually edited the name field.
@@ -273,15 +281,35 @@ function ScratchForm({
     };
   }, [purpose, aiNaming]);
 
+  const handleStorageModeChange = useCallback(
+    (mode: BrowserStorageMode) => {
+      setStorageMode(mode);
+      if (mode === "opfs") {
+        setProjectFolder(OPFS_SCHEME);
+      } else {
+        setProjectFolder(linkedFolder);
+      }
+    },
+    [linkedFolder],
+  );
+
   const handleChooseFolder = useCallback(async () => {
     const selected = await pickProjectFolder({
       title: "Choose Location for New Project",
     });
     if (selected) {
-      setProjectFolder(selected);
-      setLastProjectFolder(selected);
+      if (browserPreview) {
+        if (selected.startsWith(FSA_SCHEME)) {
+          setLinkedFolder(selected);
+          setStorageMode("fsa");
+        }
+        setProjectFolder(selected);
+      } else {
+        setProjectFolder(selected);
+        setLastProjectFolder(selected);
+      }
     }
-  }, [setLastProjectFolder]);
+  }, [browserPreview, setLastProjectFolder]);
 
   const handleAddAttachments = useCallback(async () => {
     const selected = await pickProjectFiles({
@@ -302,70 +330,24 @@ function ScratchForm({
 
   // Drag-drop
   useEffect(() => {
-    let unlisten: (() => void) | undefined;
-    let cancelled = false;
-
-    if (isTauri()) {
-      getCurrentWebview()
-        .onDragDropEvent((event) => {
-          if (cancelled) return;
-          const { type } = event.payload;
-          if (type === "enter") {
-            setIsDragOver(true);
-            setRefFilesOpen(true);
-          } else if (type === "drop") {
-            setIsDragOver(false);
-            const paths = (event.payload as { paths: string[] }).paths;
-            if (paths?.length > 0) {
-              setAttachments((prev) => [
-                ...prev,
-                ...paths.filter((p) => !prev.includes(p)),
-              ]);
-            }
-          } else if (type === "leave") {
-            setIsDragOver(false);
-          }
-        })
-        .then((fn) => {
-          if (cancelled) fn();
-          else unlisten = fn;
-        })
-        .catch(() => {});
-    }
-
-    const onDragOver = (event: DragEvent) => {
-      if (!hasBrowserFileDrag(event.dataTransfer)) return;
-      event.preventDefault();
-      setIsDragOver(true);
-      setRefFilesOpen(true);
-    };
-    const onDragLeave = () => setIsDragOver(false);
-    const onDrop = (event: DragEvent) => {
-      if (isTauri() || !hasBrowserFileDrag(event.dataTransfer)) return;
-      event.preventDefault();
-      setIsDragOver(false);
-      void collectBrowserDropFiles(event.dataTransfer!).then((items) => {
-        if (items.length === 0) return;
-        setAttachments((prev) => [
-          ...prev,
-          ...items
-            .map((item) => stageBrowserFile(item.file))
-            .filter((p) => !prev.includes(p)),
-        ]);
-      });
-    };
-
-    window.addEventListener("dragover", onDragOver);
-    window.addEventListener("dragleave", onDragLeave);
-    window.addEventListener("drop", onDrop);
-
-    return () => {
-      cancelled = true;
-      unlisten?.();
-      window.removeEventListener("dragover", onDragOver);
-      window.removeEventListener("dragleave", onDragLeave);
-      window.removeEventListener("drop", onDrop);
-    };
+    return subscribeFileDragDrop({
+      onEnterOrOver: () => {
+        setIsDragOver(true);
+        setRefFilesOpen(true);
+      },
+      onLeave: () => {
+        setIsDragOver(false);
+      },
+      onDropPaths: (paths) => {
+        setIsDragOver(false);
+        if (paths.length > 0) {
+          setAttachments((prev) => [
+            ...prev,
+            ...paths.filter((p) => !prev.includes(p)),
+          ]);
+        }
+      },
+    });
   }, []);
 
   const handleCreate = async () => {
@@ -387,7 +369,9 @@ function ScratchForm({
         purpose,
       });
 
-      setLastProjectFolder(projectFolder);
+      if (!browserPreview) {
+        setLastProjectFolder(projectFolder);
+      }
       const setup = await setupNewProjectInSpace(projectPath, {
         mainTexPath,
       });
@@ -445,7 +429,9 @@ function ScratchForm({
                 )}
               </span>
               <p className="mt-0.5 text-muted-foreground text-xs leading-relaxed">
-                This becomes the folder name on disk.
+                {browserPreview
+                  ? "This names your project in browser storage or a linked folder."
+                  : "This becomes the folder name on disk."}
               </p>
             </div>
             <Input
@@ -510,6 +496,11 @@ function ScratchForm({
                     </span>
                   )}
                 </div>
+                {!refFilesOpen && attachments.length === 0 && (
+                  <span className="text-muted-foreground text-xs">
+                    Drop files or browse
+                  </span>
+                )}
                 <ChevronDownIcon
                   className={`size-4 text-muted-foreground transition-transform duration-200 ${refFilesOpen ? "rotate-180" : ""}`}
                 />
@@ -518,25 +509,30 @@ function ScratchForm({
                 <div id="wizard-reffiles-panel" className="space-y-3 px-4 pb-4">
                   {attachments.length > 0 && (
                     <div className="flex flex-wrap gap-1.5">
-                      {attachments.map((path) => (
-                        <div
-                          key={path}
-                          className="flex items-center gap-1.5 rounded-lg border border-border/50 bg-muted/40 py-1 pr-1.5 pl-2.5 text-xs transition-colors hover:bg-muted/60"
-                        >
-                          <PaperclipIcon className="size-3 shrink-0 text-muted-foreground" />
-                          <span className="max-w-[140px] truncate text-foreground/80">
-                            {path.split(/[/\\]/).pop()}
-                          </span>
-                          <button
-                            type="button"
-                            aria-label={`Remove ${path.split(/[/\\]/).pop()}`}
-                            onClick={() => handleRemoveAttachment(path)}
-                            className="flex size-6 shrink-0 items-center justify-center rounded-md text-muted-foreground transition-colors hover:bg-destructive/10 hover:text-destructive"
+                      {attachments.map((path) => {
+                        const displayName = isStagedBrowserFilePath(path)
+                          ? stagedBrowserFileName(path)
+                          : (path.split(/[/\\]/).pop() ?? path);
+                        return (
+                          <div
+                            key={path}
+                            className="flex items-center gap-1.5 rounded-lg border border-border/50 bg-muted/40 py-1 pr-1.5 pl-2.5 text-xs transition-colors hover:bg-muted/60"
                           >
-                            <XIcon className="size-3" />
-                          </button>
-                        </div>
-                      ))}
+                            <PaperclipIcon className="size-3 shrink-0 text-muted-foreground" />
+                            <span className="max-w-[140px] truncate text-foreground/80">
+                              {displayName}
+                            </span>
+                            <button
+                              type="button"
+                              aria-label={`Remove ${displayName}`}
+                              onClick={() => handleRemoveAttachment(path)}
+                              className="flex size-6 shrink-0 items-center justify-center rounded-md text-muted-foreground transition-colors hover:bg-destructive/10 hover:text-destructive"
+                            >
+                              <XIcon className="size-3" />
+                            </button>
+                          </div>
+                        );
+                      })}
                     </div>
                   )}
                   <button
@@ -576,55 +572,67 @@ function ScratchForm({
               )}
             </div>
 
-            {/* Project location */}
-            <div>
-              <button
-                type="button"
-                aria-expanded={locationOpen}
-                aria-controls="wizard-location-panel"
-                onClick={() => setLocationOpen(!locationOpen)}
-                className="flex w-full items-center gap-3 px-4 py-3 text-left transition-colors hover:bg-muted/30 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset"
-              >
-                <div className="flex size-7 shrink-0 items-center justify-center rounded-lg bg-muted/50">
-                  <MapPinIcon className="size-3.5 text-muted-foreground" />
-                </div>
-                <div className="min-w-0 flex-1">
-                  <span className="font-medium text-sm">Project location</span>
-                </div>
-                {!locationOpen && projectFolder && projectName.trim() && (
-                  <span className="min-w-0 max-w-[180px] truncate rounded-md bg-muted/40 px-2 py-0.5 font-mono text-[11px] text-muted-foreground">
-                    .../{projectFolder.split(/[/\\]/).pop()}/
-                    {normalizeProjectName(projectName)}
-                  </span>
-                )}
-                <ChevronDownIcon
-                  className={`size-4 text-muted-foreground transition-transform duration-200 ${locationOpen ? "rotate-180" : ""}`}
-                />
-              </button>
-              {locationOpen && (
-                <div
-                  id="wizard-location-panel"
-                  className="space-y-2.5 px-4 pb-4"
+            {/* Project location / browser storage selector */}
+            {browserPreview ? (
+              <ProjectStorageSelector
+                storageMode={storageMode}
+                onStorageModeChange={handleStorageModeChange}
+                projectName={projectName}
+                linkedFolder={linkedFolder}
+                onChooseLinkedFolder={handleChooseFolder}
+              />
+            ) : (
+              <div>
+                <button
+                  type="button"
+                  aria-expanded={locationOpen}
+                  aria-controls="wizard-location-panel"
+                  onClick={() => setLocationOpen(!locationOpen)}
+                  className="flex w-full items-center gap-3 px-4 py-3 text-left transition-colors hover:bg-muted/30 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset"
                 >
-                  <div className="flex items-center gap-2">
-                    <p className="min-w-0 flex-1 truncate rounded-md bg-muted/30 px-2.5 py-1.5 font-mono text-[11px] text-muted-foreground">
-                      {projectFolder
-                        ? `${projectFolder}/${normalizeProjectName(projectName) || "..."}`
-                        : "Choose a location"}
-                    </p>
-                    <Button
-                      variant="outline"
-                      size="sm"
-                      className="shrink-0 gap-1.5 rounded-lg border-border/60"
-                      onClick={handleChooseFolder}
-                    >
-                      <FolderOpenIcon className="size-3.5" />
-                      {projectFolder ? "Change" : "Choose"}
-                    </Button>
+                  <div className="flex size-7 shrink-0 items-center justify-center rounded-lg bg-muted/50">
+                    <MapPinIcon className="size-3.5 text-muted-foreground" />
                   </div>
-                </div>
-              )}
-            </div>
+                  <div className="min-w-0 flex-1">
+                    <span className="font-medium text-sm">
+                      Project location
+                    </span>
+                  </div>
+                  {!locationOpen && projectFolder && projectName.trim() && (
+                    <span className="min-w-0 max-w-[180px] truncate rounded-md bg-muted/40 px-2 py-0.5 font-mono text-[11px] text-muted-foreground">
+                      .../{projectFolder.split(/[/\\]/).pop()}/
+                      {normalizeProjectName(projectName)}
+                    </span>
+                  )}
+                  <ChevronDownIcon
+                    className={`size-4 text-muted-foreground transition-transform duration-200 ${locationOpen ? "rotate-180" : ""}`}
+                  />
+                </button>
+                {locationOpen && (
+                  <div
+                    id="wizard-location-panel"
+                    className="space-y-2.5 px-4 pb-4"
+                  >
+                    <div className="flex items-center gap-2">
+                      <p className="min-w-0 flex-1 truncate rounded-md bg-muted/30 px-2.5 py-1.5 font-mono text-[11px] text-muted-foreground">
+                        {projectFolder
+                          ? `${projectFolder}/${normalizeProjectName(projectName) || "..."}`
+                          : "Choose a location"}
+                      </p>
+                      <Button
+                        variant="outline"
+                        size="sm"
+                        className="shrink-0 gap-1.5 rounded-lg border-border/60"
+                        onClick={handleChooseFolder}
+                      >
+                        <FolderOpenIcon className="size-3.5" />
+                        {projectFolder ? "Change" : "Choose"}
+                      </Button>
+                    </div>
+                  </div>
+                )}
+              </div>
+            )}
           </div>
 
           {/* Create button */}

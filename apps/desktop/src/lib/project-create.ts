@@ -1,5 +1,9 @@
-import { mkdir, writeTextFile } from "@tauri-apps/plugin-fs";
-import { exists, join } from "@/lib/tauri/fs";
+import {
+  createDirectory,
+  exists,
+  join,
+  writeTexFileContent,
+} from "@/lib/tauri/fs";
 import {
   BIB_TEMPLATE,
   getTemplateSkeleton,
@@ -55,30 +59,30 @@ export async function createTemplateProject(
   if (await exists(projectPath)) {
     throw new ProjectFolderExistsError();
   }
-  await mkdir(projectPath, { recursive: true });
+  await createDirectory(projectPath);
 
   // CLAUDE.md gives Claude Code its project context…
   const claudeMdPath = await join(projectPath, "CLAUDE.md");
   if (!(await exists(claudeMdPath))) {
-    await writeTextFile(claudeMdPath, DEFAULT_CLAUDE_MD);
+    await writeTexFileContent(claudeMdPath, DEFAULT_CLAUDE_MD);
   }
 
   // …and AGENTS.md covers backends that read that convention (including
   // DevPrism's native local agent).
   const agentMdPath = await join(projectPath, "AGENTS.md");
   if (!(await exists(agentMdPath))) {
-    await writeTextFile(agentMdPath, DEFAULT_AGENT_MD);
+    await writeTexFileContent(agentMdPath, DEFAULT_AGENT_MD);
   }
 
   const mainTexPath = await join(projectPath, args.template.mainFileName);
   if (!(await exists(mainTexPath))) {
-    await writeTextFile(mainTexPath, getTemplateSkeleton(args.template));
+    await writeTexFileContent(mainTexPath, getTemplateSkeleton(args.template));
   }
 
   if (args.template.hasBibliography) {
     const bibPath = await join(projectPath, "references.bib");
     if (!(await exists(bibPath))) {
-      await writeTextFile(bibPath, BIB_TEMPLATE);
+      await writeTexFileContent(bibPath, BIB_TEMPLATE);
     }
   }
 

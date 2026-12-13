@@ -159,5 +159,33 @@
       "!**/out",
       "!**/next-env.d.ts"
     ]
-  }
+  },
+  "overrides": [
+    {
+      "includes": [
+        "apps/desktop/src/**/*.ts",
+        "apps/desktop/src/**/*.tsx",
+        "!apps/desktop/src/lib/runtime/**",
+        "!apps/desktop/src/lib/tauri/**",
+        "!apps/desktop/src/lib/platform-dialog.ts",
+        "!apps/desktop/src/__tests__/**"
+      ],
+      "linter": {
+        "rules": {
+          "style": {
+            "noRestrictedImports": {
+              "level": "error",
+              "options": {
+                "paths": {
+                  "@tauri-apps/api/webview": "Use runtime-safe wrappers in @/lib/runtime/ instead of importing @tauri-apps/api/webview directly.",
+                  "@tauri-apps/api/path": "Use runtime-safe wrappers in @/lib/tauri/fs or @/lib/runtime/paths instead of importing @tauri-apps/api/path directly.",
+                  "@tauri-apps/plugin-dialog": "Use @/lib/platform-dialog instead of importing @tauri-apps/plugin-dialog directly."
+                }
+              }
+            }
+          }
+        }
+      }
+    }
+  ]
 }

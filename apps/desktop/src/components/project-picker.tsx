@@ -8,7 +8,7 @@ import {
   useState,
 } from "react";
 import { invoke } from "@tauri-apps/api/core";
-import { getCurrentWebview } from "@tauri-apps/api/webview";
+import { subscribeFileDragDrop } from "@/lib/runtime/drag-drop";
 import { formatAppVersionLabel, useAppVersion } from "@/hooks/use-app-version";
 import {
   importLooseFromFiles,
@@ -19,9 +19,8 @@ import {
 } from "@/lib/project-import-client";
 import { isTauri } from "@/lib/runtime/is-tauri";
 import {
+  type BrowserDropFile,
   classifyBrowserDropFiles,
-  collectBrowserDropFiles,
-  hasBrowserFileDrag,
 } from "@/lib/browser-project/drag-drop";
 import { readFile, readTextFile, stat } from "@tauri-apps/plugin-fs";
 import { toast } from "sonner";
@@ -493,9 +492,7 @@ export function ProjectPicker() {
     message: string;
   } | null>(null);
 
-  const importDroppedBrowserFiles = async (
-    dropped: Awaited<ReturnType<typeof collectBrowserDropFiles>>,
-  ) => {
+  const importDroppedBrowserFiles = async (dropped: BrowserDropFile[]) => {
     const { zips, loose } = classifyBrowserDropFiles(dropped);
     if (zips.length === 0 && loose.length === 0) {
       setPickerError({
@@ -664,89 +661,29 @@ export function ProjectPicker() {
   importDroppedBrowserFilesRef.current = importDroppedBrowserFiles;
 
   useEffect(() => {
-    let unlisten: (() => void) | undefined;
-    let cancelled = false;
-
-    if (isTauri()) {
-      getCurrentWebview()
-        .onDragDropEvent((event) => {
-          if (cancelled) return;
-          const { type } = event.payload;
-          const blocked =
-            wizardModeRef.current !== null || importingRef.current;
-          if (type === "enter" || type === "over") {
-            if (!blocked) setIsDragging(true);
-          } else if (type === "leave") {
-            setIsDragging(false);
-          } else if (type === "drop") {
-            setIsDragging(false);
-            if (blocked) return;
-            const paths = (event.payload as { paths?: string[] }).paths ?? [];
-            importingRef.current = true;
-            void importDroppedPathsRef.current(paths).finally(() => {
-              importingRef.current = false;
-            });
-          }
-        })
-        .then((fn) => {
-          if (cancelled) fn();
-          else unlisten = fn;
-        })
-        .catch(() => {
-          /* fall through to HTML5 handlers below */
-        });
-    }
-
-    const onDragEnter = (event: DragEvent) => {
-      if (wizardModeRef.current !== null || importingRef.current) return;
-      if (!hasBrowserFileDrag(event.dataTransfer)) return;
-      event.preventDefault();
-      setIsDragging(true);
-    };
-
-    const onDragOver = (event: DragEvent) => {
-      if (wizardModeRef.current !== null || importingRef.current) return;
-      if (!hasBrowserFileDrag(event.dataTransfer)) return;
-      event.preventDefault();
-      if (event.dataTransfer) event.dataTransfer.dropEffect = "copy";
-      setIsDragging(true);
-    };
-
-    const onDragLeave = (event: DragEvent) => {
-      if (event.relatedTarget && event.currentTarget instanceof Node) {
-        if (event.currentTarget.contains(event.relatedTarget as Node)) return;
-      }
-      setIsDragging(false);
-    };
-
-    const onDrop = (event: DragEvent) => {
-      if (wizardModeRef.current !== null || importingRef.current) return;
-      if (!hasBrowserFileDrag(event.dataTransfer) || !event.dataTransfer)
-        return;
-      event.preventDefault();
-      setIsDragging(false);
-      if (isTauri()) return;
-      importingRef.current = true;
-      void collectBrowserDropFiles(event.dataTransfer)
-        .then((files) => importDroppedBrowserFilesRef.current(files))
-        .finally(() => {
+    return subscribeFileDragDrop({
+      canHandle: () => wizardModeRef.current === null && !importingRef.current,
+      onEnterOrOver: () => {
+        setIsDragging(true);
+      },
+      onLeave: () => {
+        setIsDragging(false);
+      },
+      onDropPaths: (paths) => {
+        setIsDragging(false);
+        importingRef.current = true;
+        void importDroppedPathsRef.current(paths).finally(() => {
           importingRef.current = false;
         });
-    };
-
-    window.addEventListener("dragenter", onDragEnter);
-    window.addEventListener("dragover", onDragOver);
-    window.addEventListener("dragleave", onDragLeave);
-    window.addEventListener("drop", onDrop);
-
-    return () => {
-      cancelled = true;
-      unlisten?.();
-      window.removeEventListener("dragenter", onDragEnter);
-      window.removeEventListener("dragover", onDragOver);
-      window.removeEventListener("dragleave", onDragLeave);
-      window.removeEventListener("drop", onDrop);
-    };
+      },
+      onDropBrowserFiles: (files) => {
+        setIsDragging(false);
+        importingRef.current = true;
+        void importDroppedBrowserFilesRef.current(files).finally(() => {
+          importingRef.current = false;
+        });
+      },
+    });
   }, []);
 
   // ─── Project Spaces ───

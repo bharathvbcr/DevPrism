@@ -1,4 +1,8 @@
 import { EditorView } from "@codemirror/view";
+import {
+  isStagedBrowserFilePath,
+  stagedBrowserFileName,
+} from "@/lib/browser-project/attachment-staging";
 import { copyFileToProject } from "@/lib/tauri/fs";
 import { useDocumentStore } from "@/stores/document-store";
 import { createLogger } from "@/lib/debug/logger";
@@ -24,8 +28,15 @@ export const IMAGE_DROP_EXTENSIONS = new Set([
 /** Project-relative folder that dropped images are copied into. */
 const IMAGE_FOLDER = "images";
 
+function fileNameOf(path: string): string {
+  if (isStagedBrowserFilePath(path)) {
+    return stagedBrowserFileName(path);
+  }
+  return path.split(/[/\\]/).pop() ?? path;
+}
+
 function extOf(path: string): string {
-  const name = path.split(/[/\\]/).pop() ?? path;
+  const name = fileNameOf(path);
   const dot = name.lastIndexOf(".");
   return dot >= 0 ? name.slice(dot + 1).toLowerCase() : "";
 }
@@ -156,7 +167,7 @@ export async function insertDroppedImages(
   let needGraphicx = false;
   let needSvg = false;
   for (const sourcePath of imagePaths) {
-    const fileName = sourcePath.split(/[/\\]/).pop() || sourcePath;
+    const fileName = fileNameOf(sourcePath);
     try {
       // copyFileToProject deduplicates and returns the actual relative path.
       const relativePath = await copyFileToProject(

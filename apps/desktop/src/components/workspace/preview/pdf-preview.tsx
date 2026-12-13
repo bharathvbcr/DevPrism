@@ -29,7 +29,7 @@ import {
   MoreVerticalIcon,
 } from "lucide-react";
 import { writeFile, mkdir, exists } from "@tauri-apps/plugin-fs";
-import { join } from "@tauri-apps/api/path";
+import { join } from "@/lib/tauri/fs";
 import {
   useDocumentStore,
   getPdfBytes,
@@ -166,7 +166,7 @@ import {
   SelectionToolbar,
   type ToolbarAction,
 } from "@/components/workspace/editor/selection-toolbar";
-import { save } from "@tauri-apps/plugin-dialog";
+import { saveProjectFile } from "@/lib/platform-dialog";
 import {
   PdfViewer,
   type PdfTextSelection,
@@ -1184,7 +1184,7 @@ export function PdfPreview() {
       : "document";
     const defaultName =
       highlights.length > 0 ? `${baseName}-annotated.pdf` : `${baseName}.pdf`;
-    const filePath = await save({
+    const filePath = await saveProjectFile({
       title: "Export PDF",
       defaultPath: defaultName,
       filters: [{ name: "PDF", extensions: ["pdf"] }],

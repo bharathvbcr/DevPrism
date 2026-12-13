@@ -1,6 +1,49 @@
+use crate::plugins::path_guard;
 use serde::{Deserialize, Serialize};
 use std::fs;
 use std::path::{Path, PathBuf};
+
+const MAX_SCAN_DEPTH: usize = 16;
+
+fn is_regular_non_symlink_file(path: &Path) -> bool {
+    fs::symlink_metadata(path)
+        .map(|meta| {
+            let ft = meta.file_type();
+            !ft.is_symlink() && ft.is_file()
+        })
+        .unwrap_or(false)
+}
+
+fn is_non_symlink_dir(path: &Path) -> bool {
+    fs::symlink_metadata(path)
+        .map(|meta| {
+            let ft = meta.file_type();
+            !ft.is_symlink() && ft.is_dir()
+        })
+        .unwrap_or(false)
+}
+
+fn validate_path_segment(segment: &str, label: &str, allow_colon: bool) -> Result<(), String> {
+    if segment.is_empty() {
+        return Err(format!("{label} cannot be empty"));
+    }
+    if segment == "." || segment == ".." {
+        return Err(format!("{label} cannot be '.' or '..'"));
+    }
+    if segment.starts_with('-') {
+        return Err(format!("{label} cannot start with '-'"));
+    }
+    if segment.contains('\0') {
+        return Err(format!("{label} cannot contain NUL bytes"));
+    }
+    if segment.contains('/') || segment.contains('\\') {
+        return Err(format!("{label} cannot contain path separators"));
+    }
+    if !allow_colon && segment.contains(':') {
+        return Err(format!("{label} cannot contain ':'"));
+    }
+    Ok(())
+}
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct SlashCommand {
@@ -121,6 +164,15 @@ fn extract_command_info(file_path: &Path, base_path: &Path) -> Option<(String, O
 }
 
 fn load_command_from_file(file_path: &Path, base_path: &Path, scope: &str) -> Option<SlashCommand> {
+    if !is_regular_non_symlink_file(file_path) {
+        return None;
+    }
+    let real_base = fs::canonicalize(base_path).ok()?;
+    let real_file = fs::canonicalize(file_path).ok()?;
+    if !path_guard::path_is_within(&real_file, &real_base) {
+        return None;
+    }
+
     let content = fs::read_to_string(file_path).ok()?;
     let (frontmatter, body) = parse_markdown_with_frontmatter(&content);
     let (name, namespace) = extract_command_info(file_path, base_path)?;
@@ -163,7 +215,11 @@ fn load_command_from_file(file_path: &Path, base_path: &Path, scope: &str) -> Op
 }
 
 fn find_markdown_files(dir: &Path, files: &mut Vec<PathBuf>) {
-    if !dir.exists() {
+    find_markdown_files_bounded(dir, files, MAX_SCAN_DEPTH);
+}
+
+fn find_markdown_files_bounded(dir: &Path, files: &mut Vec<PathBuf>, max_depth: usize) {
+    if !is_non_symlink_dir(dir) {
         return;
     }
 
@@ -173,6 +229,13 @@ fn find_markdown_files(dir: &Path, files: &mut Vec<PathBuf>) {
     };
 
     for entry in entries.flatten() {
+        let Ok(file_type) = entry.file_type() else {
+            continue;
+        };
+        if file_type.is_symlink() {
+            continue;
+        }
+
         let path = entry.path();
 
         if let Some(name) = path.file_name().and_then(|n| n.to_str()) {
@@ -181,9 +244,11 @@ fn find_markdown_files(dir: &Path, files: &mut Vec<PathBuf>) {
             }
         }
 
-        if path.is_dir() {
-            find_markdown_files(&path, files);
-        } else if path.is_file() {
+        if file_type.is_dir() {
+            if max_depth > 0 {
+                find_markdown_files_bounded(&path, files, max_depth - 1);
+            }
+        } else if file_type.is_file() {
             if let Some(ext) = path.extension() {
                 if ext == "md" {
                     files.push(path);
@@ -196,12 +261,15 @@ fn find_markdown_files(dir: &Path, files: &mut Vec<PathBuf>) {
 /// Load skills from a `.claude/skills/` directory.
 /// Each skill is a subdirectory containing a `SKILL.md` file.
 fn load_skills_from_dir(dir: &Path, scope: &str) -> Vec<SlashCommand> {
-    if !dir.exists() {
+    if !is_non_symlink_dir(dir) {
         return Vec::new();
     }
+    let Ok(real_base) = fs::canonicalize(dir) else {
+        return Vec::new();
+    };
 
     let mut skill_dirs = Vec::new();
-    collect_skill_dirs(dir, &mut skill_dirs);
+    collect_skill_dirs(dir, &mut skill_dirs, MAX_SCAN_DEPTH);
     skill_dirs.sort();
     let mut skills = Vec::new();
     let mut seen_ids = std::collections::HashSet::new();
@@ -210,6 +278,12 @@ fn load_skills_from_dir(dir: &Path, scope: &str) -> Vec<SlashCommand> {
         let Some(skill_md) = find_skill_md(&path) else {
             continue;
         };
+        let Ok(real_skill_md) = fs::canonicalize(&skill_md) else {
+            continue;
+        };
+        if !path_guard::path_is_within(&real_skill_md, &real_base) {
+            continue;
+        }
 
         let content = match fs::read_to_string(&skill_md) {
             Ok(c) => c,
@@ -266,17 +340,27 @@ fn load_skills_from_dir(dir: &Path, scope: &str) -> Vec<SlashCommand> {
 }
 
 fn find_skill_md(skill_dir: &Path) -> Option<PathBuf> {
+    if !is_non_symlink_dir(skill_dir) {
+        return None;
+    }
+
     for name in ["SKILL.md", "skill.md"] {
         let candidate = skill_dir.join(name);
-        if candidate.is_file() {
+        if is_regular_non_symlink_file(&candidate) {
             return Some(candidate);
         }
     }
 
     let entries = fs::read_dir(skill_dir).ok()?;
     for entry in entries.flatten() {
+        let Ok(file_type) = entry.file_type() else {
+            continue;
+        };
+        if file_type.is_symlink() || !file_type.is_file() {
+            continue;
+        }
         let path = entry.path();
-        if path.is_file()
+        if is_regular_non_symlink_file(&path)
             && path
                 .file_name()
                 .and_then(|name| name.to_str())
@@ -289,9 +373,17 @@ fn find_skill_md(skill_dir: &Path) -> Option<PathBuf> {
     None
 }
 
-fn collect_skill_dirs(root: &Path, output: &mut Vec<PathBuf>) {
+fn collect_skill_dirs(root: &Path, output: &mut Vec<PathBuf>, max_depth: usize) {
+    if !is_non_symlink_dir(root) {
+        return;
+    }
+
     if find_skill_md(root).is_some() {
         output.push(root.to_path_buf());
+        return;
+    }
+
+    if max_depth == 0 {
         return;
     }
 
@@ -306,7 +398,7 @@ fn collect_skill_dirs(root: &Path, output: &mut Vec<PathBuf>) {
         if file_type.is_symlink() || !file_type.is_dir() {
             continue;
         }
-        collect_skill_dirs(&entry.path(), output);
+        collect_skill_dirs(&entry.path(), output, max_depth - 1);
     }
 }
 
@@ -435,8 +527,14 @@ pub async fn slash_command_save(
     allowed_tools: Vec<String>,
     project_path: Option<String>,
 ) -> Result<SlashCommand, String> {
-    if name.is_empty() {
-        return Err("Command name cannot be empty".to_string());
+    validate_path_segment(&name, "Command name", false)?;
+
+    let mut rel_segments: Vec<String> = Vec::new();
+    if let Some(ns) = &namespace {
+        for component in ns.split(':') {
+            validate_path_segment(component, "Namespace segment", false)?;
+            rel_segments.push(component.to_string());
+        }
     }
 
     if !["project", "user"].contains(&scope.as_str()) {
@@ -456,16 +554,12 @@ pub async fn slash_command_save(
             .join("commands")
     };
 
-    let mut file_path = base_dir.clone();
-    if let Some(ns) = &namespace {
-        for component in ns.split(':') {
-            file_path = file_path.join(component);
-        }
-    }
+    path_guard::ensure_dir_nofollow(&base_dir)
+        .map_err(|e| format!("Failed to prepare commands directory: {}", e))?;
 
-    fs::create_dir_all(&file_path).map_err(|e| format!("Failed to create directories: {}", e))?;
-
-    file_path = file_path.join(format!("{}.md", name));
+    rel_segments.push(format!("{}.md", name));
+    let rel_path = rel_segments.join("/");
+    let file_path = path_guard::confine(&base_dir, &rel_path)?;
 
     let mut full_content = String::new();
 
@@ -485,7 +579,7 @@ pub async fn slash_command_save(
 
     full_content.push_str(&content);
 
-    fs::write(&file_path, &full_content)
+    path_guard::atomic_write(&file_path, full_content.as_bytes())
         .map_err(|e| format!("Failed to write command file: {}", e))?;
 
     load_command_from_file(&file_path, &base_dir, &scope)
@@ -497,33 +591,70 @@ pub async fn slash_command_delete(
     command_id: String,
     project_path: Option<String>,
 ) -> Result<String, String> {
-    let commands = slash_commands_list(project_path).await?;
+    let commands = slash_commands_list(project_path.clone()).await?;
 
     let command = commands
         .into_iter()
         .find(|cmd| cmd.id == command_id)
         .ok_or_else(|| format!("Command not found: {}", command_id))?;
 
-    fs::remove_file(&command.file_path)
-        .map_err(|e| format!("Failed to delete command file: {}", e))?;
+    let base_dir = match command.scope.as_str() {
+        "project" => {
+            let proj_path = project_path
+                .ok_or_else(|| "Project path required for project scope".to_string())?;
+            PathBuf::from(proj_path).join(".claude").join("commands")
+        }
+        "user" => dirs::home_dir()
+            .ok_or_else(|| "Could not find home directory".to_string())?
+            .join(".claude")
+            .join("commands"),
+        other => {
+            return Err(format!("Cannot delete command with scope '{}'", other));
+        }
+    };
 
-    // Clean up empty parent directories
-    if let Some(parent) = Path::new(&command.file_path).parent() {
-        remove_empty_dirs(parent);
+    let file_path = Path::new(&command.file_path);
+    if !is_regular_non_symlink_file(file_path) {
+        return Err("Refusing to delete non-regular or symlinked command file".to_string());
+    }
+
+    let real_base = fs::canonicalize(&base_dir)
+        .map_err(|e| format!("Failed to resolve commands directory: {}", e))?;
+    let real_file = fs::canonicalize(file_path)
+        .map_err(|e| format!("Failed to resolve command file: {}", e))?;
+    if !path_guard::path_is_within(&real_file, &real_base) {
+        return Err("Command file path is outside the commands directory".to_string());
+    }
+
+    fs::remove_file(&real_file).map_err(|e| format!("Failed to delete command file: {}", e))?;
+
+    // Clean up empty parent directories within the commands root
+    if let Some(parent) = real_file.parent() {
+        remove_empty_dirs(parent, &real_base);
     }
 
     Ok(format!("Deleted command: {}", command.full_command))
 }
 
-fn remove_empty_dirs(dir: &Path) {
-    if !dir.exists() {
+fn remove_empty_dirs(dir: &Path, stop_at: &Path) {
+    if !is_non_symlink_dir(dir) {
+        return;
+    }
+    let Ok(real_stop) = fs::canonicalize(stop_at) else {
+        return;
+    };
+    let Ok(real_dir) = fs::canonicalize(dir) else {
+        return;
+    };
+    if path_guard::paths_equivalent(&real_dir, &real_stop)
+        || !path_guard::path_is_within(&real_dir, &real_stop)
+    {
         return;
     }
     if let Ok(mut entries) = fs::read_dir(dir) {
-        if entries.next().is_none() {
-            let _ = fs::remove_dir(dir);
+        if entries.next().is_none() && fs::remove_dir(dir).is_ok() {
             if let Some(parent) = dir.parent() {
-                remove_empty_dirs(parent);
+                remove_empty_dirs(parent, &real_stop);
             }
         }
     }
@@ -899,12 +1030,13 @@ mod tests {
         let deep = dir.path().join("a").join("b").join("c");
         fs::create_dir_all(&deep).unwrap();
 
-        remove_empty_dirs(&deep);
+        remove_empty_dirs(&deep, dir.path());
 
         assert!(
             !dir.path().join("a").exists(),
             "entire empty chain should be removed"
         );
+        assert!(dir.path().exists(), "stop_at root should remain intact");
     }
 
     #[test]
@@ -915,7 +1047,7 @@ mod tests {
         fs::create_dir_all(&child).unwrap();
         fs::write(parent.join("keep.txt"), "x").unwrap();
 
-        remove_empty_dirs(&child);
+        remove_empty_dirs(&child, dir.path());
 
         assert!(!child.exists(), "empty child should be removed");
         assert!(parent.exists(), "parent with file should be kept");
@@ -926,7 +1058,7 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         let fake = dir.path().join("nonexistent");
         // Should not panic
-        remove_empty_dirs(&fake);
+        remove_empty_dirs(&fake, dir.path());
     }
 
     // --- create_default_commands ---
@@ -1071,5 +1203,281 @@ mod tests {
 
         assert!(result.is_err());
         assert!(result.unwrap_err().contains("Invalid scope"));
+    }
+
+    // --- Path confinement & symlink hardening regression tests ---
+
+    #[tokio::test]
+    async fn test_slash_command_save_rejects_relative_traversal_in_name() {
+        let outer = tempfile::tempdir().unwrap();
+        let proj_dir = outer.path().join("proj");
+        fs::create_dir_all(&proj_dir).unwrap();
+
+        let result = slash_command_save(
+            "project".into(),
+            "../../../outside-canary".into(),
+            None,
+            "CANARY".into(),
+            None,
+            vec![],
+            Some(proj_dir.to_string_lossy().to_string()),
+        )
+        .await;
+
+        assert!(result.is_err(), "relative traversal in name must fail");
+        assert!(
+            !outer.path().join("outside-canary.md").exists(),
+            "outside-canary.md must not be created outside project"
+        );
+    }
+
+    #[tokio::test]
+    async fn test_slash_command_save_rejects_absolute_namespace() {
+        let outer = tempfile::tempdir().unwrap();
+        let proj_dir = outer.path().join("proj");
+        let outside_dir = outer.path().join("outside");
+        fs::create_dir_all(&proj_dir).unwrap();
+        fs::create_dir_all(&outside_dir).unwrap();
+
+        let result = slash_command_save(
+            "project".into(),
+            "abs-canary".into(),
+            Some(outside_dir.to_string_lossy().to_string()),
+            "CANARY".into(),
+            None,
+            vec![],
+            Some(proj_dir.to_string_lossy().to_string()),
+        )
+        .await;
+
+        assert!(result.is_err(), "absolute namespace must fail");
+        assert!(
+            !outside_dir.join("abs-canary.md").exists(),
+            "abs-canary.md must not be created in outside_dir"
+        );
+    }
+
+    #[tokio::test]
+    async fn test_slash_command_save_rejects_invalid_segments() {
+        let dir = tempfile::tempdir().unwrap();
+        let project_path = dir.path().to_string_lossy().to_string();
+
+        let bad_names = [".", "..", "-flag", "a/b", "a\\b", "bad\0name", "ns:name"];
+        for bad in bad_names {
+            let res = slash_command_save(
+                "project".into(),
+                bad.into(),
+                None,
+                "content".into(),
+                None,
+                vec![],
+                Some(project_path.clone()),
+            )
+            .await;
+            assert!(res.is_err(), "expected error for bad name {:?}", bad);
+        }
+
+        let bad_namespaces = [
+            "",
+            ":tools",
+            "tools:",
+            "a::b",
+            "..",
+            "tools:..",
+            ".",
+            "-flag",
+            "tools:-flag",
+            "a/b",
+            "a\\b",
+            "bad\0ns",
+        ];
+        for bad_ns in bad_namespaces {
+            let res = slash_command_save(
+                "project".into(),
+                "valid".into(),
+                Some(bad_ns.into()),
+                "content".into(),
+                None,
+                vec![],
+                Some(project_path.clone()),
+            )
+            .await;
+            assert!(
+                res.is_err(),
+                "expected error for bad namespace {:?}",
+                bad_ns
+            );
+        }
+    }
+
+    #[cfg(unix)]
+    #[tokio::test]
+    async fn test_slash_commands_list_ignores_symlinked_command_and_skill() {
+        use std::os::unix::fs::symlink;
+
+        let outer = tempfile::tempdir().unwrap();
+        let proj_dir = outer.path().join("proj");
+        let outside_secret = outer.path().join("secret.md");
+        fs::write(&outside_secret, "TOP SECRET CONTENT").unwrap();
+
+        // Plant symlinked command in .claude/commands/leak.md
+        let commands_dir = proj_dir.join(".claude").join("commands");
+        fs::create_dir_all(&commands_dir).unwrap();
+        symlink(&outside_secret, commands_dir.join("leak.md")).unwrap();
+
+        // Plant symlinked SKILL.md in .claude/skills/evil-skill/SKILL.md
+        let evil_skill_dir = proj_dir.join(".claude").join("skills").join("evil-skill");
+        fs::create_dir_all(&evil_skill_dir).unwrap();
+        symlink(&outside_secret, evil_skill_dir.join("SKILL.md")).unwrap();
+
+        // Also add a legitimate command to verify listing still works
+        fs::write(commands_dir.join("ok.md"), "Legit command").unwrap();
+
+        let cmds = slash_commands_list(Some(proj_dir.to_string_lossy().to_string()))
+            .await
+            .unwrap();
+
+        assert!(
+            cmds.iter().any(|c| c.name == "ok" && c.scope == "project"),
+            "legitimate project command should be listed"
+        );
+        assert!(
+            !cmds
+                .iter()
+                .any(|c| c.name == "leak" || c.content.contains("TOP SECRET")),
+            "symlinked command and SKILL.md pointing outside must not appear"
+        );
+        assert!(
+            !cmds.iter().any(|c| c.id == "skill-evil-skill"),
+            "symlinked SKILL.md must not be loaded as a skill"
+        );
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn test_find_markdown_files_skips_symlink_loops_and_bounds_depth() {
+        use std::os::unix::fs::symlink;
+
+        let dir = tempfile::tempdir().unwrap();
+        fs::write(dir.path().join("root.md"), "root").unwrap();
+
+        // Create a directory symlink loop pointing back to root
+        symlink(dir.path(), dir.path().join("loop")).unwrap();
+
+        // Create a directory chain deeper than MAX_SCAN_DEPTH
+        let mut deep = dir.path().to_path_buf();
+        for i in 0..=(MAX_SCAN_DEPTH + 4) {
+            deep = deep.join(format!("d{i}"));
+        }
+        fs::create_dir_all(&deep).unwrap();
+        fs::write(deep.join("too-deep.md"), "deep").unwrap();
+
+        let mut files = Vec::new();
+        find_markdown_files(dir.path(), &mut files);
+
+        assert_eq!(files.len(), 1);
+        assert_eq!(files[0].file_name().unwrap(), "root.md");
+    }
+
+    #[cfg(unix)]
+    #[tokio::test]
+    async fn test_slash_command_save_refuses_symlinked_namespace_dir() {
+        use std::os::unix::fs::symlink;
+
+        let outer = tempfile::tempdir().unwrap();
+        let proj_dir = outer.path().join("proj");
+        let outside_dir = outer.path().join("outside");
+        let commands_dir = proj_dir.join(".claude").join("commands");
+        fs::create_dir_all(&commands_dir).unwrap();
+        fs::create_dir_all(&outside_dir).unwrap();
+
+        symlink(&outside_dir, commands_dir.join("escape")).unwrap();
+
+        let res = slash_command_save(
+            "project".into(),
+            "pwn".into(),
+            Some("escape".into()),
+            "CANARY".into(),
+            None,
+            vec![],
+            Some(proj_dir.to_string_lossy().to_string()),
+        )
+        .await;
+
+        assert!(
+            res.is_err(),
+            "writing through symlinked namespace must fail"
+        );
+        assert!(
+            !outside_dir.join("pwn.md").exists(),
+            "outside_dir/pwn.md must not be created"
+        );
+    }
+
+    #[tokio::test]
+    async fn test_slash_command_delete_keeps_commands_root_and_project_dir_intact() {
+        let outer = tempfile::tempdir().unwrap();
+        let proj_dir = outer.path().join("proj");
+        fs::create_dir_all(&proj_dir).unwrap();
+        let proj_str = proj_dir.to_string_lossy().to_string();
+
+        // Save a single top-level command
+        let saved = slash_command_save(
+            "project".into(),
+            "only-cmd".into(),
+            None,
+            "Hello".into(),
+            None,
+            vec![],
+            Some(proj_str.clone()),
+        )
+        .await
+        .unwrap();
+
+        let commands_dir = proj_dir.join(".claude").join("commands");
+        assert!(commands_dir.join("only-cmd.md").exists());
+
+        // Delete the sole command
+        let deleted = slash_command_delete(saved.id, Some(proj_str.clone()))
+            .await
+            .unwrap();
+        assert!(deleted.contains("/only-cmd"));
+
+        // Command file is gone, but .claude/commands and proj_dir remain intact
+        assert!(!commands_dir.join("only-cmd.md").exists());
+        assert!(
+            commands_dir.exists(),
+            ".claude/commands must remain intact after deleting sole command"
+        );
+        assert!(
+            proj_dir.exists(),
+            "project root must remain intact after deleting sole command"
+        );
+
+        // Save a nested namespaced command and delete it
+        let nested = slash_command_save(
+            "project".into(),
+            "clippy".into(),
+            Some("tools:rust".into()),
+            "Run clippy".into(),
+            None,
+            vec![],
+            Some(proj_str.clone()),
+        )
+        .await
+        .unwrap();
+
+        slash_command_delete(nested.id, Some(proj_str))
+            .await
+            .unwrap();
+
+        assert!(
+            !commands_dir.join("tools").exists(),
+            "empty namespace dirs inside .claude/commands should be cleaned up"
+        );
+        assert!(
+            commands_dir.exists(),
+            ".claude/commands must remain intact after deleting namespaced command"
+        );
     }
 }

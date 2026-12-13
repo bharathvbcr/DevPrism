@@ -8,6 +8,13 @@ import {
 } from "@/components/workspace/preview/pdf-preview";
 import { useDocumentStore, clearPdfBytesCache } from "@/stores/document-store";
 import { useSettingsStore } from "@/stores/settings-store";
+import { useClaudeChatStore } from "@/stores/claude-chat-store";
+import { useWorkspaceBannerStore } from "@/stores/workspace-banner-store";
+import {
+  CHAT_DRAWER_OPEN_EVENT,
+  type ChatDrawerOpenDetail,
+} from "@/lib/chat-drawer-events";
+import { writeFile } from "@tauri-apps/plugin-fs";
 import type { CaptureResult } from "@/components/workspace/preview/pdf-viewer";
 
 // Capture PdfViewer props so tests can invoke onLoadSuccess, onCapture, and inspect scrollToPageRef
@@ -486,5 +493,69 @@ describe("PdfPreview floating pill and responsive toolbar overflow", () => {
     expect(
       screen.queryByRole("button", { name: "More preview actions" }),
     ).not.toBeInTheDocument();
+  });
+
+  it("opens the docked assistant with composer focus and queues attachment after PDF Capture & Ask", async () => {
+    useClaudeChatStore.setState({ pendingAttachments: [] });
+    useWorkspaceBannerStore.getState().clearAll();
+    vi.mocked(writeFile).mockResolvedValue(undefined);
+    const refreshSpy = vi
+      .spyOn(useDocumentStore.getState(), "refreshFiles")
+      .mockResolvedValue(undefined);
+
+    const openDetails: ChatDrawerOpenDetail[] = [];
+    const onOpen = (e: Event) => {
+      openDetails.push((e as CustomEvent<ChatDrawerOpenDetail>).detail);
+    };
+    window.addEventListener(CHAT_DRAWER_OPEN_EVENT, onOpen);
+
+    try {
+      render(<PdfPreview />);
+      expect(viewerPropsStore.latest?.onCapture).toBeDefined();
+
+      await act(async () => {
+        await viewerPropsStore.latest?.onCapture?.({
+          dataUrl: "data:image/png;base64,iVBORw0KGgo=",
+          pageNumber: 1,
+          pdfX: 0,
+          pdfY: 0,
+        });
+      });
+
+      expect(writeFile).toHaveBeenCalledTimes(1);
+      expect(refreshSpy).toHaveBeenCalledTimes(1);
+      expect(useClaudeChatStore.getState().pendingAttachments).toHaveLength(1);
+      expect(openDetails).toEqual([{ focusComposer: true }]);
+    } finally {
+      refreshSpy.mockRestore();
+      window.removeEventListener(CHAT_DRAWER_OPEN_EVENT, onOpen);
+    }
+  });
+
+  it("shows a workspace error banner when saving a PDF Capture & Ask screenshot fails", async () => {
+    useClaudeChatStore.setState({ pendingAttachments: [] });
+    useWorkspaceBannerStore.getState().clearAll();
+    vi.mocked(writeFile).mockRejectedValueOnce(new Error("Disk full"));
+
+    render(<PdfPreview />);
+    expect(viewerPropsStore.latest?.onCapture).toBeDefined();
+
+    await act(async () => {
+      await viewerPropsStore.latest?.onCapture?.({
+        dataUrl: "data:image/png;base64,iVBORw0KGgo=",
+        pageNumber: 1,
+        pdfX: 0,
+        pdfY: 0,
+      });
+    });
+
+    expect(useClaudeChatStore.getState().pendingAttachments).toHaveLength(0);
+    const banners = useWorkspaceBannerStore.getState().banners;
+    expect(banners).toHaveLength(1);
+    expect(banners[0]).toMatchObject({
+      kind: "error",
+      dedupeKey: "pdf-capture-save",
+      title: "Could not save screenshot",
+    });
   });
 });

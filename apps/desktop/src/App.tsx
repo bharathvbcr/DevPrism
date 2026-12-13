@@ -260,16 +260,10 @@ function WorkspaceWithClaude() {
   // Consume pending initial prompt from project wizard
   useEffect(() => {
     if (!initialized) return;
-    // Delay to let ClaudeChatDrawer mount and register event listeners
-    const timer = setTimeout(() => {
-      const prompt = useClaudeChatStore
-        .getState()
-        .consumePendingInitialPrompt();
-      if (prompt) {
-        useClaudeChatStore.getState().sendPrompt(prompt);
-      }
-    }, 500);
-    return () => clearTimeout(timer);
+    const prompt = useClaudeChatStore.getState().consumePendingInitialPrompt();
+    if (prompt) {
+      void useClaudeChatStore.getState().sendPrompt(prompt);
+    }
   }, [initialized]);
 
   return (

@@ -1520,6 +1520,11 @@ export function PdfPreview() {
       });
     } catch (err) {
       log.error("Capture failed to save", { error: String(err) });
+      showWorkspaceError(
+        "Could not save screenshot",
+        "The captured PDF region could not be saved. Please try again.",
+        { dedupeKey: "pdf-capture-save" },
+      );
     }
   };
 

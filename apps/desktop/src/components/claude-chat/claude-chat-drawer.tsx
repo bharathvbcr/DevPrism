@@ -18,7 +18,6 @@ import {
   type ChatDrawerOpenDetail,
 } from "@/lib/chat-drawer-events";
 import { useClaudeChatStore } from "@/stores/claude-chat-store";
-import { useClaudeEvents } from "@/hooks/use-claude-events";
 import { ChatMessages } from "./chat-messages";
 import { ChatComposer } from "./chat-composer";
 import { ChatTabBar, handleChatTabShortcut } from "./chat-tab-bar";
@@ -88,9 +87,6 @@ export function ClaudeChatDrawer({
   isDocked = false,
   onClose,
 }: ClaudeChatDrawerProps = {}) {
-  // Initialize event listeners for Claude streaming
-  useClaudeEvents();
-
   const anyStreaming = useClaudeChatStore((s) =>
     s.tabs.some((t) => t.isStreaming),
   );
@@ -122,8 +118,10 @@ export function ClaudeChatDrawer({
 
   const pendingAttachments = useClaudeChatStore((s) => s.pendingAttachments);
 
-  // Auto-open when streaming starts or a new attachment is added
+  // Auto-open floating drawer when streaming starts or a new attachment is added.
+  // Docked mode is controlled by WorkspaceLayout.
   useEffect(() => {
+    if (isDocked) return;
     const shouldOpen = anyStreaming || pendingAttachments.length > 0;
     if (shouldOpen && !isOpen) {
       setIsOpen(true);
@@ -138,10 +136,17 @@ export function ClaudeChatDrawer({
         panelRef.current.style.height = `${nextHeight}px`;
       }
     }
-  }, [anyStreaming, isOpen, pendingAttachments]);
+  }, [
+    anyStreaming,
+    containerSize.height,
+    isDocked,
+    isOpen,
+    pendingAttachments,
+  ]);
 
-  // Track the editor pane size so the drawer stays scoped to that panel.
+  // Track the editor pane size so the floating drawer stays scoped to that panel.
   useEffect(() => {
+    if (isDocked) return;
     const container = containerRef.current;
     if (!container) return;
 
@@ -156,7 +161,7 @@ export function ClaudeChatDrawer({
     const resizeObserver = new ResizeObserver(updateSize);
     resizeObserver.observe(container);
     return () => resizeObserver.disconnect();
-  }, []);
+  }, [isDocked]);
 
   const restoreFocus = useCallback(() => {
     requestAnimationFrame(() => {
@@ -199,7 +204,9 @@ export function ClaudeChatDrawer({
   }, [restoreFocus]);
 
   // Keyboard shortcuts and command palette dispatch toggle/open events.
+  // Docked mode handles these at the WorkspaceLayout level.
   useEffect(() => {
+    if (isDocked) return;
     const onToggle = () => toggleDrawer();
     const onOpen = (e: Event) =>
       openDrawer((e as CustomEvent<ChatDrawerOpenDetail>).detail);
@@ -209,7 +216,7 @@ export function ClaudeChatDrawer({
       window.removeEventListener(CHAT_DRAWER_TOGGLE_EVENT, onToggle);
       window.removeEventListener(CHAT_DRAWER_OPEN_EVENT, onOpen);
     };
-  }, [openDrawer, toggleDrawer]);
+  }, [isDocked, openDrawer, toggleDrawer]);
 
   // Escape exits fullscreen, then closes the drawer — but never while the user
   // is typing in the composer (let them keep their draft; the Close button is

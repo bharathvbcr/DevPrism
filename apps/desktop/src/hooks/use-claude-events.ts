@@ -34,6 +34,24 @@ import {
 
 const log = createLogger("claude-event");
 
+let activeRegistrationId = 0;
+let listenersReadyPromise: Promise<void> = Promise.resolve();
+
+/**
+ * Resolves once the currently mounted `useClaudeEvents()` hook has finished
+ * registering its `claude-output`, `claude-complete`, and `claude-error`
+ * Tauri listeners. Resolves immediately when no hook registration is in flight.
+ */
+export async function waitForClaudeEventsReady(): Promise<void> {
+  while (true) {
+    const current = listenersReadyPromise;
+    await current;
+    if (current === listenersReadyPromise) {
+      return;
+    }
+  }
+}
+
 async function cleanupTemporaryFiles(paths: string[]) {
   await Promise.all(
     paths.map(async (path) => {
@@ -584,99 +602,118 @@ export function useClaudeEvents() {
     // Each listener is added to listenersRef immediately after registration
     // to avoid a race condition where unmount happens mid-setup.
     let cancelled = false;
+    const registrationId = ++activeRegistrationId;
+    let resolveReady!: () => void;
+    const readyPromise = new Promise<void>((resolve) => {
+      resolveReady = resolve;
+    });
+    listenersReadyPromise = readyPromise;
+
     (async () => {
-      const unlistenOutput = await listen<ClaudeOutputPayload>(
-        "claude-output",
-        (event) => {
-          if (!cancelled) handleStreamMessage(event.payload);
-        },
-      );
-      if (cancelled) {
-        unlistenOutput();
-        return;
-      }
-      listenersRef.current.push(unlistenOutput);
+      try {
+        const unlistenOutput = await listen<ClaudeOutputPayload>(
+          "claude-output",
+          (event) => {
+            if (!cancelled) handleStreamMessage(event.payload);
+          },
+        );
+        if (cancelled) {
+          unlistenOutput();
+          return;
+        }
+        listenersRef.current.push(unlistenOutput);
 
-      const unlistenComplete = await listen<ClaudeCompletePayload>(
-        "claude-complete",
-        (event) => {
-          if (!cancelled)
-            handleComplete(event.payload).catch((err) => {
-              log.error("handleComplete failed", { error: String(err) });
-            });
-        },
-      );
-      if (cancelled) {
-        unlistenComplete();
-        return;
-      }
-      listenersRef.current.push(unlistenComplete);
+        const unlistenComplete = await listen<ClaudeCompletePayload>(
+          "claude-complete",
+          (event) => {
+            if (!cancelled)
+              handleComplete(event.payload).catch((err) => {
+                log.error("handleComplete failed", { error: String(err) });
+              });
+          },
+        );
+        if (cancelled) {
+          unlistenComplete();
+          return;
+        }
+        listenersRef.current.push(unlistenComplete);
 
-      const unlistenError = await listen<ClaudeErrorPayload>(
-        "claude-error",
-        (event) => {
-          if (!cancelled) {
-            const { tab_id: tabId, data: payload } = event.payload;
-            log.warn(`[${tabId}] stderr: ${payload}`);
-            const chatStore = useClaudeChatStore.getState();
-            const tab = chatStore.tabs.find((t) => t.id === tabId);
-            if (
-              payload.includes("Error") ||
-              payload.includes("error") ||
-              payload.includes("ECONNREFUSED") ||
-              payload.includes("timeout")
-            ) {
-              log.error(`[${tabId}] CRITICAL: ${payload}`);
-            }
-            const isDirectProvider = directProviderTabRef.current.get(tabId);
-            const providerMessage =
-              isDirectProvider || providerErrorMessage(payload)
-                ? providerErrorMessage(payload) || payload.trim()
-                : null;
-            if (providerMessage) {
-              setUserVisibleError(tabId, providerMessage);
-              if (tab?.isStreaming) {
-                chatStore._stopStreaming(tabId, {
-                  error: providerMessage,
-                  reconcileTools: true,
-                  stopBackend: true,
-                });
+        const unlistenError = await listen<ClaudeErrorPayload>(
+          "claude-error",
+          (event) => {
+            if (!cancelled) {
+              const { tab_id: tabId, data: payload } = event.payload;
+              log.warn(`[${tabId}] stderr: ${payload}`);
+              const chatStore = useClaudeChatStore.getState();
+              const tab = chatStore.tabs.find((t) => t.id === tabId);
+              if (
+                payload.includes("Error") ||
+                payload.includes("error") ||
+                payload.includes("ECONNREFUSED") ||
+                payload.includes("timeout")
+              ) {
+                log.error(`[${tabId}] CRITICAL: ${payload}`);
+              }
+              const isDirectProvider = directProviderTabRef.current.get(tabId);
+              const providerMessage =
+                isDirectProvider || providerErrorMessage(payload)
+                  ? providerErrorMessage(payload) || payload.trim()
+                  : null;
+              if (providerMessage) {
+                setUserVisibleError(tabId, providerMessage);
+                if (tab?.isStreaming) {
+                  chatStore._stopStreaming(tabId, {
+                    error: providerMessage,
+                    reconcileTools: true,
+                    stopBackend: true,
+                  });
+                }
+              }
+              // Surface critical stderr messages to the user UI (only if no error is already set)
+              if (
+                !backendUsesNativeRuntime(
+                  useSettingsStore.getState().agentBackend,
+                ) &&
+                (payload.includes("git-bash") ||
+                  payload.includes("git bash") ||
+                  payload.includes("bash.exe")) &&
+                !tab?.error
+              ) {
+                const gitBashError =
+                  "Claude Code requires git-bash on Windows. Please install Git for Windows or set the CLAUDE_CODE_GIT_BASH_PATH environment variable.";
+                if (tab?.isStreaming) {
+                  chatStore._stopStreaming(tabId, {
+                    error: gitBashError,
+                    reconcileTools: true,
+                    stopBackend: true,
+                  });
+                } else {
+                  chatStore._setError(tabId, gitBashError);
+                }
               }
             }
-            // Surface critical stderr messages to the user UI (only if no error is already set)
-            if (
-              !backendUsesNativeRuntime(
-                useSettingsStore.getState().agentBackend,
-              ) &&
-              (payload.includes("git-bash") ||
-                payload.includes("git bash") ||
-                payload.includes("bash.exe")) &&
-              !tab?.error
-            ) {
-              const gitBashError =
-                "Claude Code requires git-bash on Windows. Please install Git for Windows or set the CLAUDE_CODE_GIT_BASH_PATH environment variable.";
-              if (tab?.isStreaming) {
-                chatStore._stopStreaming(tabId, {
-                  error: gitBashError,
-                  reconcileTools: true,
-                  stopBackend: true,
-                });
-              } else {
-                chatStore._setError(tabId, gitBashError);
-              }
-            }
-          }
-        },
-      );
-      if (cancelled) {
-        unlistenError();
-        return;
+          },
+        );
+        if (cancelled) {
+          unlistenError();
+          return;
+        }
+        listenersRef.current.push(unlistenError);
+      } catch (err) {
+        log.error("Failed to register Claude event listeners", {
+          error: String(err),
+        });
+      } finally {
+        resolveReady();
       }
-      listenersRef.current.push(unlistenError);
     })();
 
     return () => {
       cancelled = true;
+      resolveReady();
+      if (activeRegistrationId === registrationId) {
+        listenersReadyPromise = Promise.resolve();
+      }
       unsubscribeTabs();
       for (const unlisten of listenersRef.current) {
         unlisten();

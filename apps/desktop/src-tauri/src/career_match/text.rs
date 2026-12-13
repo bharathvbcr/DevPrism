@@ -54,6 +54,10 @@ pub const SKILL_ALIASES: &[(&str, &[&str])] = &[
     ("c#", &["csharp"]),
     ("node.js", &["nodejs", "node"]),
     ("react", &["reactjs"]),
+    ("gcp", &["google cloud", "google cloud platform"]),
+    ("aws", &["amazon web services"]),
+    ("azure", &["microsoft azure"]),
+    ("rest", &["restful"]),
     ("machine learning", &["ml"]),
     ("deep learning", &["dl"]),
 ];
@@ -135,13 +139,16 @@ fn is_trailing_boundary(c: char) -> bool {
     !(c.is_ascii_lowercase() || c.is_ascii_digit() || c == '+' || c == '&')
 }
 
-/// True when `needle` occurs in `hay` at a word boundary. Both must already be
-/// lowercase. Replaces the canonical regex without pulling in a regex crate.
-///
-/// Public so `jd::normalize_seniority` can match bare tokens ("sr", "ic")
-/// without going through `text_covers_skill`, whose alias expansion is wrong
-/// for seniority words.
-pub fn contains_at_boundary(hay: &str, needle: &str) -> bool {
+/// True when `needle` occurs in `hay` at a word boundary and `accept(start, end)`
+/// returns true for that byte span. Both `hay` and `needle` must already be
+/// lowercase. Scans every boundary match instead of stopping at the first one,
+/// allowing callers to veto prose false positives while accepting later valid
+/// occurrences on the same line.
+pub fn any_boundary_match(
+    hay: &str,
+    needle: &str,
+    mut accept: impl FnMut(usize, usize) -> bool,
+) -> bool {
     if needle.is_empty() || needle.len() > hay.len() {
         return false;
     }
@@ -155,7 +162,7 @@ pub fn contains_at_boundary(hay: &str, needle: &str) -> bool {
             .next_back()
             .is_none_or(is_leading_boundary);
         let after_ok = hay[end..].chars().next().is_none_or(is_trailing_boundary);
-        if before_ok && after_ok {
+        if before_ok && after_ok && accept(start, end) {
             return true;
         }
         // Advance by one char, not one byte, so we stay on a UTF-8 boundary.
@@ -165,6 +172,16 @@ pub fn contains_at_boundary(hay: &str, needle: &str) -> bool {
         }
     }
     false
+}
+
+/// True when `needle` occurs in `hay` at a word boundary. Both must already be
+/// lowercase. Replaces the canonical regex without pulling in a regex crate.
+///
+/// Public so `jd::normalize_seniority` can match bare tokens ("sr", "ic")
+/// without going through `text_covers_skill`, whose alias expansion is wrong
+/// for seniority words.
+pub fn contains_at_boundary(hay: &str, needle: &str) -> bool {
+    any_boundary_match(hay, needle, |_, _| true)
 }
 
 /// Lowercased alias variants for `skill`, preserving the exact expansion
@@ -327,5 +344,50 @@ mod tests {
         assert!(text_covers_skill("SHIPPED RUST CODE", "rust"));
         assert!(text_covers_skill("shipped rust code", "RUST"));
         assert!(skills_match("RUST", "rust"));
+    }
+
+    #[test]
+    fn cloud_and_restful_aliases_match_bidirectionally() {
+        assert_eq!(canonical_skill_key("Google Cloud"), "gcp");
+        assert_eq!(canonical_skill_key("Google Cloud Platform"), "gcp");
+        assert_eq!(canonical_skill_key("Amazon Web Services"), "aws");
+        assert_eq!(canonical_skill_key("Microsoft Azure"), "azure");
+        assert_eq!(canonical_skill_key("RESTful"), "rest");
+
+        assert!(skills_match("Google Cloud", "GCP"));
+        assert!(skills_match("Google Cloud Platform", "GCP"));
+        assert!(skills_match("Amazon Web Services", "AWS"));
+        assert!(skills_match("Microsoft Azure", "Azure"));
+        assert!(skills_match("RESTful", "REST"));
+
+        assert!(text_covers_skill(
+            "Familiarity with Google Cloud services",
+            "gcp"
+        ));
+        assert!(text_covers_skill(
+            "Deployed on Google Cloud Platform",
+            "gcp"
+        ));
+        assert!(text_covers_skill("Hosted on Amazon Web Services", "aws"));
+        assert!(text_covers_skill(
+            "Experience with Microsoft Azure",
+            "azure"
+        ));
+        assert!(text_covers_skill("Build and maintain RESTful APIs", "rest"));
+    }
+
+    #[test]
+    fn any_boundary_match_scans_past_rejected_occurrences() {
+        let line = "go from 0 to 1 using go";
+        let mut seen: Vec<(usize, usize)> = Vec::new();
+        let matched = any_boundary_match(line, "go", |start, end| {
+            seen.push((start, end));
+            // Reject the first occurrence, accept the second.
+            start > 0
+        });
+        assert!(matched);
+        assert_eq!(seen.len(), 2);
+        assert_eq!(&line[seen[0].0..seen[0].1], "go");
+        assert_eq!(&line[seen[1].0..seen[1].1], "go");
     }
 }

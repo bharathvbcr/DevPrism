@@ -87,6 +87,10 @@ const SKILL_ALIASES: Record<string, readonly string[]> = {
   "c#": ["csharp"],
   "node.js": ["nodejs", "node"],
   react: ["reactjs"],
+  gcp: ["google cloud", "google cloud platform"],
+  aws: ["amazon web services"],
+  azure: ["microsoft azure"],
+  rest: ["restful"],
   "machine learning": ["ml"],
   "deep learning": ["dl"],
 };

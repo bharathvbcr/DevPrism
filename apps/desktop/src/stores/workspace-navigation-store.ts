@@ -82,10 +82,13 @@ export interface WorkspaceNavigationState {
   lastSecondarySection: SecondarySidebarSection;
   sidebarCollapsed: boolean;
   problemsDockOpen: boolean;
+  rawLogDrawerOpen: boolean;
   setActiveSection: (section: SidebarSection) => void;
   setSidebarCollapsed: (collapsed: boolean) => void;
   setProblemsDockOpen: (open: boolean) => void;
   toggleProblemsDock: () => void;
+  setRawLogDrawerOpen: (open: boolean) => void;
+  toggleRawLogDrawer: () => void;
   openSection: (section: SidebarSection) => void;
 }
 
@@ -99,6 +102,7 @@ export const useWorkspaceNavigationStore = create<WorkspaceNavigationState>()(
       : "bibliography",
     sidebarCollapsed: false,
     problemsDockOpen: false,
+    rawLogDrawerOpen: false,
 
     setActiveSection: (section) => {
       writeStoredSidebarSection(section);
@@ -116,6 +120,11 @@ export const useWorkspaceNavigationStore = create<WorkspaceNavigationState>()(
 
     toggleProblemsDock: () =>
       set((state) => ({ problemsDockOpen: !state.problemsDockOpen })),
+
+    setRawLogDrawerOpen: (open) => set({ rawLogDrawerOpen: open }),
+
+    toggleRawLogDrawer: () =>
+      set((state) => ({ rawLogDrawerOpen: !state.rawLogDrawerOpen })),
 
     openSection: (section) => {
       writeStoredSidebarSection(section);

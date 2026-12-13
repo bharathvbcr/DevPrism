@@ -164,11 +164,75 @@ export function buildCompileStateContext(): string | null {
   return `## COMPILE STATUS\nNo successful compile recorded yet for \`${targetPath}\`.`;
 }
 
+export type LatexDiagnosticSeverity = "error" | "warning" | "bad_box";
+
+export interface LatexDiagnostic {
+  severity: LatexDiagnosticSeverity;
+  file: string | null;
+  line: number | null;
+  column: number | null;
+  message: string;
+  raw?: string | null;
+}
+
+export interface LatexLogChunkEvent {
+  compile_id: number;
+  project_dir: string;
+  main_file: string;
+  stream: string;
+  text: string;
+  reset: boolean;
+}
+
+export interface LatexCompileEnvelope {
+  compileId: number;
+  success: boolean;
+  pdfBytes: Uint8Array | null;
+  error: string | null;
+  report: LatexBuildReport;
+  diagnostics: LatexDiagnostic[];
+  rawLog: string;
+  superseded: boolean;
+}
+
+interface RawLatexCompileEnvelope {
+  compile_id: number;
+  success: boolean;
+  pdf_base64: string | null;
+  error: string | null;
+  report: RawLatexBuildReport;
+  diagnostics: LatexDiagnostic[];
+  raw_log: string;
+  superseded: boolean;
+}
+
+/** Decode a standard base64 string into a Uint8Array without JSON byte-array bloat. */
+export function decodeBase64ToUint8Array(base64: string): Uint8Array {
+  if (!base64) return new Uint8Array(0);
+  const binary = atob(base64);
+  const bytes = new Uint8Array(binary.length);
+  for (let i = 0; i < binary.length; i += 1) {
+    bytes[i] = binary.charCodeAt(i);
+  }
+  return bytes;
+}
+
+function normalizeBuildReport(
+  raw?: RawLatexBuildReport | null,
+): LatexBuildReport {
+  return {
+    engine: raw?.engine ?? "Tectonic (XeTeX)",
+    requestedEngine: raw?.requested_engine ?? null,
+    pages: raw?.pages ?? null,
+    fidelity: raw?.fidelity ?? [],
+  };
+}
+
 export async function compileLatex(
   projectDir: string,
   mainFile: string = "main.tex",
   backend: boolean | CompileOptions = false,
-): Promise<Uint8Array> {
+): Promise<LatexCompileEnvelope> {
   const options: CompileOptions =
     typeof backend === "boolean"
       ? { useTexlive: backend, texEngine: null, texliveYear: null }
@@ -193,34 +257,51 @@ export async function compileLatex(
   // then infers pdfLaTeX vs XeLaTeX from the source instead of forcing one.
   if (options.texEngine) args.texEngine = options.texEngine;
   if (options.texliveYear != null) args.texliveYear = options.texliveYear;
-  const buffer = await invoke<ArrayBuffer>("compile_latex", args);
+  const raw = await invoke<RawLatexCompileEnvelope>("compile_latex", args);
 
-  const result = new Uint8Array(buffer);
+  const pdfBytes = raw.pdf_base64
+    ? decodeBase64ToUint8Array(raw.pdf_base64)
+    : null;
+  const envelope: LatexCompileEnvelope = {
+    compileId: raw.compile_id ?? 0,
+    success: Boolean(raw.success && pdfBytes),
+    pdfBytes,
+    error: raw.error ?? null,
+    report: normalizeBuildReport(raw.report),
+    diagnostics: Array.isArray(raw.diagnostics) ? raw.diagnostics : [],
+    rawLog: typeof raw.raw_log === "string" ? raw.raw_log : "",
+    superseded: Boolean(raw.superseded),
+  };
+
   log.info(
-    `Compiled ${mainFile} in ${(performance.now() - start).toFixed(0)}ms (${(result.byteLength / 1024).toFixed(0)} KB)`,
+    `Compiled ${mainFile} in ${(performance.now() - start).toFixed(0)}ms (${
+      pdfBytes ? `${(pdfBytes.byteLength / 1024).toFixed(0)} KB` : "no PDF"
+    }, ${envelope.diagnostics.length} diagnostics)`,
   );
 
   // Hook into personalization store to increment compiled document class
-  try {
-    const docState = useDocumentStore.getState();
-    const file = docState.files.find((f) => f.relativePath === mainFile);
-    if (file?.content) {
-      const match = file.content.match(
-        /\\documentclass(?:\[[^\]]*\])?\{([^}]+)\}/,
-      );
-      if (match?.[1]) {
-        const personalizationState = usePersonalizationStore.getState();
-        personalizationState.incrementDocumentClass(match[1]);
-        recordPersonalizationEvent("document_class_compiled", {
-          docClass: match[1],
-        });
+  if (envelope.success) {
+    try {
+      const docState = useDocumentStore.getState();
+      const file = docState.files.find((f) => f.relativePath === mainFile);
+      if (file?.content) {
+        const match = file.content.match(
+          /\\documentclass(?:\[[^\]]*\])?\{([^}]+)\}/,
+        );
+        if (match?.[1]) {
+          const personalizationState = usePersonalizationStore.getState();
+          personalizationState.incrementDocumentClass(match[1]);
+          recordPersonalizationEvent("document_class_compiled", {
+            docClass: match[1],
+          });
+        }
       }
+    } catch (_e) {
+      // Ignore any error in personalization hook
     }
-  } catch (_e) {
-    // Ignore any error in personalization hook
   }
 
-  return result;
+  return envelope;
 }
 
 export interface TexliveInstall {

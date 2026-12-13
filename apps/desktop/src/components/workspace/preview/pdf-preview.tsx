@@ -1386,12 +1386,16 @@ export function PdfPreview() {
       reason: force ? "manual" : "auto",
       // Why this build may not paginate like Overleaf. Typst has no such
       // report, and reusing a stale LaTeX one would misattribute it.
-      afterSuccess: async ({ engine }) => {
-        const projectRoot = useDocumentStore.getState().projectRoot;
+      afterSuccess: async ({ rootId, engine }) => {
+        const docState = useDocumentStore.getState();
+        const projectRoot = docState.projectRoot;
+        if (engine !== "latex" || !projectRoot) {
+          setBuildReport(null);
+          return;
+        }
+        const fromEnvelope = docState.latexBuildReportByRoot.get(rootId);
         setBuildReport(
-          engine === "latex" && projectRoot
-            ? await getLatexBuildReport(projectRoot)
-            : null,
+          fromEnvelope ?? (await getLatexBuildReport(projectRoot)),
         );
       },
     });

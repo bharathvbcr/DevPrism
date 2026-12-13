@@ -26,8 +26,10 @@ import {
 import { ClaudeChatDrawer } from "@/components/claude-chat/claude-chat-drawer";
 import { EditorTabStrip } from "./editor-tab-strip";
 import { ProblemsDock } from "./problems-dock";
+import { RawLogDrawer } from "./raw-log-drawer";
 import { useCommentsStore } from "@/stores/comments-store";
 import { useDocumentStore } from "@/stores/document-store";
+import { useWorkspaceNavigationStore } from "@/stores/workspace-navigation-store";
 import { useEditorViewModeStore } from "@/stores/editor-view-mode-store";
 import { usePreviewStore } from "@/stores/preview-store";
 import { useWorkspaceBannerStore } from "@/stores/workspace-banner-store";
@@ -36,7 +38,11 @@ import { useSpaceFeatures } from "@/hooks/use-space-features";
 import {
   buildCompileFixPrompt,
   parseCompileErrors,
+  type LatexLogChunkEvent,
 } from "@/lib/latex-compiler";
+import { resolveActiveCompileTarget } from "@/lib/compile-root-preference";
+import { isTauri } from "@/lib/runtime/is-tauri";
+import { listen } from "@tauri-apps/api/event";
 import { canUseAiAssist } from "@/lib/ai-assist";
 import { useClaudeChatStore } from "@/stores/claude-chat-store";
 import { useSettingsStore } from "@/stores/settings-store";
@@ -123,6 +129,21 @@ export function WorkspaceLayout() {
       : activeSection;
   const [problemsDockOpen, setProblemsDockOpen] = useState(false);
   const [assistantOpen, setAssistantOpen] = useState(false);
+  const rawLogDrawerOpen = useWorkspaceNavigationStore(
+    (s) => s.rawLogDrawerOpen,
+  );
+  const setRawLogDrawerOpen = useWorkspaceNavigationStore(
+    (s) => s.setRawLogDrawerOpen,
+  );
+  const toggleRawLogDrawer = useWorkspaceNavigationStore(
+    (s) => s.toggleRawLogDrawer,
+  );
+  const latexDiagnosticsByRoot = useDocumentStore(
+    (s) => s.latexDiagnosticsByRoot,
+  );
+  const projectRoot = useDocumentStore((s) => s.projectRoot);
+  const activeFileId = useDocumentStore((s) => s.activeFileId);
+  const files = useDocumentStore((s) => s.files);
   const [typstDiagCount, setTypstDiagCount] = useState(
     () => getAllTypstDiagnostics().length,
   );
@@ -158,12 +179,80 @@ export function WorkspaceLayout() {
     return typstDiagnosticsRegistry.subscribe(updateDiags);
   }, []);
 
+  const latexDiagCount = useMemo(() => {
+    const resolved = projectRoot
+      ? resolveActiveCompileTarget(projectRoot, activeFileId, files)
+      : null;
+    const rootKey = resolved?.rootId ?? activeFileId;
+    const diags = rootKey ? latexDiagnosticsByRoot.get(rootKey) : undefined;
+    if (diags && diags.length > 0) return diags.length;
+    let total = 0;
+    for (const items of latexDiagnosticsByRoot.values()) {
+      total += items.length;
+    }
+    return total;
+  }, [projectRoot, activeFileId, files, latexDiagnosticsByRoot]);
+
   const diagnosticCount =
     typstDiagCount > 0
       ? typstDiagCount
-      : compileError
-        ? parseCompileErrors(compileError).length
-        : 0;
+      : latexDiagCount > 0
+        ? latexDiagCount
+        : compileError
+          ? parseCompileErrors(compileError).length
+          : 0;
+
+  // Stream live LaTeX engine log chunks into useDocumentStore keyed by rootId.
+  useEffect(() => {
+    if (!isTauri() || !projectRoot) return;
+    let unlisten: (() => void) | null = null;
+    let disposed = false;
+
+    void listen<LatexLogChunkEvent>("latex://log-chunk", (event) => {
+      const payload = event.payload;
+      if (!payload || !payload.text) return;
+      const docState = useDocumentStore.getState();
+      if (
+        !docState.projectRoot ||
+        docState.projectRoot !== payload.project_dir
+      ) {
+        return;
+      }
+      const normMain = payload.main_file
+        .replace(/\\/g, "/")
+        .replace(/^\.\//, "");
+      const matchedFile = docState.files.find(
+        (f) => f.relativePath.replace(/\\/g, "/") === normMain,
+      );
+      const resolved = resolveActiveCompileTarget(
+        docState.projectRoot,
+        docState.activeFileId,
+        docState.files,
+      );
+      const rootId = matchedFile?.id ?? resolved?.rootId ?? normMain;
+      docState.appendLatexLogChunk(
+        rootId,
+        payload.compile_id,
+        payload.text,
+        payload.reset,
+      );
+    })
+      .then((fn) => {
+        if (disposed) {
+          fn();
+        } else {
+          unlisten = fn;
+        }
+      })
+      .catch(() => {
+        // Ignore in non-Tauri / test environments.
+      });
+
+    return () => {
+      disposed = true;
+      if (unlisten) unlisten();
+    };
+  }, [projectRoot]);
 
   useEffect(() => {
     const onToggle = () => setAssistantOpen((prev) => !prev);
@@ -465,7 +554,7 @@ export function WorkspaceLayout() {
   return (
     <div ref={workspaceRef} className="flex h-full flex-col">
       <WorkspaceBannerBar />
-      <div className="flex min-h-0 flex-1 flex-row">
+      <div className="relative flex min-h-0 flex-1 flex-row">
         {/* Activity Bar Rail */}
         <div
           role="toolbar"
@@ -648,6 +737,8 @@ export function WorkspaceLayout() {
                   <ProblemsDock
                     isOpen={problemsDockOpen}
                     onToggle={() => setProblemsDockOpen(false)}
+                    rawLogOpen={rawLogDrawerOpen}
+                    onToggleRawLog={toggleRawLogDrawer}
                   />
                 </div>
               </Panel>
@@ -697,6 +788,10 @@ export function WorkspaceLayout() {
             )}
           </PanelGroup>
         </WorkspaceFocusProvider>
+        <RawLogDrawer
+          isOpen={rawLogDrawerOpen}
+          onClose={() => setRawLogDrawerOpen(false)}
+        />
       </div>
       <CommandPalette />
     </div>

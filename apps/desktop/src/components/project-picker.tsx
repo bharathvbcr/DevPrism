@@ -2168,11 +2168,15 @@ async function loadProjectPreview(
             }
             return bytes;
           }
-          return compileLatex(
+          const envelope = await compileLatex(
             project.path,
             texFile.relativePath,
             compileOptions,
           );
+          if (!envelope.success || !envelope.pdfBytes) {
+            throw new Error(envelope.error ?? "Compilation failed");
+          }
+          return envelope.pdfBytes;
         });
         const data: ProjectPreviewData = {
           kind: "pdf",

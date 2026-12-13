@@ -134,11 +134,15 @@ export async function previewTrackedChangesPdf(
 
   try {
     await writeTexFileContent(tempAbsPath, texContent);
-    const pdfBytes = await compileLatex(
+    const envelope = await compileLatex(
       projectRoot,
       tempRelPath,
       compileOptions,
     );
+    if (!envelope.success || !envelope.pdfBytes) {
+      throw new Error(envelope.error ?? "Compilation failed");
+    }
+    const pdfBytes = envelope.pdfBytes;
     useTrackChangesPreviewStore
       .getState()
       .show(pdfBytes, compileTarget ? meta.toLabel : "all changed files");

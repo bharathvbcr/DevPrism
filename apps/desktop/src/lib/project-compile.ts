@@ -1,6 +1,7 @@
 import type { CompileEngineKind } from "@/lib/compile-targets";
 import { compileLatex } from "@/lib/latex-compiler";
 import type { CompileOptions } from "@/stores/settings-store";
+import { useDocumentStore } from "@/stores/document-store";
 import {
   isTypstCompileErrorResponse,
   summarizeTypstResult,
@@ -69,6 +70,13 @@ function recordTypstDiagnostics(
   }
 }
 
+export interface CompileTargetOptions {
+  /** Root file id to key diagnostics, raw logs, and PDF bytes under. Defaults to `targetPath`. */
+  rootId?: string;
+  /** Captured pre-save content generation for atomic store stamping. */
+  compiledGeneration?: number | null;
+}
+
 /**
  * Compile a resolved target with whichever engine it declares, returning PDF
  * bytes or throwing with an engine-appropriate message.
@@ -81,6 +89,7 @@ export async function compileTargetToPdf(
   targetPath: string,
   engine: CompileEngineKind,
   backend: boolean | CompileOptions,
+  options?: CompileTargetOptions,
 ): Promise<Uint8Array> {
   if (engine === "typst") {
     clearTypstDiagnostics();
@@ -102,5 +111,24 @@ export async function compileTargetToPdf(
     }
   }
   clearTypstDiagnostics();
-  return compileLatex(projectRoot, targetPath, backend);
+  const rootId = options?.rootId ?? targetPath;
+  const envelope = await compileLatex(projectRoot, targetPath, backend);
+  if (envelope.superseded) {
+    throw new Error(
+      envelope.error ??
+        "Compilation superseded by a newer edit — this build was skipped.",
+    );
+  }
+  const store = useDocumentStore.getState();
+  if (typeof store.applyLatexCompileEnvelope === "function") {
+    store.applyLatexCompileEnvelope(
+      rootId,
+      envelope,
+      options?.compiledGeneration,
+    );
+  }
+  if (!envelope.success || !envelope.pdfBytes) {
+    throw new Error(envelope.error ?? "Compilation failed");
+  }
+  return envelope.pdfBytes;
 }

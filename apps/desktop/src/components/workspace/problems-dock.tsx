@@ -8,13 +8,16 @@ import {
   ChevronDownIcon,
   SparklesIcon,
   FileCodeIcon,
+  TerminalIcon,
 } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { useDocumentStore } from "@/stores/document-store";
 import { useClaudeChatStore } from "@/stores/claude-chat-store";
+import { useWorkspaceNavigationStore } from "@/stores/workspace-navigation-store";
 import { parseCompileErrors } from "@/lib/latex-compiler";
+import { resolveActiveCompileTarget } from "@/lib/compile-root-preference";
 import { jumpToFileLine } from "@/lib/editor/jump-to-file-line";
 import {
   getAllTypstDiagnostics,
@@ -44,7 +47,7 @@ export interface WorkspaceDiagnostic {
   line: number;
   column?: number;
   message: string;
-  severity: "error" | "warning" | "info";
+  severity: "error" | "warning" | "bad_box" | "info";
   source?: "typst" | "latex" | "linter";
 }
 
@@ -53,6 +56,8 @@ interface ProblemsDockProps {
   onToggle: () => void;
   height?: number;
   onHeightChange?: (h: number) => void;
+  rawLogOpen?: boolean;
+  onToggleRawLog?: () => void;
   className?: string;
 }
 
@@ -61,17 +66,34 @@ export const ProblemsDock: React.FC<ProblemsDockProps> = ({
   onToggle,
   height = PROBLEMS_DOCK_DEFAULT_HEIGHT,
   onHeightChange: _onHeightChange,
+  rawLogOpen: rawLogOpenProp,
+  onToggleRawLog: onToggleRawLogProp,
   className,
 }) => {
-  const [filter, setFilter] = useState<"all" | "error" | "warning">("all");
+  const [filter, setFilter] = useState<"all" | "error" | "warning" | "bad_box">(
+    "all",
+  );
   const [search, setSearch] = useState("");
   const [page, setPage] = useState(1);
   const pageSize = 100;
 
   const [typstDiags, setTypstDiags] = useState<TypstDiagnostic[]>([]);
+  const projectRoot = useDocumentStore((s) => s.projectRoot);
   const compileError = useDocumentStore((s) => s.compileError);
   const activeFileId = useDocumentStore((s) => s.activeFileId);
   const files = useDocumentStore((s) => s.files);
+  const latexDiagnosticsByRoot = useDocumentStore(
+    (s) => s.latexDiagnosticsByRoot,
+  );
+  const storeRawLogOpen = useWorkspaceNavigationStore(
+    (s) => s.rawLogDrawerOpen,
+  );
+  const storeToggleRawLog = useWorkspaceNavigationStore(
+    (s) => s.toggleRawLogDrawer,
+  );
+
+  const rawLogOpen = rawLogOpenProp ?? storeRawLogOpen;
+  const handleToggleRawLog = onToggleRawLogProp ?? storeToggleRawLog;
 
   useEffect(() => {
     setTypstDiags(getAllTypstDiagnostics());
@@ -101,27 +123,67 @@ export const ProblemsDock: React.FC<ProblemsDockProps> = ({
       });
     });
 
-    // LaTeX / general compile error
-    if (compileError && list.length === 0) {
-      const activeFile = files.find((f) => f.id === activeFileId);
-      const defaultFile =
-        activeFile?.relativePath || activeFileId || "main.tex";
-      const parsed = parseCompileErrors(compileError, defaultFile);
-      parsed.forEach((err, idx) => {
-        list.push({
-          id: `latex_${idx}_${err.file ?? defaultFile}_${err.line ?? 1}`,
-          file: err.file || defaultFile,
-          line: err.line ?? 1,
-          column: 1,
-          message: err.message,
-          severity: "error",
-          source: "latex",
+    const activeFile = files.find((f) => f.id === activeFileId);
+    const defaultFile = activeFile?.relativePath || activeFileId || "main.tex";
+
+    // Structured LaTeX compiler diagnostics from LatexCompileEnvelope
+    if (list.length === 0) {
+      const resolved = projectRoot
+        ? resolveActiveCompileTarget(projectRoot, activeFileId, files)
+        : null;
+      const rootKey = resolved?.rootId ?? activeFileId;
+      let structured = rootKey
+        ? latexDiagnosticsByRoot.get(rootKey)
+        : undefined;
+      if (
+        (!structured || structured.length === 0) &&
+        latexDiagnosticsByRoot.size > 0
+      ) {
+        const merged = [];
+        for (const items of latexDiagnosticsByRoot.values()) {
+          merged.push(...items);
+        }
+        structured = merged;
+      }
+
+      if (structured && structured.length > 0) {
+        structured.forEach((diag, idx) => {
+          list.push({
+            id: `latex_${idx}_${diag.severity}_${diag.file ?? defaultFile}_${diag.line ?? 1}`,
+            file: diag.file || defaultFile,
+            line: diag.line ?? 1,
+            column: diag.column ?? 1,
+            message: diag.message,
+            severity: diag.severity,
+            source: "latex",
+          });
         });
-      });
+      } else if (compileError) {
+        // Fallback when only a plain compileError string is set (e.g. pre-flight error)
+        const parsed = parseCompileErrors(compileError, defaultFile);
+        parsed.forEach((err, idx) => {
+          list.push({
+            id: `latex_${idx}_${err.file ?? defaultFile}_${err.line ?? 1}`,
+            file: err.file || defaultFile,
+            line: err.line ?? 1,
+            column: 1,
+            message: err.message,
+            severity: "error",
+            source: "latex",
+          });
+        });
+      }
     }
 
     return list;
-  }, [typstDiags, compileError, activeFileId, files]);
+  }, [
+    typstDiags,
+    projectRoot,
+    compileError,
+    activeFileId,
+    files,
+    latexDiagnosticsByRoot,
+  ]);
 
   const filteredDiagnostics = useMemo(() => {
     return allDiagnostics.filter((d) => {
@@ -152,6 +214,9 @@ export const ProblemsDock: React.FC<ProblemsDockProps> = ({
   ).length;
   const warningCount = allDiagnostics.filter(
     (d) => d.severity === "warning",
+  ).length;
+  const badBoxCount = allDiagnostics.filter(
+    (d) => d.severity === "bad_box",
   ).length;
 
   const handleRowClick = (diag: WorkspaceDiagnostic) => {
@@ -185,9 +250,9 @@ export const ProblemsDock: React.FC<ProblemsDockProps> = ({
       )}
     >
       {/* Dock Header */}
-      <div className="flex h-8 shrink-0 items-center justify-between border-border border-b bg-muted/40 px-3 text-xs">
-        <div className="flex items-center gap-3">
-          <div className="flex items-center gap-1.5 font-medium text-foreground">
+      <div className="flex min-h-8 shrink-0 flex-wrap items-center justify-between gap-x-2 gap-y-1 border-border border-b bg-muted/40 px-3 py-1 text-xs">
+        <div className="flex min-w-0 flex-wrap items-center gap-x-2.5 gap-y-1">
+          <div className="flex shrink-0 items-center gap-1.5 whitespace-nowrap font-medium text-foreground">
             <AlertCircleIcon className="size-3.5 text-destructive" />
             <span>Problems</span>
             <span className="rounded-full bg-muted px-1.5 py-0.2 text-[10px] text-muted-foreground">
@@ -196,13 +261,13 @@ export const ProblemsDock: React.FC<ProblemsDockProps> = ({
           </div>
 
           {/* Filter Pills */}
-          <div className="flex items-center gap-1">
+          <div className="flex flex-wrap items-center gap-1">
             <button
               type="button"
               aria-pressed={filter === "all"}
               onClick={() => setFilter("all")}
               className={cn(
-                "rounded px-1.5 py-0.5 text-[11px] transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/50",
+                "shrink-0 whitespace-nowrap rounded px-1.5 py-0.5 text-[11px] transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/50",
                 filter === "all"
                   ? "bg-accent font-medium text-accent-foreground"
                   : "text-muted-foreground hover:text-foreground",
@@ -215,13 +280,13 @@ export const ProblemsDock: React.FC<ProblemsDockProps> = ({
               aria-pressed={filter === "error"}
               onClick={() => setFilter("error")}
               className={cn(
-                "flex items-center gap-1 rounded px-1.5 py-0.5 text-[11px] transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/50",
+                "flex shrink-0 items-center gap-1 whitespace-nowrap rounded px-1.5 py-0.5 text-[11px] transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/50",
                 filter === "error"
                   ? "bg-accent font-medium text-accent-foreground"
                   : "text-muted-foreground hover:text-foreground",
               )}
             >
-              <span className="size-1.5 rounded-full bg-destructive" />
+              <span className="size-1.5 shrink-0 rounded-full bg-destructive" />
               Errors ({errorCount})
             </button>
             <button
@@ -229,27 +294,41 @@ export const ProblemsDock: React.FC<ProblemsDockProps> = ({
               aria-pressed={filter === "warning"}
               onClick={() => setFilter("warning")}
               className={cn(
-                "flex items-center gap-1 rounded px-1.5 py-0.5 text-[11px] transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/50",
+                "flex shrink-0 items-center gap-1 whitespace-nowrap rounded px-1.5 py-0.5 text-[11px] transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/50",
                 filter === "warning"
                   ? "bg-accent font-medium text-accent-foreground"
                   : "text-muted-foreground hover:text-foreground",
               )}
             >
-              <span className="size-1.5 rounded-full bg-warning" />
+              <span className="size-1.5 shrink-0 rounded-full bg-warning" />
               Warnings ({warningCount})
+            </button>
+            <button
+              type="button"
+              aria-pressed={filter === "bad_box"}
+              onClick={() => setFilter("bad_box")}
+              className={cn(
+                "flex shrink-0 items-center gap-1 whitespace-nowrap rounded px-1.5 py-0.5 text-[11px] transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/50",
+                filter === "bad_box"
+                  ? "bg-accent font-medium text-accent-foreground"
+                  : "text-muted-foreground hover:text-foreground",
+              )}
+            >
+              <span className="size-1.5 shrink-0 rounded-full bg-info" />
+              Bad Boxes ({badBoxCount})
             </button>
           </div>
         </div>
 
         {/* Search & Actions */}
-        <div className="flex items-center gap-2">
+        <div className="flex shrink-0 items-center gap-1.5">
           <div className="relative flex items-center">
             <SearchIcon className="pointer-events-none absolute left-2 size-3 text-muted-foreground" />
             <Input
               value={search}
               onChange={(e) => setSearch(e.target.value)}
               placeholder="Filter problems..."
-              className="h-6 w-36 bg-background/80 pl-6 text-xs"
+              className="h-6 w-28 bg-background/80 pl-6 text-xs"
             />
             {search && (
               <button
@@ -268,7 +347,7 @@ export const ProblemsDock: React.FC<ProblemsDockProps> = ({
               variant="ghost"
               size="sm"
               onClick={handleFixWithAI}
-              className="h-6 gap-1 px-2 text-[11px] text-muted-foreground hover:text-foreground"
+              className="h-6 shrink-0 gap-1 whitespace-nowrap px-2 text-[11px] text-muted-foreground hover:text-foreground"
               title="Fix problems with AI assistant"
             >
               <SparklesIcon className="size-3 text-warning" />
@@ -276,11 +355,28 @@ export const ProblemsDock: React.FC<ProblemsDockProps> = ({
             </Button>
           )}
 
+          <button
+            type="button"
+            aria-pressed={rawLogOpen}
+            data-testid="toggle-raw-log-button"
+            onClick={handleToggleRawLog}
+            className={cn(
+              "flex h-6 shrink-0 items-center gap-1 whitespace-nowrap rounded border px-2 font-medium text-[11px] transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/50",
+              rawLogOpen
+                ? "border-primary/40 bg-primary/15 text-primary"
+                : "border-border bg-background text-foreground hover:bg-muted",
+            )}
+            title="Toggle Raw Compile Log drawer"
+          >
+            <TerminalIcon className="size-3 shrink-0" />
+            <span>Raw Log</span>
+          </button>
+
           <Button
             variant="ghost"
             size="sm"
             onClick={onToggle}
-            className="size-6 p-0 text-muted-foreground hover:text-foreground"
+            className="size-6 shrink-0 p-0 text-muted-foreground hover:text-foreground"
             title="Close Problems Dock"
             aria-label="Close Problems Dock"
           >

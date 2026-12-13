@@ -14,7 +14,11 @@
 
 use std::io::Read;
 use std::process::{Child, Command, Output, Stdio};
+use std::sync::Arc;
 use std::time::{Duration, Instant};
+
+/// Optional callback invoked with `(stream_name, text_chunk)` as child output arrives.
+pub type OutputChunkCallback = Arc<dyn Fn(&str, &str) + Send + Sync>;
 
 /// How often to check whether the child has exited. Small enough that a fast
 /// command is not noticeably delayed, large enough not to spin a core.
@@ -32,21 +36,57 @@ const POLL_INTERVAL: Duration = Duration::from_millis(20);
 const MAX_CAPTURED_OUTPUT: usize = 64 * 1024 * 1024;
 
 /// Read `pipe` to EOF, retaining at most `cap` bytes and discarding the rest.
-fn drain_capped(pipe: &mut impl Read, cap: usize) -> Vec<u8> {
+/// When `on_chunk` is provided, emits UTF-8-lossy line-aligned chunks as they arrive.
+fn drain_capped(
+    pipe: &mut impl Read,
+    cap: usize,
+    stream_name: &'static str,
+    on_chunk: Option<OutputChunkCallback>,
+) -> Vec<u8> {
     let mut buf = Vec::new();
+    let mut pending = String::new();
     let mut chunk = [0u8; 16 * 1024];
     loop {
         match pipe.read(&mut chunk) {
-            Ok(0) => return buf,
+            Ok(0) => {
+                if let Some(cb) = &on_chunk {
+                    if !pending.is_empty() {
+                        cb(stream_name, &pending);
+                    }
+                }
+                return buf;
+            }
             Ok(n) => {
+                let slice = &chunk[..n];
                 let room = cap.saturating_sub(buf.len());
                 if room > 0 {
                     let take = n.min(room);
-                    buf.extend_from_slice(&chunk[..take]);
+                    buf.extend_from_slice(&slice[..take]);
+                }
+                if let Some(cb) = &on_chunk {
+                    let text = String::from_utf8_lossy(slice);
+                    pending.push_str(&text);
+                    if let Some(last_nl) = pending.rfind('\n') {
+                        let emit_part = pending[..=last_nl].to_string();
+                        pending = pending[last_nl + 1..].to_string();
+                        if !emit_part.is_empty() {
+                            cb(stream_name, &emit_part);
+                        }
+                    } else if pending.len() >= 4096 {
+                        let emit_part = std::mem::take(&mut pending);
+                        cb(stream_name, &emit_part);
+                    }
                 }
             }
             Err(e) if e.kind() == std::io::ErrorKind::Interrupted => continue,
-            Err(_) => return buf,
+            Err(_) => {
+                if let Some(cb) = &on_chunk {
+                    if !pending.is_empty() {
+                        cb(stream_name, &pending);
+                    }
+                }
+                return buf;
+            }
         }
     }
 }
@@ -88,15 +128,18 @@ impl ProcError {
 /// never exit — a deadlock that looks exactly like the hang we are preventing.
 type PipeReaderHandle = Option<std::thread::JoinHandle<Vec<u8>>>;
 
-fn spawn_readers(child: &mut Child) -> (PipeReaderHandle, PipeReaderHandle) {
-    let out = child
-        .stdout
-        .take()
-        .map(|mut pipe| std::thread::spawn(move || drain_capped(&mut pipe, MAX_CAPTURED_OUTPUT)));
-    let err = child
-        .stderr
-        .take()
-        .map(|mut pipe| std::thread::spawn(move || drain_capped(&mut pipe, MAX_CAPTURED_OUTPUT)));
+fn spawn_readers(
+    child: &mut Child,
+    on_chunk: Option<OutputChunkCallback>,
+) -> (PipeReaderHandle, PipeReaderHandle) {
+    let out_cb = on_chunk.clone();
+    let out = child.stdout.take().map(|mut pipe| {
+        std::thread::spawn(move || drain_capped(&mut pipe, MAX_CAPTURED_OUTPUT, "stdout", out_cb))
+    });
+    let err_cb = on_chunk;
+    let err = child.stderr.take().map(|mut pipe| {
+        std::thread::spawn(move || drain_capped(&mut pipe, MAX_CAPTURED_OUTPUT, "stderr", err_cb))
+    });
     (out, err)
 }
 
@@ -106,16 +149,27 @@ fn spawn_readers(child: &mut Child) -> (PipeReaderHandle, PipeReaderHandle) {
 /// Captures stdout/stderr like `Command::output()`. `stdin` is set to null, so
 /// a tool that tries to prompt sees EOF instead of blocking.
 pub fn run_with_timeout_and_cancel(
+    cmd: Command,
+    timeout: Duration,
+    cancelled: impl Fn() -> bool,
+) -> Result<Output, ProcError> {
+    run_with_timeout_cancel_and_stream(cmd, timeout, cancelled, None)
+}
+
+/// Same as [`run_with_timeout_and_cancel`], while also invoking `on_chunk` as
+/// stdout/stderr lines arrive from the child process.
+pub fn run_with_timeout_cancel_and_stream(
     mut cmd: Command,
     timeout: Duration,
     cancelled: impl Fn() -> bool,
+    on_chunk: Option<OutputChunkCallback>,
 ) -> Result<Output, ProcError> {
     cmd.stdin(Stdio::null())
         .stdout(Stdio::piped())
         .stderr(Stdio::piped());
 
     let mut child = cmd.spawn().map_err(|e| ProcError::Spawn(e.to_string()))?;
-    let (out_reader, err_reader) = spawn_readers(&mut child);
+    let (out_reader, err_reader) = spawn_readers(&mut child, on_chunk);
 
     let started = Instant::now();
     loop {
@@ -469,5 +523,43 @@ mod tests {
         .to_message("Compilation");
         assert!(msg.contains("120s"));
         assert!(msg.contains("loop that never"));
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn streams_stdout_and_stderr_chunks_while_running() {
+        use std::sync::Mutex;
+
+        let chunks: Arc<Mutex<Vec<(String, String)>>> = Arc::new(Mutex::new(Vec::new()));
+        let chunks_cb = chunks.clone();
+        let cb: OutputChunkCallback = Arc::new(move |stream, text| {
+            if let Ok(mut guard) = chunks_cb.lock() {
+                guard.push((stream.to_string(), text.to_string()));
+            }
+        });
+
+        let out = run_with_timeout_cancel_and_stream(
+            sh("printf 'line1\\nline2\\n'; printf 'err1\\n' >&2"),
+            Duration::from_secs(10),
+            || false,
+            Some(cb),
+        )
+        .expect("should complete");
+        assert!(out.status.success());
+
+        let collected = chunks.lock().expect("lock").clone();
+        let combined_out: String = collected
+            .iter()
+            .filter(|(s, _)| s == "stdout")
+            .map(|(_, t)| t.as_str())
+            .collect();
+        let combined_err: String = collected
+            .iter()
+            .filter(|(s, _)| s == "stderr")
+            .map(|(_, t)| t.as_str())
+            .collect();
+        assert!(combined_out.contains("line1\n"));
+        assert!(combined_out.contains("line2\n"));
+        assert!(combined_err.contains("err1\n"));
     }
 }

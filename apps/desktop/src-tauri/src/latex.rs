@@ -1,9 +1,11 @@
-use std::collections::HashMap;
+use base64::Engine as _;
+use std::collections::{HashMap, HashSet};
 use std::io::Read;
 use std::path::{Path, PathBuf};
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::Arc;
 use std::time::Duration;
+use tauri::Emitter;
 use tokio::sync::{Mutex, Semaphore};
 
 const MAX_CONCURRENT: usize = 3;
@@ -61,6 +63,56 @@ pub struct LatexBuildReport {
     pub fidelity: Vec<LatexFidelityNote>,
 }
 
+/// Live log chunk emitted over `latex://log-chunk` during active compiles.
+#[derive(Debug, Clone, serde::Serialize)]
+pub struct LatexLogChunkEvent {
+    pub compile_id: u64,
+    pub project_dir: String,
+    pub main_file: String,
+    pub stream: String,
+    pub text: String,
+    pub reset: bool,
+}
+
+/// Severity of a structured LaTeX compiler diagnostic.
+#[derive(Debug, Clone, Copy, serde::Serialize, serde::Deserialize, PartialEq, Eq, Hash)]
+#[serde(rename_all = "snake_case")]
+pub enum LatexDiagnosticSeverity {
+    Error,
+    Warning,
+    BadBox,
+}
+
+/// One structured diagnostic parsed from a LaTeX `.log` file.
+#[derive(Debug, Clone, serde::Serialize, serde::Deserialize, PartialEq, Eq)]
+pub struct LatexDiagnostic {
+    pub severity: LatexDiagnosticSeverity,
+    pub file: Option<String>,
+    pub line: Option<u32>,
+    pub column: Option<u32>,
+    pub message: String,
+    pub raw: Option<String>,
+}
+
+/// Atomic compile response returned by `compile_latex` on both success and failure.
+#[derive(Debug, Clone, serde::Serialize)]
+pub struct LatexCompileEnvelope {
+    pub compile_id: u64,
+    pub success: bool,
+    /// Base64-encoded PDF bytes when `success` is true.
+    pub pdf_base64: Option<String>,
+    /// Human-readable error summary when `success` is false.
+    pub error: Option<String>,
+    pub report: LatexBuildReport,
+    pub diagnostics: Vec<LatexDiagnostic>,
+    /// Bounded raw `.log` text (capped at 1 MiB, UTF-8 lossy).
+    pub raw_log: String,
+    /// True if the compile was superseded by a newer edit.
+    pub superseded: bool,
+}
+
+type LogEmitter = Arc<dyn Fn(LatexLogChunkEvent) + Send + Sync>;
+
 #[derive(Clone)]
 pub struct LatexCompilerState {
     last_builds: Arc<Mutex<HashMap<String, BuildInfo>>>,
@@ -71,6 +123,9 @@ pub struct LatexCompilerState {
     /// flag so a stale in-flight engine run is killed instead of burning its
     /// full 180s deadline (and the permit + project lock with it).
     cancel_flags: Arc<Mutex<HashMap<String, Arc<AtomicBool>>>>,
+    /// Monotonic compile identifier so streamed log chunks cannot interleave
+    /// across superseded compiles.
+    compile_counter: Arc<AtomicU64>,
 }
 
 impl Default for LatexCompilerState {
@@ -80,6 +135,7 @@ impl Default for LatexCompilerState {
             project_locks: Arc::new(Mutex::new(HashMap::new())),
             semaphore: Arc::new(Semaphore::new(MAX_CONCURRENT)),
             cancel_flags: Arc::new(Mutex::new(HashMap::new())),
+            compile_counter: Arc::new(AtomicU64::new(0)),
         }
     }
 }
@@ -252,6 +308,309 @@ pub fn parse_structured_latex_errors(log: &str) -> Vec<LatexCompileErrorItem> {
         });
         i += 1;
     }
+    out
+}
+
+/// Normalize a file path extracted from a TeX log relative to `work_dir`.
+fn normalize_log_file_path(raw: &str, work_dir: Option<&Path>) -> Option<String> {
+    let mut s = raw
+        .trim()
+        .trim_matches('"')
+        .trim_matches('\'')
+        .replace('\\', "/");
+    if let Some(wd) = work_dir {
+        let wd_norm = wd.to_string_lossy().replace('\\', "/");
+        if let Some(stripped) = s.strip_prefix(&wd_norm) {
+            s = stripped.trim_start_matches('/').to_string();
+        }
+    }
+    while let Some(stripped) = s.strip_prefix("./") {
+        s = stripped.to_string();
+    }
+    let s = s.trim_start_matches('/').to_string();
+    if s.is_empty() || s.contains("texmf") || s.starts_with("usr/") || s.starts_with("Library/") {
+        return None;
+    }
+    if s.ends_with(".tex") || s.ends_with(".bib") || s.ends_with(".cls") || s.ends_with(".sty") {
+        Some(s)
+    } else {
+        None
+    }
+}
+
+/// Extract a line number from `on input line 37`, `at lines 44--46`, or `at line 12`.
+fn parse_inline_line_ref(s: &str) -> Option<u32> {
+    for marker in [
+        "on input line ",
+        "at lines ",
+        "at line ",
+        "detected at line ",
+    ] {
+        if let Some(idx) = s.find(marker) {
+            let after = &s[idx + marker.len()..];
+            let digits: String = after.chars().take_while(|c| c.is_ascii_digit()).collect();
+            if let Ok(n) = digits.parse::<u32>() {
+                if n > 0 {
+                    return Some(n);
+                }
+            }
+        }
+    }
+    None
+}
+
+/// Update the TeX open-file stack from parenthesized paths in a log line,
+/// e.g. `(./sections/methods.tex ... )`.
+fn update_tex_file_stack(line: &str, stack: &mut Vec<String>, work_dir: Option<&Path>) {
+    let bytes = line.as_bytes();
+    let mut i = 0;
+    while i < bytes.len() {
+        match bytes[i] {
+            b'(' => {
+                let rest = &line[i + 1..];
+                let token_end = rest
+                    .find(|c: char| c.is_whitespace() || c == ')' || c == '(')
+                    .unwrap_or(rest.len());
+                let token = &rest[..token_end];
+                if let Some(norm) = normalize_log_file_path(token, work_dir) {
+                    stack.push(norm);
+                }
+                i += 1 + token_end;
+            }
+            b')' => {
+                let _ = stack.pop();
+                i += 1;
+            }
+            _ => {
+                i += 1;
+            }
+        }
+    }
+}
+
+/// Parse structured diagnostics (errors, warnings, bad boxes) from a LaTeX log.
+pub fn parse_latex_diagnostics(
+    log: &str,
+    default_file: &str,
+    work_dir: Option<&Path>,
+) -> Vec<LatexDiagnostic> {
+    const MAX_DIAGNOSTICS: usize = 500;
+    if log.is_empty() {
+        return Vec::new();
+    }
+
+    let default_norm = default_file
+        .replace('\\', "/")
+        .trim_start_matches("./")
+        .trim_start_matches('/')
+        .to_string();
+    let lines: Vec<&str> = log.lines().collect();
+    let mut file_stack: Vec<String> = Vec::new();
+    let mut out: Vec<LatexDiagnostic> = Vec::new();
+    let mut seen: HashSet<(LatexDiagnosticSeverity, Option<String>, Option<u32>, String)> =
+        HashSet::new();
+
+    let mut i = 0usize;
+    while i < lines.len() && out.len() < MAX_DIAGNOSTICS {
+        let raw_line = lines[i];
+        let trimmed = raw_line.trim();
+        let current_file = file_stack
+            .last()
+            .cloned()
+            .unwrap_or_else(|| default_norm.clone());
+
+        // 1. Errors: `! ...`, `file.tex:N: ...`, `LaTeX Error:`, `Package ... Error:`, `Class ... Error:`
+        let explicit_file_line = parse_latex_file_line_ref(trimmed);
+        let is_bang_error = trimmed.starts_with('!');
+        let is_named_error = trimmed.contains("LaTeX Error:")
+            || trimmed.contains("Package ") && trimmed.contains(" Error:")
+            || trimmed.contains("Class ") && trimmed.contains(" Error:");
+        let is_file_line_error = explicit_file_line.is_some()
+            && !trimmed.contains("Warning:")
+            && !trimmed.contains("hbox")
+            && !trimmed.contains("vbox");
+
+        if is_bang_error || is_named_error || is_file_line_error {
+            let mut message = if let Some((ref f, ln)) = explicit_file_line {
+                let prefix = format!("{f}:{ln}:");
+                let cleaned = trimmed
+                    .trim_start_matches("./")
+                    .strip_prefix(&prefix)
+                    .unwrap_or(trimmed)
+                    .trim();
+                cleaned.to_string()
+            } else {
+                trimmed
+                    .trim_start_matches('!')
+                    .trim()
+                    .strip_prefix("LaTeX Error:")
+                    .map(|s| s.trim())
+                    .unwrap_or_else(|| trimmed.trim_start_matches('!').trim())
+                    .to_string()
+            };
+
+            let mut file = explicit_file_line
+                .as_ref()
+                .and_then(|(f, _)| normalize_log_file_path(f, work_dir))
+                .or_else(|| Some(current_file.clone()));
+            let mut line_no = explicit_file_line.as_ref().map(|(_, ln)| *ln);
+            let mut raw_block = vec![raw_line.to_string()];
+
+            let scan_end = (i + 10).min(lines.len());
+            for next in lines.iter().take(scan_end).skip(i + 1) {
+                let nt = next.trim();
+                if nt.is_empty() || nt.starts_with('!') {
+                    break;
+                }
+                raw_block.push((*next).to_string());
+                if line_no.is_none() {
+                    if let Some(ln) = parse_latex_line_number(nt) {
+                        line_no = Some(ln);
+                        // Capture the offending control sequence when available on `l.51 \textbfx`
+                        if message.eq_ignore_ascii_case("Undefined control sequence.") {
+                            if let Some(rest) = nt.strip_prefix(&format!("l.{ln}")) {
+                                let snippet = rest.trim();
+                                if let Some(cmd) = snippet.split_whitespace().last() {
+                                    if cmd.starts_with('\\') {
+                                        message = format!("Undefined control sequence {cmd}");
+                                    }
+                                }
+                            }
+                        }
+                    } else if let Some(ln) = parse_inline_line_ref(nt) {
+                        line_no = Some(ln);
+                    }
+                }
+                if let Some((f, ln)) = parse_latex_file_line_ref(nt) {
+                    if let Some(norm) = normalize_log_file_path(&f, work_dir) {
+                        file = Some(norm);
+                    }
+                    if line_no.is_none() {
+                        line_no = Some(ln);
+                    }
+                }
+            }
+
+            if !message.is_empty() {
+                let key = (
+                    LatexDiagnosticSeverity::Error,
+                    file.clone(),
+                    line_no,
+                    message.clone(),
+                );
+                if seen.insert(key) {
+                    out.push(LatexDiagnostic {
+                        severity: LatexDiagnosticSeverity::Error,
+                        file,
+                        line: line_no,
+                        column: Some(1),
+                        message,
+                        raw: Some(raw_block.join("\n")),
+                    });
+                }
+            }
+            update_tex_file_stack(raw_line, &mut file_stack, work_dir);
+            i += 1;
+            continue;
+        }
+
+        // 2. Bad boxes: `Overfull \hbox`, `Underfull \hbox`, `Overfull \vbox`, `Underfull \vbox`
+        if trimmed.starts_with("Overfull \\hbox")
+            || trimmed.starts_with("Underfull \\hbox")
+            || trimmed.starts_with("Overfull \\vbox")
+            || trimmed.starts_with("Underfull \\vbox")
+        {
+            let line_no = parse_inline_line_ref(trimmed);
+            let file = Some(current_file.clone());
+            let message = trimmed.to_string();
+            let key = (
+                LatexDiagnosticSeverity::BadBox,
+                file.clone(),
+                line_no,
+                message.clone(),
+            );
+            if seen.insert(key) {
+                out.push(LatexDiagnostic {
+                    severity: LatexDiagnosticSeverity::BadBox,
+                    file,
+                    line: line_no,
+                    column: Some(1),
+                    message,
+                    raw: Some(raw_line.to_string()),
+                });
+            }
+            i += 1;
+            continue;
+        }
+
+        // 3. Warnings: `LaTeX Warning:`, `LaTeX Font Warning:`, `Package <x> Warning:`, `Class <x> Warning:`
+        let is_warning = trimmed.starts_with("LaTeX Warning:")
+            || trimmed.starts_with("LaTeX Font Warning:")
+            || (trimmed.starts_with("Package ") && trimmed.contains(" Warning:"))
+            || (trimmed.starts_with("Class ") && trimmed.contains(" Warning:"))
+            || trimmed.starts_with("Hyperref Warning:");
+
+        if is_warning {
+            let mut full_msg = trimmed.to_string();
+            let mut raw_block = vec![raw_line.to_string()];
+            let mut j = i + 1;
+            // Collect indented continuation lines (LaTeX wraps warnings across 2-3 lines)
+            while j < lines.len() && j < i + 5 {
+                let next_raw = lines[j];
+                let next_trim = next_raw.trim();
+                if next_trim.is_empty()
+                    || next_trim.starts_with('!')
+                    || next_trim.starts_with("LaTeX ")
+                    || next_trim.starts_with("Package ")
+                    || next_trim.starts_with("Class ")
+                    || next_trim.starts_with("Overfull ")
+                    || next_trim.starts_with("Underfull ")
+                    || next_raw.starts_with('(')
+                {
+                    break;
+                }
+                if next_raw.starts_with(' ') || next_trim.starts_with("on input line") {
+                    full_msg.push(' ');
+                    full_msg.push_str(next_trim);
+                    raw_block.push(next_raw.to_string());
+                    j += 1;
+                } else {
+                    break;
+                }
+            }
+
+            let line_no = parse_inline_line_ref(&full_msg);
+            let file = Some(current_file.clone());
+            let clean_msg = full_msg
+                .strip_prefix("LaTeX Warning:")
+                .or_else(|| full_msg.strip_prefix("LaTeX Font Warning:"))
+                .map(|s| s.trim().to_string())
+                .unwrap_or(full_msg);
+
+            let key = (
+                LatexDiagnosticSeverity::Warning,
+                file.clone(),
+                line_no,
+                clean_msg.clone(),
+            );
+            if seen.insert(key) {
+                out.push(LatexDiagnostic {
+                    severity: LatexDiagnosticSeverity::Warning,
+                    file,
+                    line: line_no,
+                    column: Some(1),
+                    message: clean_msg,
+                    raw: Some(raw_block.join("\n")),
+                });
+            }
+            i = j;
+            continue;
+        }
+
+        update_tex_file_stack(raw_line, &mut file_stack, work_dir);
+        i += 1;
+    }
+
     out
 }
 
@@ -587,15 +946,16 @@ pub fn agent_compile_project(
             None,
             &main_tex_content,
             &AtomicBool::new(false),
+            None,
         )
     } else {
-        compile_with_tectonic_subprocess(&work_dir, &main_rel, &AtomicBool::new(false))
+        compile_with_tectonic_subprocess(&work_dir, &main_rel, &AtomicBool::new(false), None)
     };
     // Same safety net as the UI path: never let honouring the magic comment turn
     // a building document into a failing one.
     let compile_result = if resolved.use_texlive && !use_texlive && !pdf_path.exists() {
         let _ = std::fs::remove_file(&log_path);
-        compile_with_tectonic_subprocess(&work_dir, &main_rel, &AtomicBool::new(false))
+        compile_with_tectonic_subprocess(&work_dir, &main_rel, &AtomicBool::new(false), None)
     } else {
         compile_result
     };
@@ -1614,13 +1974,14 @@ fn strip_xetex_compat_input(content: &str) -> String {
 pub(crate) fn compile_with_tectonic(work_dir: &Path, main_file: &str) -> Result<(), String> {
     use tectonic::config::PersistentConfig;
     use tectonic::driver::{OutputFormat, PassSetting, ProcessingSessionBuilder};
-    use tectonic::status::NoopStatusBackend;
+    use tectonic::status::plain::PlainStatusBackend;
+    use tectonic::status::ChatterLevel;
 
     install_glyphtounicode_stub(work_dir);
     install_xetex_compat_stub(work_dir);
     prepend_xetex_compat_input(work_dir, main_file);
 
-    let mut status = NoopStatusBackend {};
+    let mut status = PlainStatusBackend::new(ChatterLevel::Normal);
 
     let config = PersistentConfig::open(false)
         .map_err(|e| format!("Failed to open tectonic config: {}", e))?;
@@ -1673,6 +2034,7 @@ fn compile_with_tectonic_subprocess(
     work_dir: &Path,
     main_file: &str,
     cancelled: &AtomicBool,
+    on_chunk: Option<crate::proc::OutputChunkCallback>,
 ) -> Result<(), String> {
     let exe = std::env::current_exe()
         .map_err(|e| format!("Failed to get current executable path: {}", e))?;
@@ -1681,21 +2043,34 @@ fn compile_with_tectonic_subprocess(
     cmd.args(["--tectonic-compile", &work_dir.to_string_lossy(), main_file]);
     #[cfg(target_os = "windows")]
     cmd.creation_flags(CREATE_NO_WINDOW);
-    run_tectonic_child(cmd, ENGINE_TIMEOUT, cancelled)
+    run_tectonic_child_with_stream(cmd, ENGINE_TIMEOUT, cancelled, on_chunk)
 }
 
 /// Run one Tectonic child under a deadline and the build's cancel flag, and
 /// turn a silent failure into a readable message. The engine must stay in a
 /// child: a runaway TeX loop can only be stopped by killing the process, and a
 /// C-level abort or assert in xetex/xdvipdfmx must not take the GUI with it.
+#[cfg(test)]
 fn run_tectonic_child(
     cmd: std::process::Command,
     deadline: Duration,
     cancelled: &AtomicBool,
 ) -> Result<(), String> {
-    let output = crate::proc::run_with_timeout_and_cancel(cmd, deadline, || {
-        cancelled.load(Ordering::Relaxed)
-    })
+    run_tectonic_child_with_stream(cmd, deadline, cancelled, None)
+}
+
+fn run_tectonic_child_with_stream(
+    cmd: std::process::Command,
+    deadline: Duration,
+    cancelled: &AtomicBool,
+    on_chunk: Option<crate::proc::OutputChunkCallback>,
+) -> Result<(), String> {
+    let output = crate::proc::run_with_timeout_cancel_and_stream(
+        cmd,
+        deadline,
+        || cancelled.load(Ordering::Relaxed),
+        on_chunk,
+    )
     .map_err(|e| e.to_message("Compilation"))?;
 
     if output.status.success() {
@@ -2091,6 +2466,7 @@ fn run_texlive_pass(
     main_file: &Path,
     work_dir: &Path,
     cancelled: &AtomicBool,
+    on_chunk: Option<crate::proc::OutputChunkCallback>,
 ) -> Result<(), String> {
     let mut cmd = std::process::Command::new(engine);
     cmd.args(args)
@@ -2099,9 +2475,12 @@ fn run_texlive_pass(
         .env("PATH", texlive_env_path(engine));
     #[cfg(target_os = "windows")]
     cmd.creation_flags(CREATE_NO_WINDOW);
-    let output = crate::proc::run_with_timeout_and_cancel(cmd, ENGINE_TIMEOUT, || {
-        cancelled.load(Ordering::Relaxed)
-    })
+    let output = crate::proc::run_with_timeout_cancel_and_stream(
+        cmd,
+        ENGINE_TIMEOUT,
+        || cancelled.load(Ordering::Relaxed),
+        on_chunk,
+    )
     .map_err(|e| e.to_message(&format!("{}", engine.display())))?;
 
     // TeXLive returns non-zero on warnings too — don't fail here.
@@ -2122,6 +2501,7 @@ fn compile_with_texlive(
     year: Option<u32>,
     tex_content: &str,
     cancelled: &AtomicBool,
+    on_chunk: Option<crate::proc::OutputChunkCallback>,
 ) -> Result<(), String> {
     // A superseded compile must stop between passes instead of running the
     // remaining bibliography + stabilizing passes for a stale document.
@@ -2161,6 +2541,7 @@ fn compile_with_texlive(
         main_file_path,
         work_dir,
         cancelled,
+        on_chunk.clone(),
     )?;
 
     // Bib pass (if needed)
@@ -2180,9 +2561,12 @@ fn compile_with_texlive(
                 .env("PATH", &env_path);
             #[cfg(target_os = "windows")]
             cmd.creation_flags(CREATE_NO_WINDOW);
-            let output = crate::proc::run_with_timeout_and_cancel(cmd, BIB_TIMEOUT, || {
-                cancelled.load(Ordering::Relaxed)
-            })
+            let output = crate::proc::run_with_timeout_cancel_and_stream(
+                cmd,
+                BIB_TIMEOUT,
+                || cancelled.load(Ordering::Relaxed),
+                on_chunk.clone(),
+            )
             .map_err(|e| e.to_message("biber"))?;
             if !output.status.success() {
                 eprintln!(
@@ -2200,9 +2584,12 @@ fn compile_with_texlive(
                 .env("PATH", &env_path);
             #[cfg(target_os = "windows")]
             cmd.creation_flags(CREATE_NO_WINDOW);
-            let output = crate::proc::run_with_timeout_and_cancel(cmd, BIB_TIMEOUT, || {
-                cancelled.load(Ordering::Relaxed)
-            })
+            let output = crate::proc::run_with_timeout_cancel_and_stream(
+                cmd,
+                BIB_TIMEOUT,
+                || cancelled.load(Ordering::Relaxed),
+                on_chunk.clone(),
+            )
             .map_err(|e| e.to_message("bibtex"))?;
             if !output.status.success() {
                 eprintln!(
@@ -2225,6 +2612,7 @@ fn compile_with_texlive(
             main_file_path,
             work_dir,
             cancelled,
+            on_chunk.clone(),
         )
     };
     run_resolve_and_stabilize(bib_used, cancelled, &aux_path, &mut resolve_pass)?;
@@ -2245,9 +2633,12 @@ fn compile_with_texlive(
                 .env("PATH", &env_path);
             #[cfg(target_os = "windows")]
             cmd.creation_flags(CREATE_NO_WINDOW);
-            let output = crate::proc::run_with_timeout_and_cancel(cmd, ENGINE_TIMEOUT, || {
-                cancelled.load(Ordering::Relaxed)
-            })
+            let output = crate::proc::run_with_timeout_cancel_and_stream(
+                cmd,
+                ENGINE_TIMEOUT,
+                || cancelled.load(Ordering::Relaxed),
+                on_chunk.clone(),
+            )
             .map_err(|e| e.to_message("xdvipdfmx"))?;
             if !output.status.success() {
                 let stderr = String::from_utf8_lossy(&output.stderr);
@@ -2625,14 +3016,18 @@ pub async fn detect_texlive() -> TexliveStatus {
 }
 
 #[tauri::command]
-pub async fn compile_latex(
+pub async fn compile_latex<R: tauri::Runtime>(
+    app: tauri::AppHandle<R>,
     state: tauri::State<'_, LatexCompilerState>,
     project_dir: String,
     main_file: String,
     use_texlive: Option<bool>,
     tex_engine: Option<String>,
     texlive_year: Option<u32>,
-) -> Result<tauri::ipc::Response, String> {
+) -> Result<LatexCompileEnvelope, String> {
+    let emitter: LogEmitter = Arc::new(move |event: LatexLogChunkEvent| {
+        let _ = app.emit("latex://log-chunk", event);
+    });
     match compile_latex_inner(
         &state,
         project_dir,
@@ -2640,10 +3035,11 @@ pub async fn compile_latex(
         use_texlive,
         tex_engine,
         texlive_year,
+        Some(emitter),
     )
     .await
     {
-        Ok(bytes) => Ok(tauri::ipc::Response::new(bytes)),
+        Ok(envelope) => Ok(envelope),
         Err(fail) => Err(fail.into_user_message()),
     }
 }
@@ -2783,7 +3179,9 @@ async fn compile_latex_inner(
     use_texlive: Option<bool>,
     tex_engine: Option<String>,
     texlive_year: Option<u32>,
-) -> Result<Vec<u8>, CompileFail> {
+    on_log: Option<LogEmitter>,
+) -> Result<LatexCompileEnvelope, CompileFail> {
+    let compile_id = state.compile_counter.fetch_add(1, Ordering::Relaxed) + 1;
     // `main_file` arrives over IPC from the frontend. Confine it to the project
     // before anything else and keep only the validated project-relative string:
     // every later `join` (stale-output removal, engine-detection read, XeTeX
@@ -2959,12 +3357,45 @@ async fn compile_latex_inner(
         }
     }
 
+    // Build a cancellation-checked chunk callback for live log streaming.
+    let chunk_cb: Option<crate::proc::OutputChunkCallback> = on_log.as_ref().map(|emitter| {
+        let emitter = emitter.clone();
+        let flag = my_flag.clone();
+        let proj = project_dir.clone();
+        let mf = main_file.clone();
+        // Emit initial reset chunk so the UI clears/binds to this compile_id.
+        if !flag.load(Ordering::Relaxed) {
+            emitter(LatexLogChunkEvent {
+                compile_id,
+                project_dir: proj.clone(),
+                main_file: mf.clone(),
+                stream: "info".to_string(),
+                text: format!("Running {} on {}...\n", backend_label, mf),
+                reset: true,
+            });
+        }
+        Arc::new(move |stream: &str, text: &str| {
+            if flag.load(Ordering::Relaxed) || text.is_empty() {
+                return;
+            }
+            emitter(LatexLogChunkEvent {
+                compile_id,
+                project_dir: proj.clone(),
+                main_file: mf.clone(),
+                stream: stream.to_string(),
+                text: text.to_string(),
+                reset: false,
+            });
+        }) as crate::proc::OutputChunkCallback
+    });
+
     let mut compile_result = if use_texlive {
         let work_dir_clone = work_dir.clone();
         let main_file_clone = main_file.clone();
         let source = main_tex_content.clone();
         let flag = my_flag.clone();
         let pinned_year = texlive_year;
+        let cb = chunk_cb.clone();
         let result = tokio::task::spawn_blocking(move || {
             lower_thread_priority();
             compile_with_texlive(
@@ -2974,6 +3405,7 @@ async fn compile_latex_inner(
                 pinned_year,
                 &source,
                 &flag,
+                cb,
             )
         })
         .await
@@ -2990,9 +3422,10 @@ async fn compile_latex_inner(
         let main_file_clone = main_file.clone();
         let backend = backend_label.clone();
         let flag = my_flag.clone();
+        let cb = chunk_cb.clone();
         let result = tokio::task::spawn_blocking(move || {
             lower_thread_priority();
-            compile_with_tectonic_subprocess(&work_dir_clone, &main_file_clone, &flag)
+            compile_with_tectonic_subprocess(&work_dir_clone, &main_file_clone, &flag, cb)
         })
         .await
         .map_err(|e| CompileFail::new(&backend, format!("Compilation task panicked: {e}")))?;
@@ -3022,9 +3455,10 @@ async fn compile_latex_inner(
         let main_file_clone = main_file.clone();
         let backend = backend_label.clone();
         let flag = my_flag.clone();
+        let cb = chunk_cb.clone();
         compile_result = tokio::task::spawn_blocking(move || {
             lower_thread_priority();
-            compile_with_tectonic_subprocess(&work_dir_clone, &main_file_clone, &flag)
+            compile_with_tectonic_subprocess(&work_dir_clone, &main_file_clone, &flag, cb)
         })
         .await
         .map_err(|e| CompileFail::new(&backend, format!("Compilation task panicked: {e}")))?;
@@ -3044,6 +3478,7 @@ async fn compile_latex_inner(
         let work_dir_clone = work_dir.clone();
         let cancelled = my_flag.clone();
         let cancelled_for_retry = cancelled.clone();
+        let cb_for_retry = chunk_cb.clone();
 
         let needs_retry = tokio::task::spawn_blocking(move || {
             if cancelled.load(Ordering::Relaxed) {
@@ -3077,6 +3512,7 @@ async fn compile_latex_inner(
                     &work_dir_clone,
                     &main_file_clone,
                     &cancelled_for_retry,
+                    cb_for_retry,
                 )
             })
             .await
@@ -3097,6 +3533,7 @@ async fn compile_latex_inner(
     // same source built on another toolchain. Without this a page count that
     // disagrees with Overleaf looks like a defect with no visible cause.
     let final_log = read_log_bounded(&log_path);
+    let mut diagnostics = parse_latex_diagnostics(&final_log, &main_file, Some(&work_dir));
     let mut fidelity = collect_fidelity_notes(
         &main_tex_content,
         &final_log,
@@ -3135,7 +3572,7 @@ async fn compile_latex_inner(
             BuildInfo {
                 work_dir: work_dir.clone(),
                 main_file_name: main_file_name.clone(),
-                report,
+                report: report.clone(),
             },
         );
     }
@@ -3173,10 +3610,19 @@ async fn compile_latex_inner(
             })
             .await;
         }
-        Ok(pdf_bytes)
+        let pdf_base64 = base64::engine::general_purpose::STANDARD.encode(&pdf_bytes);
+        Ok(LatexCompileEnvelope {
+            compile_id,
+            success: true,
+            pdf_base64: Some(pdf_base64),
+            error: None,
+            report,
+            diagnostics,
+            raw_log: final_log,
+            superseded: false,
+        })
     } else {
-        let log_content = read_log_bounded(&log_path);
-        let details = extract_error_lines(&log_content);
+        let details = extract_error_lines(&final_log);
         let msg = if details.is_empty() {
             match compile_result {
                 Err(e) => e,
@@ -3185,7 +3631,33 @@ async fn compile_latex_inner(
         } else {
             details
         };
-        Err(CompileFail::new(&backend_label, msg))
+        if !diagnostics
+            .iter()
+            .any(|d| d.severity == LatexDiagnosticSeverity::Error)
+        {
+            diagnostics.insert(
+                0,
+                LatexDiagnostic {
+                    severity: LatexDiagnosticSeverity::Error,
+                    file: Some(main_file.clone()),
+                    line: Some(1),
+                    column: Some(1),
+                    message: msg.lines().next().unwrap_or(&msg).trim().to_string(),
+                    raw: Some(msg.clone()),
+                },
+            );
+        }
+        let user_error = CompileFail::new(&backend_label, msg).into_user_message();
+        Ok(LatexCompileEnvelope {
+            compile_id,
+            success: false,
+            pdf_base64: None,
+            error: Some(user_error),
+            report,
+            diagnostics,
+            raw_log: final_log,
+            superseded: false,
+        })
     }
 }
 
@@ -3371,6 +3843,7 @@ mod tests {
                 root.path().to_string_lossy().into_owned(),
                 bad.to_string(),
                 Some(false),
+                None,
                 None,
                 None,
             )
@@ -4962,5 +5435,77 @@ Postamble:
 
         assert!(outside.path().join("canary.txt").exists());
         assert!(!outside.path().join("main.tex").exists());
+    }
+
+    #[test]
+    fn parse_latex_diagnostics_extracts_errors_warnings_and_bad_boxes() {
+        let log = r#"
+This is XeTeX, Version 3.141592653
+(./main.tex (/usr/share/texmf/tex/latex/base/article.cls)
+LaTeX Warning: Citation `smith2024' on page 2 undefined on input line 37.
+(./sections/methods.tex
+Overfull \hbox (14.2pt too wide) in paragraph at lines 44--46
+Package hyperref Warning: Token not allowed in a PDF string
+  (Unicode): removing `\mathshift' on input line 19.
+)
+! Undefined control sequence.
+l.51 \textbfx{Results} indicate a 23.4\% reduction.
+Output written on main.pdf (6 pages).
+"#;
+        let diags = parse_latex_diagnostics(log, "main.tex", None);
+        let errors: Vec<_> = diags
+            .iter()
+            .filter(|d| d.severity == LatexDiagnosticSeverity::Error)
+            .collect();
+        let warnings: Vec<_> = diags
+            .iter()
+            .filter(|d| d.severity == LatexDiagnosticSeverity::Warning)
+            .collect();
+        let bad_boxes: Vec<_> = diags
+            .iter()
+            .filter(|d| d.severity == LatexDiagnosticSeverity::BadBox)
+            .collect();
+
+        assert_eq!(errors.len(), 1);
+        assert_eq!(errors[0].file.as_deref(), Some("main.tex"));
+        assert_eq!(errors[0].line, Some(51));
+        assert!(errors[0].message.contains("Undefined control sequence"));
+
+        assert_eq!(warnings.len(), 2);
+        assert_eq!(warnings[0].file.as_deref(), Some("main.tex"));
+        assert_eq!(warnings[0].line, Some(37));
+        assert!(warnings[0].message.contains("smith2024"));
+        assert_eq!(warnings[1].file.as_deref(), Some("sections/methods.tex"));
+        assert_eq!(warnings[1].line, Some(19));
+
+        assert_eq!(bad_boxes.len(), 1);
+        assert_eq!(bad_boxes[0].file.as_deref(), Some("sections/methods.tex"));
+        assert_eq!(bad_boxes[0].line, Some(44));
+        assert!(bad_boxes[0].message.contains("Overfull \\hbox"));
+    }
+
+    #[test]
+    fn compile_envelope_serializes_base64_pdf_not_byte_array() {
+        let envelope = LatexCompileEnvelope {
+            compile_id: 7,
+            success: true,
+            pdf_base64: Some(base64::engine::general_purpose::STANDARD.encode(b"%PDF-1.7")),
+            error: None,
+            report: LatexBuildReport {
+                engine: "Tectonic (XeTeX)".to_string(),
+                requested_engine: None,
+                pages: Some(2),
+                fidelity: vec![],
+            },
+            diagnostics: vec![],
+            raw_log: "Output written on main.pdf (2 pages).".to_string(),
+            superseded: false,
+        };
+        let json = serde_json::to_value(&envelope).expect("serialize envelope");
+        assert_eq!(json["compile_id"], 7);
+        assert_eq!(json["success"], true);
+        assert!(json["pdf_base64"].is_string());
+        assert_eq!(json["report"]["pages"], 2);
+        assert_eq!(json["superseded"], false);
     }
 }

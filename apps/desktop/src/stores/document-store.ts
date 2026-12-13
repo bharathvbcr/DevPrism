@@ -43,6 +43,12 @@ import {
 } from "@/lib/highlight-persistence";
 import { clearEditorStateCache } from "@/components/workspace/editor/latex-editor";
 import { clearTypstDiagnostics } from "@/lib/typst-diagnostics";
+import type {
+  LatexBuildReport,
+  LatexCompileEnvelope,
+  LatexDiagnostic,
+} from "@/lib/latex-compiler";
+import { appendBoundedLog, truncateLogTail } from "@/lib/latex-log-buffer";
 import { useProjectStore } from "@/stores/project-store";
 import { useEditorTabsStore } from "@/stores/editor-tabs-store";
 import { createLogger } from "@/lib/debug/logger";
@@ -255,6 +261,16 @@ export interface DocumentState {
   lastCompiledGenerations: Map<string, number>;
   /** Per-root-file: rootFileId → page count from last successful PDF load. */
   compiledPageCounts: Map<string, number>;
+  /** Per-root-file structured LaTeX diagnostics from the latest build envelope. */
+  latexDiagnosticsByRoot: Map<string, LatexDiagnostic[]>;
+  /** Per-root-file bounded raw `.log` text (ring-buffered at 1 MiB). */
+  latexRawLogByRoot: Map<string, string>;
+  /** Per-root-file build report from the latest build envelope. */
+  latexBuildReportByRoot: Map<string, LatexBuildReport>;
+  /** Per-root-file monotonic compile_id to guard live log chunks from stale compiles. */
+  latexActiveCompileIdByRoot: Map<string, number>;
+  /** Bumped whenever LaTeX diagnostics update so CodeMirror linters refresh. */
+  latexDiagnosticsRevision: number;
   /** Pulse highlight in the PDF preview after forward SyncTeX. */
   forwardSyncPulse: {
     rootFileId: string;
@@ -303,6 +319,25 @@ export interface DocumentState {
   setCompiledPageCount: (rootFileId: string, pageCount: number) => void;
   setForwardSyncPulse: (pulse: DocumentState["forwardSyncPulse"]) => void;
   setCompileError: (error: string | null, rootFileId?: string) => void;
+  /**
+   * Atomically apply a full LaTeX compile envelope (PDF bytes, build report,
+   * structured diagnostics, bounded raw log, and error state) for `rootFileId`.
+   */
+  applyLatexCompileEnvelope: (
+    rootFileId: string,
+    envelope: LatexCompileEnvelope,
+    compiledGeneration?: number | null,
+  ) => void;
+  /**
+   * Append a live streamed log chunk for `rootFileId`, dropping stale chunks
+   * whose `compileId` is older than the active compile and capping at 1 MiB.
+   */
+  appendLatexLogChunk: (
+    rootFileId: string,
+    compileId: number,
+    chunk: string,
+    reset?: boolean,
+  ) => void;
   setIsCompiling: (isCompiling: boolean) => void;
   setPendingRecompile: (pending: boolean) => void;
   setIsSaving: (isSaving: boolean) => void;
@@ -580,6 +615,11 @@ export const useDocumentStore = create<DocumentState>()((set, get) => ({
   compileErrorCache: new Map(),
   lastCompiledGenerations: new Map(),
   compiledPageCounts: new Map(),
+  latexDiagnosticsByRoot: new Map(),
+  latexRawLogByRoot: new Map(),
+  latexBuildReportByRoot: new Map(),
+  latexActiveCompileIdByRoot: new Map(),
+  latexDiagnosticsRevision: 0,
   forwardSyncPulse: null,
 
   openProject: async (rootPath: string) => {
@@ -672,6 +712,11 @@ export const useDocumentStore = create<DocumentState>()((set, get) => ({
       compileErrorCache: new Map(),
       lastCompiledGenerations: new Map(),
       compiledPageCounts: new Map(),
+      latexDiagnosticsByRoot: new Map(),
+      latexRawLogByRoot: new Map(),
+      latexBuildReportByRoot: new Map(),
+      latexActiveCompileIdByRoot: new Map(),
+      latexDiagnosticsRevision: 0,
       forwardSyncPulse: null,
       initialized: true,
       cursorPosition: 0,
@@ -761,6 +806,11 @@ export const useDocumentStore = create<DocumentState>()((set, get) => ({
       compileErrorCache: new Map(),
       lastCompiledGenerations: new Map(),
       compiledPageCounts: new Map(),
+      latexDiagnosticsByRoot: new Map(),
+      latexRawLogByRoot: new Map(),
+      latexBuildReportByRoot: new Map(),
+      latexActiveCompileIdByRoot: new Map(),
+      latexDiagnosticsRevision: s.latexDiagnosticsRevision + 1,
       forwardSyncPulse: null,
     }));
     await clearDocCache();
@@ -840,6 +890,11 @@ export const useDocumentStore = create<DocumentState>()((set, get) => ({
       compileErrorCache: new Map(),
       lastCompiledGenerations: new Map(),
       compiledPageCounts: new Map(),
+      latexDiagnosticsByRoot: new Map(),
+      latexRawLogByRoot: new Map(),
+      latexBuildReportByRoot: new Map(),
+      latexActiveCompileIdByRoot: new Map(),
+      latexDiagnosticsRevision: 0,
       forwardSyncPulse: null,
       initialized: false,
       isWatcherActive: false,
@@ -1197,6 +1252,88 @@ export const useDocumentStore = create<DocumentState>()((set, get) => ({
     } else {
       set({ compileError: error });
     }
+  },
+
+  applyLatexCompileEnvelope: (rootFileId, envelope, compiledGeneration?) => {
+    const key = rootFileId || "__default__";
+    if (envelope.success && envelope.pdfBytes) {
+      _pdfBytesCache.set(key, envelope.pdfBytes);
+      _currentPdfRootId = key;
+    }
+    set((prev) => {
+      const compileErrorCache = new Map(prev.compileErrorCache);
+      const lastCompiledGenerations = new Map(prev.lastCompiledGenerations);
+      const latexDiagnosticsByRoot = new Map(prev.latexDiagnosticsByRoot);
+      const latexRawLogByRoot = new Map(prev.latexRawLogByRoot);
+      const latexBuildReportByRoot = new Map(prev.latexBuildReportByRoot);
+      const latexActiveCompileIdByRoot = new Map(
+        prev.latexActiveCompileIdByRoot,
+      );
+
+      if (envelope.success && envelope.pdfBytes) {
+        compileErrorCache.delete(key);
+        if (typeof compiledGeneration === "number") {
+          lastCompiledGenerations.set(key, compiledGeneration);
+        } else {
+          lastCompiledGenerations.delete(key);
+        }
+      } else if (envelope.error) {
+        compileErrorCache.set(key, envelope.error);
+      }
+
+      latexDiagnosticsByRoot.set(key, envelope.diagnostics);
+      if (envelope.rawLog) {
+        latexRawLogByRoot.set(key, truncateLogTail(envelope.rawLog));
+      }
+      latexBuildReportByRoot.set(key, envelope.report);
+      if (envelope.compileId > 0) {
+        const prevId = latexActiveCompileIdByRoot.get(key) ?? 0;
+        if (envelope.compileId >= prevId) {
+          latexActiveCompileIdByRoot.set(key, envelope.compileId);
+        }
+      }
+
+      return {
+        pdfRevision:
+          envelope.success && envelope.pdfBytes
+            ? prev.pdfRevision + 1
+            : prev.pdfRevision,
+        compileError:
+          envelope.success && envelope.pdfBytes
+            ? null
+            : (envelope.error ?? prev.compileError),
+        compileErrorCache,
+        lastCompiledGenerations,
+        latexDiagnosticsByRoot,
+        latexRawLogByRoot,
+        latexBuildReportByRoot,
+        latexActiveCompileIdByRoot,
+        latexDiagnosticsRevision: prev.latexDiagnosticsRevision + 1,
+      };
+    });
+  },
+
+  appendLatexLogChunk: (rootFileId, compileId, chunk, reset = false) => {
+    const key = rootFileId || "__default__";
+    set((prev) => {
+      const currentId = prev.latexActiveCompileIdByRoot.get(key) ?? 0;
+      // Drop chunks belonging to a superseded compile.
+      if (compileId < currentId) {
+        return prev;
+      }
+      const latexActiveCompileIdByRoot = new Map(
+        prev.latexActiveCompileIdByRoot,
+      );
+      const latexRawLogByRoot = new Map(prev.latexRawLogByRoot);
+      const isNewCompile = compileId > currentId || reset;
+      latexActiveCompileIdByRoot.set(key, compileId);
+      const existing = isNewCompile ? "" : (latexRawLogByRoot.get(key) ?? "");
+      latexRawLogByRoot.set(key, appendBoundedLog(existing, chunk));
+      return {
+        latexActiveCompileIdByRoot,
+        latexRawLogByRoot,
+      };
+    });
   },
 
   setIsCompiling: (isCompiling) => set({ isCompiling }),

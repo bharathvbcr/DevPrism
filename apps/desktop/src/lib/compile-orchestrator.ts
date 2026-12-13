@@ -184,15 +184,18 @@ export async function runCompile(
         .catch(() => {});
     }
 
+    compiledGeneration = attributable ? startGeneration : null;
     const data = await compileTargetToPdf(
       state.projectRoot,
       targetPath,
       engine,
       getCompileOptions(),
+      { rootId, compiledGeneration },
     );
 
-    compiledGeneration = attributable ? startGeneration : null;
-    useDocumentStore.getState().setPdfData(data, rootId, compiledGeneration);
+    if (engine !== "latex") {
+      useDocumentStore.getState().setPdfData(data, rootId, compiledGeneration);
+    }
 
     if (afterSuccess) {
       // A missing build report must never turn a successful compile into a

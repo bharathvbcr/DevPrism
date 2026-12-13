@@ -4,12 +4,17 @@ name: Dependency audit
 # alerts or security PRs for transitive JS dependencies. This gate does.
 on:
   push:
+    branches: [main]
     paths: ["package.json", "apps/*/package.json", "bun.lock", ".github/workflows/bun-audit.yml"]
   pull_request:
     paths: ["package.json", "apps/*/package.json", "bun.lock", ".github/workflows/bun-audit.yml"]
   schedule:
     - cron: "0 6 * * 1"
   workflow_dispatch:
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 permissions:
   contents: read

@@ -167,7 +167,8 @@ export const ProjectSearchPanel: React.FC<{ className?: string }> = ({
     });
   };
 
-  const displayIndexedCount = indexedFileCount > 0 ? indexedFileCount : filesCount;
+  const displayIndexedCount =
+    indexedFileCount > 0 ? indexedFileCount : filesCount;
 
   const groupedView = useMemo(
     () =>
@@ -337,8 +338,7 @@ export const ProjectSearchPanel: React.FC<{ className?: string }> = ({
           ) : query ? (
             <span className="tabular-nums">
               {totalMatches} {totalMatches === 1 ? "result" : "results"} in{" "}
-              {totalFilesMatched}{" "}
-              {totalFilesMatched === 1 ? "file" : "files"}
+              {totalFilesMatched} {totalFilesMatched === 1 ? "file" : "files"}
               {truncated ? " (limit reached)" : ""}
             </span>
           ) : (

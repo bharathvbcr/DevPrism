@@ -1528,7 +1528,10 @@ export const useDocumentStore = create<DocumentState>()((set, get) => ({
         const nextContent = normalized.get(key);
         if (nextContent === undefined) return f;
         // Keep intentionally unloaded large files unloaded; sync all loaded buffers.
-        if (f.content === undefined && (f.fileSize ?? 0) > LARGE_FILE_THRESHOLD) {
+        if (
+          f.content === undefined &&
+          (f.fileSize ?? 0) > LARGE_FILE_THRESHOLD
+        ) {
           return f;
         }
         if (f.content === nextContent && !f.isDirty) return f;

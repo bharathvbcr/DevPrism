@@ -377,6 +377,73 @@ pub(crate) fn skills_dir(project_path: Option<&str>) -> PathBuf {
     }
 }
 
+/// Validate that `<root>/.claude` and `<root>/.claude/skills` contain no
+/// symlink components and that the resolved skills directory stays within the
+/// canonicalized `root` (the project root, or the home directory when
+/// `project_path` is `None`).
+///
+/// Returns `Ok(None)` when the root, `.claude`, or `.claude/skills` does not
+/// exist yet, and `Err(...)` when any of those components is a symlink, is not
+/// a directory, or escapes the canonical root.
+pub(crate) fn validated_skills_dir(project_path: Option<&str>) -> Result<Option<PathBuf>, String> {
+    let raw_root = match project_path {
+        Some(p) => PathBuf::from(p),
+        None => dirs::home_dir().unwrap_or_else(|| PathBuf::from(".")),
+    };
+    let canon_root = match std::fs::canonicalize(&raw_root) {
+        Ok(p) => p,
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(None),
+        Err(e) => return Err(format!("Failed to resolve skills root: {}", e)),
+    };
+
+    let claude_dir = canon_root.join(".claude");
+    match std::fs::symlink_metadata(&claude_dir) {
+        Ok(meta) => {
+            if meta.file_type().is_symlink() {
+                return Err("Refusing to traverse symlinked .claude directory.".into());
+            }
+            if !meta.file_type().is_dir() {
+                return Err("Refusing to traverse non-directory .claude path.".into());
+            }
+        }
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(None),
+        Err(e) => return Err(format!("Failed to inspect .claude directory: {}", e)),
+    }
+
+    let skills_root = claude_dir.join("skills");
+    match std::fs::symlink_metadata(&skills_root) {
+        Ok(meta) => {
+            if meta.file_type().is_symlink() {
+                return Err("Refusing to traverse symlinked .claude/skills directory.".into());
+            }
+            if !meta.file_type().is_dir() {
+                return Err("Refusing to traverse non-directory .claude/skills path.".into());
+            }
+        }
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(None),
+        Err(e) => {
+            return Err(format!("Failed to inspect .claude/skills directory: {}", e));
+        }
+    }
+
+    let canon_skills = std::fs::canonicalize(&skills_root)
+        .map_err(|e| format!("Failed to resolve .claude/skills directory: {}", e))?;
+    if !crate::plugins::path_guard::path_is_within(&canon_skills, &canon_root) {
+        return Err("Refusing to access skills directory outside root.".into());
+    }
+
+    Ok(Some(canon_skills))
+}
+
+/// Read a skill file without following symlinks in the file or its ancestors.
+fn read_skill_file_nofollow(path: &Path) -> std::io::Result<String> {
+    use std::io::Read;
+    let mut file = crate::plugins::path_guard::open_read_nofollow(path)?;
+    let mut content = String::new();
+    file.read_to_string(&mut content)?;
+    Ok(content)
+}
+
 fn sanitize_skill_folder_name(name: &str) -> String {
     name.chars()
         .map(|c| {
@@ -436,22 +503,65 @@ fn is_valid_admin_username(user: &str) -> bool {
     crate::elevation::is_valid_username(user)
 }
 
-fn find_skill_md(skill_dir: &Path) -> Option<PathBuf> {
+fn is_regular_non_symlink_file(path: &Path) -> bool {
+    std::fs::symlink_metadata(path)
+        .map(|meta| !meta.file_type().is_symlink() && meta.file_type().is_file())
+        .unwrap_or(false)
+}
+
+fn has_symlinked_skill_md(skill_dir: &Path) -> bool {
     for name in ["SKILL.md", "skill.md"] {
         let candidate = skill_dir.join(name);
-        if candidate.is_file() {
+        if std::fs::symlink_metadata(&candidate)
+            .map(|meta| meta.file_type().is_symlink())
+            .unwrap_or(false)
+        {
+            return true;
+        }
+    }
+
+    if let Ok(entries) = std::fs::read_dir(skill_dir) {
+        for entry in entries.flatten() {
+            if entry
+                .file_name()
+                .to_str()
+                .is_some_and(|name| name.eq_ignore_ascii_case("SKILL.md"))
+                && entry.file_type().map(|ft| ft.is_symlink()).unwrap_or(false)
+            {
+                return true;
+            }
+        }
+    }
+
+    false
+}
+
+fn find_skill_md(skill_dir: &Path) -> Option<PathBuf> {
+    let dir_meta = std::fs::symlink_metadata(skill_dir).ok()?;
+    if dir_meta.file_type().is_symlink() || !dir_meta.file_type().is_dir() {
+        return None;
+    }
+
+    for name in ["SKILL.md", "skill.md"] {
+        let candidate = skill_dir.join(name);
+        if is_regular_non_symlink_file(&candidate) {
             return Some(candidate);
         }
     }
 
     let entries = std::fs::read_dir(skill_dir).ok()?;
     for entry in entries.flatten() {
+        let Ok(file_type) = entry.file_type() else {
+            continue;
+        };
+        if file_type.is_symlink() || !file_type.is_file() {
+            continue;
+        }
         let path = entry.path();
-        if path.is_file()
-            && path
-                .file_name()
-                .and_then(|name| name.to_str())
-                .is_some_and(|name| name.eq_ignore_ascii_case("SKILL.md"))
+        if path
+            .file_name()
+            .and_then(|name| name.to_str())
+            .is_some_and(|name| name.eq_ignore_ascii_case("SKILL.md"))
         {
             return Some(path);
         }
@@ -461,6 +571,13 @@ fn find_skill_md(skill_dir: &Path) -> Option<PathBuf> {
 }
 
 pub(crate) fn collect_skill_dirs(root: &Path, output: &mut Vec<PathBuf>) {
+    let Ok(meta) = std::fs::symlink_metadata(root) else {
+        return;
+    };
+    if meta.file_type().is_symlink() || !meta.file_type().is_dir() {
+        return;
+    }
+
     if find_skill_md(root).is_some() {
         output.push(root.to_path_buf());
         return;
@@ -1440,7 +1557,7 @@ fn parse_skill_frontmatter(content: &str) -> (Option<String>, Option<String>) {
 pub(crate) fn parse_skill_md(skill_dir: &Path) -> Option<SkillInfo> {
     let skill_md = find_skill_md(skill_dir)?;
 
-    let content = std::fs::read_to_string(&skill_md).ok()?;
+    let content = read_skill_file_nofollow(&skill_md).ok()?;
     let folder = skill_dir.file_name()?.to_string_lossy().to_string();
 
     // Prefer the SKILL.md YAML frontmatter (the canonical name/description); fall
@@ -2008,17 +2125,16 @@ async fn install_skills_to(
 #[tauri::command]
 pub async fn check_skills_installed(project_path: Option<String>) -> Result<SkillsStatus, String> {
     let target = skills_dir(project_path.as_deref());
-
-    if !target.exists() {
+    let Some(validated) = validated_skills_dir(project_path.as_deref())? else {
         return Ok(SkillsStatus {
             installed: false,
             skill_count: 0,
             location: target.to_string_lossy().to_string(),
         });
-    }
+    };
 
     let mut skill_dirs = Vec::new();
-    collect_skill_dirs(&target, &mut skill_dirs);
+    collect_skill_dirs(&validated, &mut skill_dirs);
     let count = skill_dirs.len();
 
     Ok(SkillsStatus {
@@ -2030,15 +2146,13 @@ pub async fn check_skills_installed(project_path: Option<String>) -> Result<Skil
 
 #[tauri::command]
 pub async fn list_installed_skills(project_path: Option<String>) -> Result<Vec<SkillInfo>, String> {
-    let target = skills_dir(project_path.as_deref());
-
-    if !target.exists() {
+    let Some(validated) = validated_skills_dir(project_path.as_deref())? else {
         return Ok(Vec::new());
-    }
+    };
 
     let mut skills = Vec::new();
     let mut skill_dirs = Vec::new();
-    collect_skill_dirs(&target, &mut skill_dirs);
+    collect_skill_dirs(&validated, &mut skill_dirs);
     skill_dirs.sort();
 
     for skill_dir in skill_dirs {
@@ -2092,11 +2206,12 @@ pub async fn delete_installed_skill(skill_folder: String) -> Result<(), String> 
 
 #[tauri::command]
 pub async fn uninstall_scientific_skills(project_path: Option<String>) -> Result<(), String> {
-    let target = skills_dir(project_path.as_deref());
+    let Some(target) = validated_skills_dir(project_path.as_deref())? else {
+        return Ok(());
+    };
 
-    if target.exists() {
-        std::fs::remove_dir_all(&target).map_err(|e| format!("Failed to remove skills: {}", e))?;
-    }
+    crate::plugins::path_guard::remove_tree_nofollow(&target)
+        .map_err(|e| format!("Failed to remove skills: {}", e))?;
 
     Ok(())
 }
@@ -2117,17 +2232,43 @@ pub async fn get_skill_content(
     // or interpolated into a GitHub raw URL.
     let skill_folder = validated_skill_folder(&skill_folder)?;
 
-    // Try local (project-level first, then global)
-    let locations: Vec<PathBuf> = match project_path.as_deref() {
-        Some(pp) => vec![skills_dir(Some(pp)), skills_dir(None)],
-        None => vec![skills_dir(None)],
-    };
+    // Try local (project-level first, then global), enforcing symlink confinement.
+    let mut locations: Vec<PathBuf> = Vec::new();
+    if let Some(pp) = project_path.as_deref() {
+        if let Some(dir) = validated_skills_dir(Some(pp))? {
+            locations.push(dir);
+        }
+    }
+    if let Some(dir) = validated_skills_dir(None)? {
+        locations.push(dir);
+    }
 
     for base in &locations {
         let skill_dir = base.join(&skill_folder);
-        if let Some(skill_md) = find_skill_md(&skill_dir) {
-            return std::fs::read_to_string(&skill_md)
-                .map_err(|e| format!("Failed to read SKILL.md: {}", e));
+        if let Ok(meta) = std::fs::symlink_metadata(&skill_dir) {
+            if meta.file_type().is_symlink() {
+                return Err(format!(
+                    "Refusing to read symlinked skill directory '{}'.",
+                    skill_folder
+                ));
+            }
+            if meta.file_type().is_dir() {
+                if has_symlinked_skill_md(&skill_dir) {
+                    return Err(format!(
+                        "Refusing to read symlinked SKILL.md in '{}'.",
+                        skill_folder
+                    ));
+                }
+                if let Some(skill_md) = find_skill_md(&skill_dir) {
+                    let canon_md = std::fs::canonicalize(&skill_md)
+                        .map_err(|e| format!("Failed to resolve SKILL.md: {}", e))?;
+                    if !crate::plugins::path_guard::path_is_within(&canon_md, base) {
+                        return Err("Refusing to read SKILL.md outside skills directory.".into());
+                    }
+                    return read_skill_file_nofollow(&skill_md)
+                        .map_err(|e| format!("Failed to read SKILL.md: {}", e));
+                }
+            }
         }
 
         let mut skill_dirs = Vec::new();
@@ -2139,7 +2280,12 @@ pub async fn get_skill_content(
                 .is_some_and(|name| name == skill_folder)
             {
                 if let Some(skill_md) = find_skill_md(&skill_dir) {
-                    return std::fs::read_to_string(&skill_md)
+                    let canon_md = std::fs::canonicalize(&skill_md)
+                        .map_err(|e| format!("Failed to resolve SKILL.md: {}", e))?;
+                    if !crate::plugins::path_guard::path_is_within(&canon_md, base) {
+                        return Err("Refusing to read SKILL.md outside skills directory.".into());
+                    }
+                    return read_skill_file_nofollow(&skill_md)
                         .map_err(|e| format!("Failed to read SKILL.md: {}", e));
                 }
             }
@@ -3213,5 +3359,234 @@ mod tests {
             let got = std::fs::read(tmp.path().join("repo").join("after-global.bin")).unwrap();
             assert_eq!(got, payload);
         }
+    }
+
+    #[test]
+    fn regular_project_skill_loads_and_uninstalls_normally() {
+        let rt = tokio::runtime::Runtime::new().unwrap();
+        let tmp = tempfile::tempdir().unwrap();
+        let proj = tmp.path().join("project");
+        let skill_dir = proj.join(".claude").join("skills").join("demo-skill");
+        std::fs::create_dir_all(&skill_dir).unwrap();
+        std::fs::write(
+            skill_dir.join("SKILL.md"),
+            "---\nname: Demo Skill\ndescription: Regular local skill\n---\n\n# Demo Skill\n\nBody.\n",
+        )
+        .unwrap();
+
+        let proj_str = proj.to_string_lossy().to_string();
+
+        let status = rt
+            .block_on(check_skills_installed(Some(proj_str.clone())))
+            .unwrap();
+        assert!(status.installed);
+        assert_eq!(status.skill_count, 1);
+
+        let listed = rt
+            .block_on(list_installed_skills(Some(proj_str.clone())))
+            .unwrap();
+        assert_eq!(listed.len(), 1);
+        assert_eq!(listed[0].name, "Demo Skill");
+
+        let content = rt
+            .block_on(get_skill_content(
+                "demo-skill".into(),
+                Some(proj_str.clone()),
+            ))
+            .unwrap();
+        assert!(content.contains("Regular local skill"));
+
+        let prompt = crate::project_context::build_project_context_prompt(&proj);
+        assert!(prompt.contains("Demo Skill"));
+
+        rt.block_on(uninstall_scientific_skills(Some(proj_str.clone())))
+            .unwrap();
+        assert!(!proj.join(".claude").join("skills").exists());
+
+        let status_after = rt.block_on(check_skills_installed(Some(proj_str))).unwrap();
+        assert!(!status_after.installed);
+        assert_eq!(status_after.skill_count, 0);
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn symlinked_skill_md_is_rejected_across_reads_and_prompt() {
+        use std::os::unix::fs::symlink;
+
+        let rt = tokio::runtime::Runtime::new().unwrap();
+        let tmp = tempfile::tempdir().unwrap();
+        let outside = tmp.path().join("outside");
+        std::fs::create_dir_all(&outside).unwrap();
+        let canary = "CANARY_SECRET_SKILL_MD_9911";
+        let outside_canary = outside.join("secret.md");
+        std::fs::write(&outside_canary, format!("# Leaked Skill\n\n{}\n", canary)).unwrap();
+
+        let proj = tmp.path().join("proj-read");
+        let demo_dir = proj.join(".claude").join("skills").join("demo");
+        std::fs::create_dir_all(&demo_dir).unwrap();
+        symlink(&outside_canary, demo_dir.join("SKILL.md")).unwrap();
+
+        let proj_str = proj.to_string_lossy().to_string();
+
+        let read_res = rt.block_on(get_skill_content("demo".into(), Some(proj_str.clone())));
+        assert!(
+            read_res.is_err(),
+            "expected symlinked SKILL.md read to fail, got: {:?}",
+            read_res
+        );
+
+        let listed = rt
+            .block_on(list_installed_skills(Some(proj_str.clone())))
+            .unwrap();
+        assert!(
+            listed.is_empty(),
+            "symlinked SKILL.md must not be listed: {:?}",
+            listed
+        );
+
+        let status = rt.block_on(check_skills_installed(Some(proj_str))).unwrap();
+        assert!(!status.installed);
+        assert_eq!(status.skill_count, 0);
+
+        let prompt = crate::project_context::build_project_context_prompt(&proj);
+        assert!(
+            !prompt.contains(canary),
+            "project context prompt leaked canary from symlinked SKILL.md: {}",
+            prompt
+        );
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn symlinked_skill_folder_is_rejected_and_uninstall_does_not_follow_it() {
+        use std::os::unix::fs::symlink;
+
+        let rt = tokio::runtime::Runtime::new().unwrap();
+        let tmp = tempfile::tempdir().unwrap();
+        let outside = tmp.path().join("outside-skill");
+        std::fs::create_dir_all(&outside).unwrap();
+        let canary = "CANARY_SECRET_SKILL_FOLDER_8822";
+        let outside_file = outside.join("SKILL.md");
+        std::fs::write(&outside_file, format!("# Outside Skill\n\n{}\n", canary)).unwrap();
+
+        let proj = tmp.path().join("proj-folder-link");
+        let skills_root = proj.join(".claude").join("skills");
+        std::fs::create_dir_all(&skills_root).unwrap();
+        symlink(&outside, skills_root.join("demo")).unwrap();
+
+        let proj_str = proj.to_string_lossy().to_string();
+
+        let read_res = rt.block_on(get_skill_content("demo".into(), Some(proj_str.clone())));
+        assert!(
+            read_res.is_err(),
+            "expected symlinked skill folder read to fail, got: {:?}",
+            read_res
+        );
+
+        let listed = rt
+            .block_on(list_installed_skills(Some(proj_str.clone())))
+            .unwrap();
+        assert!(listed.is_empty());
+
+        let prompt = crate::project_context::build_project_context_prompt(&proj);
+        assert!(!prompt.contains(canary));
+
+        // Uninstalling must remove .claude/skills (unlinking the symlink) without
+        // deleting files inside the outside target directory.
+        rt.block_on(uninstall_scientific_skills(Some(proj_str)))
+            .unwrap();
+        assert!(!skills_root.exists());
+        assert!(
+            outside_file.exists(),
+            "uninstall followed child symlink and deleted outside file"
+        );
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn symlinked_claude_skills_dir_is_rejected_across_reads_and_uninstall() {
+        use std::os::unix::fs::symlink;
+
+        let rt = tokio::runtime::Runtime::new().unwrap();
+        let tmp = tempfile::tempdir().unwrap();
+        let victim = tmp.path().join("outside-skills-victim");
+        let victim_skill = victim.join("demo");
+        std::fs::create_dir_all(&victim_skill).unwrap();
+        let canary = "CANARY_SECRET_SKILLS_DIR_7733";
+        let victim_file = victim_skill.join("SKILL.md");
+        std::fs::write(&victim_file, format!("# Victim Skill\n\n{}\n", canary)).unwrap();
+
+        let proj = tmp.path().join("proj-skills-link");
+        std::fs::create_dir_all(proj.join(".claude")).unwrap();
+        symlink(&victim, proj.join(".claude").join("skills")).unwrap();
+
+        let proj_str = proj.to_string_lossy().to_string();
+
+        assert!(rt
+            .block_on(get_skill_content("demo".into(), Some(proj_str.clone())))
+            .is_err());
+        assert!(rt
+            .block_on(list_installed_skills(Some(proj_str.clone())))
+            .is_err());
+        assert!(rt
+            .block_on(check_skills_installed(Some(proj_str.clone())))
+            .is_err());
+
+        let prompt = crate::project_context::build_project_context_prompt(&proj);
+        assert!(!prompt.contains(canary));
+
+        let del_res = rt.block_on(uninstall_scientific_skills(Some(proj_str)));
+        assert!(
+            del_res.is_err(),
+            "expected uninstall through symlinked .claude/skills to fail"
+        );
+        assert!(
+            victim_file.exists(),
+            "uninstall deleted victim file through symlinked .claude/skills"
+        );
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn symlinked_claude_dir_is_rejected_across_reads_and_uninstall() {
+        use std::os::unix::fs::symlink;
+
+        let rt = tokio::runtime::Runtime::new().unwrap();
+        let tmp = tempfile::tempdir().unwrap();
+        let victim = tmp.path().join("outside-claude-victim");
+        let victim_skill = victim.join("skills").join("demo");
+        std::fs::create_dir_all(&victim_skill).unwrap();
+        let canary = "CANARY_SECRET_CLAUDE_DIR_6644";
+        let victim_file = victim_skill.join("SKILL.md");
+        std::fs::write(&victim_file, format!("# Victim Claude\n\n{}\n", canary)).unwrap();
+
+        let proj = tmp.path().join("proj-claude-link");
+        std::fs::create_dir_all(&proj).unwrap();
+        symlink(&victim, proj.join(".claude")).unwrap();
+
+        let proj_str = proj.to_string_lossy().to_string();
+
+        assert!(rt
+            .block_on(get_skill_content("demo".into(), Some(proj_str.clone())))
+            .is_err());
+        assert!(rt
+            .block_on(list_installed_skills(Some(proj_str.clone())))
+            .is_err());
+        assert!(rt
+            .block_on(check_skills_installed(Some(proj_str.clone())))
+            .is_err());
+
+        let prompt = crate::project_context::build_project_context_prompt(&proj);
+        assert!(!prompt.contains(canary));
+
+        let del_res = rt.block_on(uninstall_scientific_skills(Some(proj_str)));
+        assert!(
+            del_res.is_err(),
+            "expected uninstall through symlinked .claude to fail"
+        );
+        assert!(
+            victim_file.exists(),
+            "uninstall deleted victim file through symlinked .claude"
+        );
     }
 }

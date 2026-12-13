@@ -19,7 +19,7 @@
     "fmt:rust": "cargo fmt --manifest-path apps/desktop/src-tauri/Cargo.toml",
     "fmt:rust:check": "cargo fmt --manifest-path apps/desktop/src-tauri/Cargo.toml --check",
     "lint:rust": "cargo clippy --manifest-path apps/desktop/src-tauri/Cargo.toml --all-targets -- -D warnings",
-    "audit:rust": "cargo audit -f apps/desktop/src-tauri/Cargo.lock",
+    "audit:rust": "cd apps/desktop/src-tauri && cargo audit",
     "audit:secrets": "gitleaks protect --staged --no-banner",
     "check:ignored": "node -e \"const out = require('node:child_process').execFileSync('git', ['ls-files', '-i', '-c', '--exclude-standard'], { encoding: 'utf8' }).trim(); if (out) { console.error('Tracked files match .gitignore:\\n' + out); process.exit(1); }\"",
     "map": "dev map",

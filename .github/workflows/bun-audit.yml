@@ -11,6 +11,7 @@ on:
       - "bun.lock"
       - "apps/desktop/src-tauri/Cargo.toml"
       - "apps/desktop/src-tauri/Cargo.lock"
+      - "apps/desktop/src-tauri/.cargo/audit.toml"
       - ".github/workflows/bun-audit.yml"
   pull_request:
     paths:
@@ -19,6 +20,7 @@ on:
       - "bun.lock"
       - "apps/desktop/src-tauri/Cargo.toml"
       - "apps/desktop/src-tauri/Cargo.lock"
+      - "apps/desktop/src-tauri/.cargo/audit.toml"
       - ".github/workflows/bun-audit.yml"
   schedule:
     - cron: "0 6 * * 1"
@@ -47,6 +49,7 @@ jobs:
         with:
           persist-credentials: false
       - name: RustSec audit (cargo-audit)
+        working-directory: apps/desktop/src-tauri
         run: |
           CARGO_AUDIT_VERSION="0.23.0"
           CARGO_AUDIT_SHA256="b77993532b253fcbf550996d7716465ec3d734d4e74e7f87bfb65a19add0fb59"
@@ -55,4 +58,4 @@ jobs:
           curl -sSfL "https://github.com/rustsec/rustsec/releases/download/cargo-audit%2Fv${CARGO_AUDIT_VERSION}/cargo-audit-x86_64-unknown-linux-gnu-v${CARGO_AUDIT_VERSION}.tgz" -o "$TMPDIR/cargo-audit.tgz"
           echo "${CARGO_AUDIT_SHA256}  $TMPDIR/cargo-audit.tgz" | sha256sum -c -
           tar -xzf "$TMPDIR/cargo-audit.tgz" -C "$TMPDIR"
-          "$TMPDIR/cargo-audit-x86_64-unknown-linux-gnu-v${CARGO_AUDIT_VERSION}/cargo-audit" audit -f apps/desktop/src-tauri/Cargo.lock
+          "$TMPDIR/cargo-audit-x86_64-unknown-linux-gnu-v${CARGO_AUDIT_VERSION}/cargo-audit" audit

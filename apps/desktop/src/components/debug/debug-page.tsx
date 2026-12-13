@@ -10,6 +10,7 @@ import {
   type SystemInfo,
 } from "@/lib/debug/log-store";
 import { generateBugReport } from "@/lib/debug/bug-report";
+import { useResilienceStore } from "@/stores/resilience-store";
 
 const LEVEL_COLORS: Record<LogLevel, string> = {
   debug: "text-muted-foreground",
@@ -18,7 +19,7 @@ const LEVEL_COLORS: Record<LogLevel, string> = {
   error: "text-destructive",
 };
 
-type Tab = "logs" | "system" | "visibility";
+type Tab = "logs" | "incidents" | "system" | "visibility";
 
 export function DebugPage() {
   const [tab, setTab] = useState<Tab>("logs");
@@ -28,12 +29,17 @@ export function DebugPage() {
   const [systemInfo, setSystemInfo] = useState<SystemInfo | null>(null);
   const [visibilityCount, setVisibilityCount] = useState(0);
   const [copied, setCopied] = useState(false);
+  const [expandedIncidentId, setExpandedIncidentId] = useState<string | null>(
+    null,
+  );
   const logEndRef = useRef<HTMLDivElement>(null);
   const logContainerRef = useRef<HTMLDivElement>(null);
 
   const version = useLogStore((s) => s.version);
   const store = useLogStore.getState();
   const entries = store.getEntries();
+  const incidents = useResilienceStore((s) => s.incidents);
+  const clearIncidents = useResilienceStore((s) => s.clearIncidents);
 
   // Track visibility restore events
   useEffect(() => {
@@ -121,18 +127,23 @@ export function DebugPage() {
 
       {/* Tab bar */}
       <div className="flex gap-1 border-b px-4">
-        {(["logs", "system", "visibility"] as Tab[]).map((t) => (
+        {(["logs", "incidents", "system", "visibility"] as Tab[]).map((t) => (
           <button
             key={t}
             type="button"
             onClick={() => setTab(t)}
-            className={`border-b-2 px-3 py-1.5 font-medium text-xs capitalize transition-colors ${
+            className={`flex items-center gap-1.5 border-b-2 px-3 py-1.5 font-medium text-xs capitalize transition-colors ${
               tab === t
                 ? "border-primary text-foreground"
                 : "border-transparent text-muted-foreground hover:text-foreground"
             }`}
           >
-            {t}
+            <span>{t}</span>
+            {t === "incidents" && incidents.length > 0 && (
+              <span className="rounded-full bg-destructive/15 px-1.5 py-0.5 font-semibold text-[10px] text-destructive-tint-foreground">
+                {incidents.length}
+              </span>
+            )}
           </button>
         ))}
       </div>
@@ -217,6 +228,95 @@ export function DebugPage() {
             <p className="text-[10px] text-muted-foreground">
               {entries.length} entries ({filteredEntries.length} shown)
             </p>
+          </div>
+        )}
+
+        {tab === "incidents" && (
+          <div className="flex h-full flex-col gap-2">
+            <div className="flex items-center justify-between">
+              <p className="text-muted-foreground text-xs">
+                Isolated surface crashes and recovery events recorded in memory.
+              </p>
+              <button
+                type="button"
+                onClick={clearIncidents}
+                disabled={incidents.length === 0}
+                title="Clear incidents"
+                className="inline-flex items-center gap-1 rounded border px-2 py-1 text-muted-foreground text-xs hover:text-foreground disabled:opacity-50"
+              >
+                <TrashIcon className="size-3.5" />
+                Clear
+              </button>
+            </div>
+
+            <div className="flex-1 space-y-2 overflow-auto rounded border bg-muted/30 p-2">
+              {incidents.length === 0 ? (
+                <p className="py-6 text-center text-muted-foreground text-xs">
+                  No resilience incidents recorded
+                </p>
+              ) : (
+                incidents.map((incident) => {
+                  const expanded = expandedIncidentId === incident.id;
+                  return (
+                    <div
+                      key={incident.id}
+                      className="rounded border border-border bg-background p-2.5 text-xs"
+                    >
+                      <div className="flex flex-wrap items-center gap-2">
+                        <span className="rounded bg-muted px-1.5 py-0.5 font-mono text-[11px] text-foreground">
+                          {incident.surfaceId}
+                        </span>
+                        <span className="font-mono text-[11px] text-muted-foreground">
+                          {formatTime(incident.timestamp)}
+                        </span>
+                        {incident.crashLoopDetected && (
+                          <span className="rounded bg-destructive/15 px-1.5 py-0.5 font-medium text-[10px] text-destructive-tint-foreground">
+                            Crash loop ({incident.crashCountInWindow})
+                          </span>
+                        )}
+                        <span
+                          className={`rounded px-1.5 py-0.5 font-medium text-[10px] ${
+                            incident.resolved
+                              ? "bg-muted text-muted-foreground"
+                              : "bg-destructive/15 text-destructive-tint-foreground"
+                          }`}
+                        >
+                          {incident.resolved
+                            ? incident.recoveryAction
+                              ? `Resolved (${incident.recoveryAction})`
+                              : "Resolved"
+                            : "Active"}
+                        </span>
+                      </div>
+                      <p className="mt-1.5 break-words font-mono text-[11px] text-foreground">
+                        {incident.name}: {incident.message}
+                      </p>
+                      {incident.stack && (
+                        <div className="mt-1.5">
+                          <button
+                            type="button"
+                            aria-expanded={expanded}
+                            onClick={() =>
+                              setExpandedIncidentId(
+                                expanded ? null : incident.id,
+                              )
+                            }
+                            className="text-[11px] text-muted-foreground underline hover:text-foreground"
+                          >
+                            {expanded ? "Hide stack trace" : "Show stack trace"}
+                          </button>
+                          {expanded && (
+                            <pre className="mt-1 max-h-40 overflow-auto whitespace-pre-wrap break-words rounded border border-border bg-muted/40 p-2 font-mono text-[10px] text-muted-foreground">
+                              {incident.stack}
+                            </pre>
+                          )}
+                        </div>
+                      )}
+                    </div>
+                  );
+                })
+              )}
+            </div>
           </div>
         )}
 

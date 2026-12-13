@@ -5,6 +5,7 @@ import {
   getVisibilityLogs,
   type SystemInfo,
 } from "./log-store";
+import { getRecentIncidentsSafe } from "@/stores/resilience-store";
 
 /**
  * Generate a JSON bug report containing logs, system info, and render state.
@@ -19,6 +20,7 @@ export async function generateBugReport(): Promise<string> {
   }
 
   const entries = useLogStore.getState().getEntries();
+  const incidents = getRecentIncidentsSafe(25);
 
   const report = {
     generated_at: new Date().toISOString(),
@@ -38,6 +40,17 @@ export async function generateBugReport(): Promise<string> {
     visibility_events: getVisibilityLogs().map((e) => ({
       timestamp: new Date(e.timestamp).toISOString(),
       message: e.message,
+    })),
+    resilience_incidents: incidents.map((i) => ({
+      id: i.id,
+      surface_id: i.surfaceId,
+      timestamp: new Date(i.timestamp).toISOString(),
+      name: i.name,
+      message: i.message,
+      crash_count_in_window: i.crashCountInWindow,
+      crash_loop_detected: i.crashLoopDetected,
+      resolved: i.resolved,
+      ...(i.recoveryAction ? { recovery_action: i.recoveryAction } : {}),
     })),
     logs: entries.slice(-500).map((e) => ({
       time: new Date(e.timestamp).toISOString(),

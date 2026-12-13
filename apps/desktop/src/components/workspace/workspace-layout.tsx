@@ -19,6 +19,7 @@ import { WorkspacePanelResizeHandle } from "./panel-resize-handle";
 import { WorkspaceLoadingSkeleton } from "./workspace-loading-skeleton";
 import { WorkspaceBannerBar } from "./workspace-banner-bar";
 import { WorkspaceFocusProvider } from "./workspace-focus-context";
+import { ResilientSurface } from "@/components/resilience/resilient-surface";
 import {
   CommandPalette,
   OPEN_SIDEBAR_SECTION_EVENT,
@@ -85,6 +86,7 @@ export function WorkspaceLayout() {
     return f?.type === "tex";
   });
   const editorViewMode = useEditorViewModeStore((s) => s.mode);
+  const setEditorViewMode = useEditorViewModeStore((s) => s.setMode);
   const compileError = useDocumentStore((s) => s.compileError);
   const aiCompileAssist = useSettingsStore((s) => s.aiCompileAssist);
   const agentBackend = useSettingsStore((s) => s.agentBackend);
@@ -603,13 +605,24 @@ export function WorkspaceLayout() {
                 data-workspace-pane="sidebar"
                 className="h-full min-h-0 overflow-hidden"
               >
-                <Sidebar
-                  collapsed={sidebarCollapsed}
-                  onToggleCollapsed={toggleSidebarCollapsed}
-                  section={effectiveActiveSection}
-                  onSectionChange={handleSectionChange}
-                  layoutControls={layoutControls}
-                />
+                <ResilientSurface
+                  surfaceId="sidebar"
+                  title="Sidebar paused"
+                  safeModeAction={{
+                    label: "Reset sidebar to Files",
+                    description:
+                      "Switch back to the Files section and reload the sidebar.",
+                    onActivate: () => setActiveSection("files"),
+                  }}
+                >
+                  <Sidebar
+                    collapsed={sidebarCollapsed}
+                    onToggleCollapsed={toggleSidebarCollapsed}
+                    section={effectiveActiveSection}
+                    onSectionChange={handleSectionChange}
+                    layoutControls={layoutControls}
+                  />
+                </ResilientSurface>
               </div>
             </Panel>
 
@@ -637,18 +650,29 @@ export function WorkspaceLayout() {
                   data-workspace-pane="editor"
                   className="flex h-full min-h-0 flex-col overflow-hidden"
                 >
-                  <EditorTabStrip />
-                  <div className="relative min-h-0 flex-1 overflow-hidden">
-                    {editorViewMode === "rich" && activeIsTex ? (
-                      <RichLatexEditor />
-                    ) : (
-                      <LatexEditor />
-                    )}
-                  </div>
-                  <ProblemsDock
-                    isOpen={problemsDockOpen}
-                    onToggle={() => setProblemsDockOpen(false)}
-                  />
+                  <ResilientSurface
+                    surfaceId="editor"
+                    title="Editor paused"
+                    safeModeAction={{
+                      label: "Switch to Source mode",
+                      description:
+                        "Switch to the plain LaTeX source editor to continue editing safely.",
+                      onActivate: () => setEditorViewMode("source"),
+                    }}
+                  >
+                    <EditorTabStrip />
+                    <div className="relative min-h-0 flex-1 overflow-hidden">
+                      {editorViewMode === "rich" && activeIsTex ? (
+                        <RichLatexEditor />
+                      ) : (
+                        <LatexEditor />
+                      )}
+                    </div>
+                    <ProblemsDock
+                      isOpen={problemsDockOpen}
+                      onToggle={() => setProblemsDockOpen(false)}
+                    />
+                  </ResilientSurface>
                 </div>
               </Panel>
             )}
@@ -667,10 +691,21 @@ export function WorkspaceLayout() {
                     data-workspace-pane="assistant"
                     className="h-full min-h-0"
                   >
-                    <ClaudeChatDrawer
-                      isDocked
-                      onClose={() => setAssistantOpen(false)}
-                    />
+                    <ResilientSurface
+                      surfaceId="assistant"
+                      title="AI Assistant paused"
+                      safeModeAction={{
+                        label: "Close AI Assistant",
+                        description:
+                          "Close the AI Assistant pane so you can continue editing.",
+                        onActivate: () => setAssistantOpen(false),
+                      }}
+                    >
+                      <ClaudeChatDrawer
+                        isDocked
+                        onClose={() => setAssistantOpen(false)}
+                      />
+                    </ResilientSurface>
                   </div>
                 </Panel>
               </>
@@ -691,7 +726,18 @@ export function WorkspaceLayout() {
                 className="min-w-0"
               >
                 <div data-workspace-pane="preview" className="h-full min-h-0">
-                  <ArtifactPreview />
+                  <ResilientSurface
+                    surfaceId="preview"
+                    title="Preview paused"
+                    safeModeAction={{
+                      label: "Hide preview pane",
+                      description:
+                        "Temporarily hide the preview pane while keeping the editor open.",
+                      onActivate: () => setPreviewVisible(false),
+                    }}
+                  >
+                    <ArtifactPreview />
+                  </ResilientSurface>
                 </div>
               </Panel>
             )}

@@ -161,7 +161,7 @@ import {
   createAutoCompileScheduler,
   type AutoCompileScheduler,
 } from "@/lib/auto-compile";
-import { ErrorBoundary } from "react-error-boundary";
+import { ResilientSurface } from "@/components/resilience/resilient-surface";
 import {
   SelectionToolbar,
   type ToolbarAction,
@@ -411,6 +411,7 @@ export function PdfPreview() {
   );
 
   const [pdfError, setPdfError] = useState<string | null>(null);
+  const [pdfErrorDetailsOpen, setPdfErrorDetailsOpen] = useState(false);
   const [copiedError, setCopiedError] = useState(false);
   const [typstDiags, setTypstDiags] = useState<TypstDiagnostic[]>(() =>
     getAllTypstDiagnostics(),
@@ -519,6 +520,12 @@ export function PdfPreview() {
   const [aliveOrder, setAliveOrder] = useState<string[]>([]);
   const [showStaleErrorDetails, setShowStaleErrorDetails] = useState(false);
   const prevRootRef = useRef(currentRootFileId);
+
+  // Reset pdfError when a fresh PDF revision arrives or compile root changes.
+  useEffect(() => {
+    setPdfError(null);
+    setPdfErrorDetailsOpen(false);
+  }, [pdfRevision, currentRootFileId]);
 
   // Save/restore zoom state per root file on switch
   useEffect(() => {
@@ -1762,14 +1769,88 @@ export function PdfPreview() {
     }
     if (pdfError) {
       return (
-        <div className="flex flex-1 flex-col items-center justify-center bg-muted/30 p-8">
-          <AlertCircleIcon className="mb-4 size-12 text-destructive" />
-          <h2 className="mb-2 font-medium text-destructive text-lg">
-            PDF Load Error
-          </h2>
-          <p className="max-w-md text-center text-muted-foreground text-sm">
-            {pdfError}
-          </p>
+        <div
+          role="alert"
+          aria-live="assertive"
+          className="flex flex-1 flex-col items-center justify-center bg-muted/30 p-6"
+        >
+          <div className="w-full max-w-md space-y-3 rounded-lg border border-border bg-background p-5 shadow-sm">
+            <div className="flex items-start gap-3">
+              <div className="mt-0.5 shrink-0 rounded-md bg-destructive/10 p-2 text-destructive-tint-foreground">
+                <AlertCircleIcon className="size-4" aria-hidden="true" />
+              </div>
+              <div className="min-w-0 flex-1 space-y-1">
+                <h2 className="font-semibold text-foreground text-sm tracking-tight">
+                  PDF Load Error
+                </h2>
+                <p className="text-muted-foreground text-xs leading-relaxed">
+                  The compiled PDF could not be rendered. You can retry
+                  compiling, clear the cached PDF bytes, or dismiss this error.
+                </p>
+              </div>
+            </div>
+
+            <div className="flex flex-wrap items-center gap-2">
+              <Button
+                type="button"
+                size="sm"
+                className="gap-1.5"
+                onClick={() => {
+                  setPdfError(null);
+                  setPdfErrorDetailsOpen(false);
+                  void handleCompile(true);
+                }}
+              >
+                <RefreshCwIcon className="size-3.5" aria-hidden="true" />
+                Retry compile
+              </Button>
+              <Button
+                type="button"
+                variant="outline"
+                size="sm"
+                onClick={() => {
+                  setPdfError(null);
+                  setPdfErrorDetailsOpen(false);
+                  setPdfData(null, currentRootFileId ?? undefined);
+                  void handleCompile(true);
+                }}
+              >
+                Clear cache &amp; recompile
+              </Button>
+              <Button
+                type="button"
+                variant="ghost"
+                size="sm"
+                onClick={() => {
+                  setPdfError(null);
+                  setPdfErrorDetailsOpen(false);
+                }}
+              >
+                Dismiss
+              </Button>
+            </div>
+
+            <div className="border-border border-t pt-2">
+              <button
+                type="button"
+                aria-expanded={pdfErrorDetailsOpen}
+                onClick={() => setPdfErrorDetailsOpen((prev) => !prev)}
+                className="inline-flex items-center gap-1 rounded text-muted-foreground text-xs hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+              >
+                {pdfErrorDetailsOpen ? (
+                  <ChevronUpIcon className="size-3.5" aria-hidden="true" />
+                ) : (
+                  <ChevronDownIcon className="size-3.5" aria-hidden="true" />
+                )}
+                Technical details
+              </button>
+              {pdfErrorDetailsOpen && (
+                <pre className="mt-2 max-h-40 overflow-auto whitespace-pre-wrap break-words rounded-md border border-border bg-muted/50 p-3 font-mono text-[11px] text-muted-foreground">
+                  {pdfError}
+                </pre>
+              )}
+            </div>
+          </div>
         </div>
       );
     }
@@ -1934,32 +2015,36 @@ export function PdfPreview() {
           if (!data) return null;
           const isActive = rootId === currentRootFileId;
           return (
-            <ErrorBoundary
+            <div
               key={rootId}
-              fallback={
-                <div className="flex h-full flex-col items-center justify-center gap-3 bg-muted/30 p-8">
-                  <AlertCircleIcon className="size-10 text-destructive" />
-                  <p className="text-muted-foreground text-sm">
-                    PDF viewer crashed. Try recompiling.
-                  </p>
-                  <Button
-                    variant="outline"
-                    size="sm"
-                    className="gap-1.5"
-                    onClick={() => handleCompile(true)}
-                  >
-                    <RefreshCwIcon className="size-3.5" />
-                    Recompile
-                  </Button>
-                </div>
+              className={
+                isActive
+                  ? "absolute inset-0 flex flex-col"
+                  : "pointer-events-none invisible absolute inset-0 flex flex-col"
               }
             >
-              <div
-                className={
-                  isActive
-                    ? "absolute inset-0 flex flex-col"
-                    : "pointer-events-none invisible absolute inset-0 flex flex-col"
-                }
+              <ResilientSurface
+                surfaceId="pdf-viewer"
+                variant="pane"
+                title="PDF viewer crashed"
+                description="The PDF renderer encountered an unexpected error. Try recompiling to refresh the preview."
+                resetKeys={[rootId, pdfRevision]}
+                primaryActionLabel="Recompile"
+                onPrimaryAction={(reset) => {
+                  setPdfError(null);
+                  reset();
+                  void handleCompile(true);
+                }}
+                safeModeAction={{
+                  label: "Clear PDF cache & recompile",
+                  description:
+                    "Evict cached PDF bytes for this document and run a fresh compile.",
+                  onActivate: () => {
+                    setPdfError(null);
+                    setPdfData(null, rootId);
+                    void handleCompile(true);
+                  },
+                }}
               >
                 <PdfViewer
                   data={data}
@@ -1998,8 +2083,8 @@ export function PdfPreview() {
                   onCapture={isActive ? handleCapture : undefined}
                   onCancelCapture={isActive ? handleCancelCapture : undefined}
                 />
-              </div>
-            </ErrorBoundary>
+              </ResilientSurface>
+            </div>
           );
         })}
       </div>

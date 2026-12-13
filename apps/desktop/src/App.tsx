@@ -26,7 +26,9 @@ import { getCurrentWindow } from "@tauri-apps/api/window";
 import { TooltipProvider } from "@/components/ui/tooltip";
 import { useUvSetupStore } from "@/stores/uv-setup-store";
 import { ErrorFallback } from "@/components/error-fallback";
+import { ResilientSurface } from "@/components/resilience/resilient-surface";
 import { createLogger } from "@/lib/debug/logger";
+import { useResilienceStore } from "@/stores/resilience-store";
 import { EnvironmentOnboarding } from "@/components/environment-onboarding";
 import {
   syncPersonalizationEnabled,
@@ -40,6 +42,7 @@ import { Skeleton } from "@/components/ui/skeleton";
 import { OllamaPullBanner } from "@/components/ollama-pull-banner";
 
 const log = createLogger("app");
+const resilienceLog = createLogger("resilience");
 
 const LazyDebugPage = lazy(() =>
   import("@/components/debug/debug-page").then((m) => ({
@@ -273,9 +276,20 @@ function WorkspaceWithClaude() {
   }, [initialized]);
 
   return (
-    <Suspense fallback={<div className="h-full w-full bg-background" />}>
-      <WorkspaceLayout />
-    </Suspense>
+    <ResilientSurface
+      surfaceId="workspace-route"
+      variant="route"
+      title="Workspace encountered an error"
+      description="The writing workspace hit an unexpected error. Your open files are still in memory—you can try again, return to projects, or save and reload."
+      showBackToProjects
+      onBackToProjects={() => useDocumentStore.getState().closeProject()}
+      showSaveAndReload
+      resetKeys={[projectRoot]}
+    >
+      <Suspense fallback={<div className="h-full w-full bg-background" />}>
+        <WorkspaceLayout />
+      </Suspense>
+    </ResilientSurface>
   );
 }
 
@@ -330,7 +344,35 @@ export function App({ onReady }: { onReady?: () => void }) {
   }, []);
 
   return (
-    <ErrorBoundary FallbackComponent={ErrorFallback}>
+    <ErrorBoundary
+      FallbackComponent={ErrorFallback}
+      onError={(error, info) => {
+        try {
+          const incident = useResilienceStore
+            .getState()
+            .recordCrash("app-root", error, {
+              componentStack: info?.componentStack ?? undefined,
+            });
+          resilienceLog.error("Root application error", {
+            surfaceId: "app-root",
+            incidentId: incident.id,
+            message: incident.message,
+            crashLoopDetected: incident.crashLoopDetected,
+          });
+        } catch {
+          // Never allow store or logging errors to break root fallback
+        }
+      }}
+      onReset={(details) => {
+        try {
+          useResilienceStore.getState().resolveSurface("app-root", {
+            recoveryAction: details.reason,
+          });
+        } catch {
+          // ignore store failure
+        }
+      }}
+    >
       <ThemeProvider
         attribute="class"
         defaultTheme="system"
@@ -350,11 +392,23 @@ export function App({ onReady }: { onReady?: () => void }) {
             />
             <div className="min-h-0 flex-1">
               {careerOpen ? (
-                <Suspense
-                  fallback={<div className="h-full w-full bg-background" />}
+                <ResilientSurface
+                  surfaceId="career-route"
+                  variant="route"
+                  title="Career view encountered an error"
+                  description="The Career view hit an unexpected error. You can try again, return to projects, or reload."
+                  showBackToProjects
+                  onBackToProjects={() =>
+                    useCareerStore.getState().closeCareer()
+                  }
+                  showSaveAndReload
                 >
-                  <CareerView />
-                </Suspense>
+                  <Suspense
+                    fallback={<div className="h-full w-full bg-background" />}
+                  >
+                    <CareerView />
+                  </Suspense>
+                </ResilientSurface>
               ) : projectRoot ? (
                 <WorkspaceWithClaude />
               ) : (
@@ -380,17 +434,28 @@ export function App({ onReady }: { onReady?: () => void }) {
                   </button>
                 </div>
                 <div className="h-[calc(60vh-2rem)] overflow-auto">
-                  <Suspense
-                    fallback={
-                      <div className="space-y-2 p-4">
-                        <Skeleton className="h-4 w-1/3" />
-                        <Skeleton className="h-3 w-full" />
-                        <Skeleton className="h-3 w-[90%]" />
-                      </div>
-                    }
+                  <ResilientSurface
+                    surfaceId="debug-route"
+                    variant="pane"
+                    title="Debug Panel encountered an error"
+                    safeModeAction={{
+                      label: "Close Debug Panel",
+                      description: "Close the Debug Panel to continue working.",
+                      onActivate: () => setShowDebug(false),
+                    }}
                   >
-                    <LazyDebugPage />
-                  </Suspense>
+                    <Suspense
+                      fallback={
+                        <div className="space-y-2 p-4">
+                          <Skeleton className="h-4 w-1/3" />
+                          <Skeleton className="h-3 w-full" />
+                          <Skeleton className="h-3 w-[90%]" />
+                        </div>
+                      }
+                    >
+                      <LazyDebugPage />
+                    </Suspense>
+                  </ResilientSurface>
                 </div>
               </div>
             </div>

@@ -8,6 +8,15 @@ import {
   type OpenAiCompatibleModelInfo,
   rememberModelListCapabilityMetadata,
 } from "@/lib/model-capabilities";
+import {
+  advanceSteps,
+  appendInstallLog,
+  failActiveStep,
+  type StepInfo,
+  type StepStatus,
+} from "@/stores/create-cli-setup-store";
+
+export type { StepInfo };
 
 const log = createLogger("claude-setup");
 const MOONSHOT_OFFICIAL_ORIGIN = "https://api.moonshot.ai";
@@ -41,14 +50,6 @@ type SetupStatus =
   | "not-authenticated"
   | "ready"
   | "error";
-
-type StepStatus = "pending" | "active" | "complete" | "error";
-
-export interface StepInfo {
-  id: string;
-  label: string;
-  status: StepStatus;
-}
 
 interface ClaudeSetupState {
   status: SetupStatus;
@@ -176,24 +177,6 @@ function canonicalOpenAiCompatibleBaseUrl(url: string) {
   }
 
   return trimmed;
-}
-
-function advanceSteps(
-  steps: StepInfo[],
-  targetId: string,
-  order: string[],
-): StepInfo[] {
-  const targetIdx = order.indexOf(targetId);
-  return steps.map((s) => {
-    const thisIdx = order.indexOf(s.id);
-    if (thisIdx < targetIdx && s.status !== "error") {
-      return { ...s, status: "complete" as const };
-    }
-    if (s.id === targetId) {
-      return { ...s, status: "active" as const };
-    }
-    return s;
-  });
 }
 
 // ─── Store ───
@@ -545,7 +528,7 @@ export const useClaudeSetupStore = create<ClaudeSetupState>((set, get) => ({
 
   _appendInstallLog: (line: string) => {
     set((state) => ({
-      installLogs: [...state.installLogs, line].slice(-200),
+      installLogs: appendInstallLog(state.installLogs, line),
     }));
   },
 
@@ -561,9 +544,7 @@ export const useClaudeSetupStore = create<ClaudeSetupState>((set, get) => ({
 
   _failCurrentStep: (error: string) => {
     set((state) => ({
-      installSteps: state.installSteps.map((s) =>
-        s.status === "active" ? { ...s, status: "error" as const } : s,
-      ),
+      installSteps: failActiveStep(state.installSteps),
       error,
     }));
   },
@@ -576,9 +557,7 @@ export const useClaudeSetupStore = create<ClaudeSetupState>((set, get) => ({
 
   _failCurrentLoginStep: (error: string) => {
     set((state) => ({
-      loginSteps: state.loginSteps.map((s) =>
-        s.status === "active" ? { ...s, status: "error" as const } : s,
-      ),
+      loginSteps: failActiveStep(state.loginSteps),
       error,
     }));
   },

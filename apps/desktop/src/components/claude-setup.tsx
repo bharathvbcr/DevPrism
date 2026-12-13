@@ -1,4 +1,4 @@
-import { useEffect, useId, useRef, useState } from "react";
+import { useEffect, useId, useState } from "react";
 import { listen, type UnlistenFn } from "@tauri-apps/api/event";
 import {
   DownloadIcon,
@@ -11,13 +11,17 @@ import {
   PlusIcon,
   TerminalIcon,
   CircleIcon,
-  ChevronRightIcon,
   GitBranchIcon,
   ExternalLinkIcon,
   KeyRoundIcon,
   Trash2Icon,
 } from "lucide-react";
 import { open as shellOpen } from "@tauri-apps/plugin-shell";
+import {
+  getSetupSurfaceClass,
+  InstallLogOutput,
+  SetupStepRow,
+} from "@/components/cli-setup-shell";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
@@ -28,10 +32,7 @@ import {
   SelectTrigger,
   SelectValue,
 } from "@/components/ui/select";
-import {
-  useClaudeSetupStore,
-  type StepInfo,
-} from "@/stores/claude-setup-store";
+import { useClaudeSetupStore } from "@/stores/claude-setup-store";
 import {
   getProviderDisplayName,
   getProviderIconSrc,
@@ -440,92 +441,6 @@ function useLoginEvents() {
   }, [isLoggingIn]);
 }
 
-// ─── Sub-components ───
-
-function StepRow({ step }: { step: StepInfo }) {
-  return (
-    <div className="flex items-center gap-2.5 py-1">
-      {step.status === "complete" && (
-        <CheckIcon className="size-3.5 text-success" />
-      )}
-      {step.status === "active" && (
-        <LoaderIcon className="size-3.5 animate-spin text-foreground" />
-      )}
-      {step.status === "pending" && (
-        <CircleIcon className="size-3.5 text-muted-foreground" />
-      )}
-      {step.status === "error" && (
-        <AlertCircleIcon className="size-3.5 text-destructive" />
-      )}
-      <span
-        className={cn(
-          "text-sm",
-          step.status === "complete" && "text-success",
-          step.status === "active" && "font-medium text-foreground",
-          step.status === "pending" && "text-muted-foreground",
-          step.status === "error" && "text-destructive",
-        )}
-      >
-        {step.label}
-      </span>
-    </div>
-  );
-}
-
-function InstallLogOutput() {
-  const logs = useClaudeSetupStore((s) => s.installLogs);
-  const visible = useClaudeSetupStore((s) => s.installLogsVisible);
-  const toggle = useClaudeSetupStore((s) => s.toggleInstallLogs);
-  const scrollRef = useRef<HTMLDivElement>(null);
-
-  useEffect(() => {
-    if (scrollRef.current && visible) {
-      scrollRef.current.scrollTop = scrollRef.current.scrollHeight;
-    }
-  }, [logs, visible]);
-
-  return (
-    <div className="mt-1">
-      <button
-        onClick={toggle}
-        className="flex items-center gap-1.5 text-muted-foreground text-xs transition-colors hover:text-foreground"
-      >
-        <ChevronRightIcon
-          className={cn(
-            "size-3 transition-transform duration-200",
-            visible && "rotate-90",
-          )}
-        />
-        {visible ? "Hide logs" : "Show logs"}
-        {logs.length > 0 && (
-          <span className="text-muted-foreground">({logs.length})</span>
-        )}
-      </button>
-      <div
-        className={cn(
-          "overflow-hidden transition-[max-height] duration-300 ease-in-out",
-          visible ? "max-h-40" : "max-h-0",
-        )}
-      >
-        <div
-          ref={scrollRef}
-          className="mt-2 max-h-36 overflow-y-auto rounded-md border border-border bg-foreground/3 p-3 font-mono text-[11px] text-muted-foreground leading-relaxed"
-        >
-          {logs.length === 0 ? (
-            <span className="italic">Waiting for output...</span>
-          ) : (
-            logs.map((line, i) => (
-              <div key={i} className="whitespace-pre-wrap break-all">
-                {line}
-              </div>
-            ))
-          )}
-        </div>
-      </div>
-    </div>
-  );
-}
-
 // ─── Main Component ───
 
 interface ClaudeSetupProps {
@@ -578,25 +493,15 @@ export function ClaudeSetup({
   const fetchProviderModels = useClaudeSetupStore((s) => s.fetchProviderModels);
   const checkStatus = useClaudeSetupStore((s) => s.checkStatus);
   const installSteps = useClaudeSetupStore((s) => s.installSteps);
+  const installLogs = useClaudeSetupStore((s) => s.installLogs);
+  const installLogsVisible = useClaudeSetupStore((s) => s.installLogsVisible);
+  const toggleInstallLogs = useClaudeSetupStore((s) => s.toggleInstallLogs);
   const loginSteps = useClaudeSetupStore((s) => s.loginSteps);
 
   useInstallEvents();
   useLoginEvents();
 
   const isEmbedded = variant === "embedded";
-  const setupSurfaceClass = (
-    tone: "default" | "error" | "warning" = "default",
-  ) =>
-    cn(
-      "flex w-full flex-col gap-3",
-      isEmbedded
-        ? "px-4 py-3"
-        : tone === "error"
-          ? "rounded-xl border border-destructive/30 bg-destructive/5 px-5 py-4"
-          : tone === "warning"
-            ? "rounded-xl border border-warning/30 bg-warning/5 px-5 py-4"
-            : "rounded-xl border border-border bg-muted/30 px-5 py-4",
-    );
 
   const handleSaveApiKey = async (
     selectedProvider: "claude-code" | "openai-compatible" = provider,
@@ -1144,7 +1049,7 @@ export function ClaudeSetup({
 
   if (variant === "provider-dialog" && status === "missing-git") {
     return (
-      <div className={setupSurfaceClass("warning")}>
+      <div className={getSetupSurfaceClass(isEmbedded, "warning")}>
         <div className="flex items-center gap-2">
           <GitBranchIcon className="size-5 shrink-0 text-warning" />
           <div>
@@ -1180,7 +1085,7 @@ export function ClaudeSetup({
 
   if (variant === "provider-dialog" && status === "not-installed") {
     return (
-      <div className={setupSurfaceClass()}>
+      <div className={getSetupSurfaceClass(isEmbedded)}>
         <div className="flex items-center gap-2">
           <DownloadIcon className="size-5 shrink-0 text-muted-foreground" />
           <div>
@@ -1241,7 +1146,7 @@ export function ClaudeSetup({
 
     if (isEditingProvider) {
       return (
-        <div className={setupSurfaceClass()}>
+        <div className={getSetupSurfaceClass(isEmbedded)}>
           <div className="flex items-center gap-3">
             <CheckCircle2Icon className="size-5 shrink-0 text-success" />
             <div className="min-w-0 flex-1">
@@ -1419,7 +1324,7 @@ export function ClaudeSetup({
   // Installation in progress
   if (isInstalling) {
     return (
-      <div className={setupSurfaceClass()}>
+      <div className={getSetupSurfaceClass(isEmbedded)}>
         <div className="flex items-center gap-2">
           <TerminalIcon className="size-5 shrink-0 text-muted-foreground" />
           <p className="font-medium text-sm">Installing Claude Code</p>
@@ -1427,11 +1332,15 @@ export function ClaudeSetup({
 
         <div className="space-y-0 pl-1">
           {installSteps.map((step) => (
-            <StepRow key={step.id} step={step} />
+            <SetupStepRow key={step.id} step={step} />
           ))}
         </div>
 
-        <InstallLogOutput />
+        <InstallLogOutput
+          logs={installLogs}
+          visible={installLogsVisible}
+          onToggle={toggleInstallLogs}
+        />
       </div>
     );
   }
@@ -1439,7 +1348,7 @@ export function ClaudeSetup({
   // Login in progress
   if (isLoggingIn) {
     return (
-      <div className={setupSurfaceClass()}>
+      <div className={getSetupSurfaceClass(isEmbedded)}>
         <div className="flex items-center gap-2">
           <LogInIcon className="size-5 shrink-0 text-muted-foreground" />
           <p className="font-medium text-sm">Signing in to Claude</p>
@@ -1447,7 +1356,7 @@ export function ClaudeSetup({
 
         <div className="space-y-0 pl-1">
           {loginSteps.map((step) => (
-            <StepRow key={step.id} step={step} />
+            <SetupStepRow key={step.id} step={step} />
           ))}
         </div>
 
@@ -1462,7 +1371,7 @@ export function ClaudeSetup({
     const hasInstallSteps = installSteps.length > 0;
 
     return (
-      <div className={setupSurfaceClass("error")}>
+      <div className={getSetupSurfaceClass(isEmbedded, "error")}>
         <div className="flex items-center gap-2">
           <AlertCircleIcon className="size-5 shrink-0 text-destructive" />
           <p className="font-medium text-sm">
@@ -1473,7 +1382,7 @@ export function ClaudeSetup({
         {hasInstallSteps && (
           <div className="space-y-0 pl-1">
             {installSteps.map((step) => (
-              <StepRow key={step.id} step={step} />
+              <SetupStepRow key={step.id} step={step} />
             ))}
           </div>
         )}
@@ -1484,7 +1393,13 @@ export function ClaudeSetup({
           </p>
         )}
 
-        {hasInstallSteps && <InstallLogOutput />}
+        {hasInstallSteps && (
+          <InstallLogOutput
+            logs={installLogs}
+            visible={installLogsVisible}
+            onToggle={toggleInstallLogs}
+          />
+        )}
 
         <div className="flex items-center gap-2">
           <Button
@@ -1516,7 +1431,7 @@ export function ClaudeSetup({
 
   if (status === "missing-git") {
     return (
-      <div className={setupSurfaceClass("warning")}>
+      <div className={getSetupSurfaceClass(isEmbedded, "warning")}>
         <div className="flex items-center gap-2">
           <GitBranchIcon className="size-5 shrink-0 text-warning" />
           <div>
@@ -1553,7 +1468,7 @@ export function ClaudeSetup({
 
   if (status === "not-installed") {
     return (
-      <div className={setupSurfaceClass()}>
+      <div className={getSetupSurfaceClass(isEmbedded)}>
         <div className="flex items-center gap-2">
           <DownloadIcon className="size-5 shrink-0 text-muted-foreground" />
           <div>
@@ -1581,7 +1496,7 @@ export function ClaudeSetup({
 
   if (status === "not-authenticated") {
     return (
-      <div className={setupSurfaceClass()}>
+      <div className={getSetupSurfaceClass(isEmbedded)}>
         <div className="flex items-center gap-2">
           <KeyRoundIcon className="size-5 shrink-0 text-muted-foreground" />
           <div>

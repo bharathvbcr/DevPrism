@@ -11,7 +11,7 @@ import userEvent from "@testing-library/user-event";
 // Mock Tauri modules
 vi.mock("@tauri-apps/api/core", () => ({
   invoke: vi.fn(async (cmd: string) => {
-    if (cmd === "variant_list" || cmd === "list_variants") return [];
+    if (cmd === "variant_list") return [];
     if (cmd === "career_list_runs") return [];
     if (cmd === "career_list_personas") return [];
     if (cmd === "history_list") {
@@ -92,7 +92,7 @@ import { PdfPreview } from "@/components/workspace/preview/pdf-preview";
 import { useDocumentStore, clearPdfBytesCache } from "@/stores/document-store";
 import { useEditorTabsStore } from "@/stores/editor-tabs-store";
 import { useHistoryStore } from "@/stores/history-store";
-import { useResumeVariantsStore } from "@/stores/resume-variants-store";
+import { useVariantsStore } from "@/stores/variants-store";
 import { useSettingsStore } from "@/stores/settings-store";
 import { setTypstDiagnostics } from "@/lib/typst-diagnostics";
 import type { VariantInfo } from "@/lib/tauri/variants";
@@ -141,7 +141,7 @@ describe("Workspace Components Accessibility", () => {
       activeTabId: null,
       agentTabIds: [],
     });
-    useResumeVariantsStore.setState({
+    useVariantsStore.setState({
       ownerRoot: "/mock/project",
       activeVariantId: null,
       variants: [],

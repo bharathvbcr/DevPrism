@@ -258,4 +258,88 @@ describe("SettingsDialog top tabs and SettingsField primitives", () => {
     });
     expect(screen.getByText("Vim / Spell check")).toBeInTheDocument();
   });
+
+  it("renders accessible overflow scroll buttons with edge fades and auto-scrolls the active tab into view", async () => {
+    const rafSpy = vi
+      .spyOn(window, "requestAnimationFrame")
+      .mockImplementation((cb: FrameRequestCallback) => {
+        cb(0);
+        return 1;
+      });
+
+    try {
+      useSpacesStore.setState({ pendingSettingsDetailSection: "compilation" });
+      renderSettings();
+
+      const tablist = screen.getByRole("tablist", {
+        name: "Settings sections",
+      });
+      const compilationTab = screen.getByRole("tab", { name: "Compilation" });
+
+      let mockScrollLeft = 0;
+      Object.defineProperty(tablist, "clientWidth", {
+        configurable: true,
+        value: 360,
+      });
+      Object.defineProperty(tablist, "scrollWidth", {
+        configurable: true,
+        value: 720,
+      });
+      Object.defineProperty(tablist, "scrollLeft", {
+        configurable: true,
+        get: () => mockScrollLeft,
+        set: (value: number) => {
+          mockScrollLeft = value;
+        },
+      });
+      vi.spyOn(tablist, "getBoundingClientRect").mockReturnValue({
+        x: 0,
+        y: 0,
+        left: 0,
+        top: 0,
+        right: 360,
+        bottom: 36,
+        width: 360,
+        height: 36,
+        toJSON: () => ({}),
+      });
+      vi.spyOn(compilationTab, "getBoundingClientRect").mockImplementation(
+        () => ({
+          x: 600 - mockScrollLeft,
+          y: 0,
+          left: 600 - mockScrollLeft,
+          top: 0,
+          right: 710 - mockScrollLeft,
+          bottom: 32,
+          width: 110,
+          height: 32,
+          toJSON: () => ({}),
+        }),
+      );
+
+      // Trigger resize to run scrollActiveTabIntoView with mocked geometry
+      fireEvent(window, new Event("resize"));
+
+      // Compilation tab should be scrolled into view
+      expect(mockScrollLeft).toBeGreaterThan(0);
+
+      // Left scroll button should appear with accessible label and non-trapping tabIndex
+      const leftButton = await screen.findByRole("button", {
+        name: "Scroll settings tabs left",
+      });
+      expect(leftButton).toHaveAttribute("tabindex", "-1");
+
+      // Clicking left scroll button shifts scrollLeft backward and reveals right button
+      const prevScrollLeft = mockScrollLeft;
+      fireEvent.click(leftButton);
+      expect(mockScrollLeft).toBeLessThan(prevScrollLeft);
+
+      const rightButton = await screen.findByRole("button", {
+        name: "Scroll settings tabs right",
+      });
+      expect(rightButton).toHaveAttribute("tabindex", "-1");
+    } finally {
+      rafSpy.mockRestore();
+    }
+  });
 });

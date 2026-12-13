@@ -138,4 +138,28 @@ describe("ProjectPicker adaptive header and empty state", () => {
     // Resolved version appears cleanly in footer
     expect(await screen.findByText("DevPrism v1.4.0")).toBeInTheDocument();
   });
+
+  it("opens the New space dialog with viewport clamping and a responsive two-column form layout", async () => {
+    const user = userEvent.setup();
+    render(<ProjectPicker />);
+
+    await user.click(screen.getByRole("button", { name: /New space/i }));
+
+    const dialog = await screen.findByRole("dialog", { name: "New space" });
+    expect(dialog.className).toContain("max-h-[calc(100dvh-2rem)]");
+    expect(dialog.className).toContain("overflow-y-auto");
+    expect(dialog.className).toContain(
+      "min-[769px]:w-[min(51.25rem,calc(100vw-2rem))]",
+    );
+
+    const grid = dialog.querySelector("form > div");
+    expect(grid?.className).toContain("grid-cols-1");
+    expect(grid?.className).toContain("min-[769px]:grid-cols-2");
+
+    expect(screen.getByLabelText("Name")).toBeInTheDocument();
+    expect(screen.getByLabelText(/Description/i)).toBeInTheDocument();
+    expect(
+      screen.getByRole("button", { name: "Create space" }),
+    ).toBeInTheDocument();
+  });
 });

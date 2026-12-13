@@ -303,5 +303,15 @@ describe("EnvironmentOnboarding", () => {
     });
     expect(disclosureButton).toHaveAttribute("aria-expanded", "true");
     expect(screen.getByText("LaTeX engine")).toBeInTheDocument();
+
+    const dialog = screen.getByRole("dialog");
+    expect(dialog.className).toContain(
+      "min-[769px]:w-[min(50rem,calc(100vw-2rem))]",
+    );
+    const panelId = disclosureButton.getAttribute("aria-controls");
+    expect(panelId).toBeTruthy();
+    const panel = document.getElementById(panelId!);
+    expect(panel?.className).toContain("grid-cols-1");
+    expect(panel?.className).toContain("min-[769px]:grid-cols-2");
   });
 });

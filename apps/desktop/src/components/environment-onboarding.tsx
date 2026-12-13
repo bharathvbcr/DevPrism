@@ -564,7 +564,7 @@ export function EnvironmentOnboarding() {
         }}
       >
         <DialogContent
-          className="flex max-h-[85vh] w-[min(34rem,calc(100vw-2rem))] flex-col gap-0 overflow-hidden rounded-2xl border-border/70 p-0 shadow-xl sm:max-w-none"
+          className="flex max-h-[85vh] w-[min(34rem,calc(100vw-2rem))] flex-col gap-0 overflow-hidden rounded-2xl border-border/70 p-0 shadow-xl sm:max-w-none min-[769px]:w-[min(50rem,calc(100vw-2rem))]"
           onCloseAutoFocus={(e) => {
             e.preventDefault();
             const el = focusReturnRef.current;
@@ -645,7 +645,10 @@ export function EnvironmentOnboarding() {
                   />
                 </button>
                 {isOptionalExpanded && (
-                  <div id={optionalPanelId} className="space-y-1.5 pt-0.5">
+                  <div
+                    id={optionalPanelId}
+                    className="grid grid-cols-1 gap-2 pt-0.5 min-[769px]:grid-cols-2"
+                  >
                     {optionalItems.map(({ id, ...item }) => (
                       <SetupItem key={id} {...item} />
                     ))}
@@ -761,7 +764,7 @@ function SetupItem({
   return (
     <div
       className={cn(
-        "grid w-full max-w-full grid-cols-[2.25rem_minmax(0,1fr)_auto] items-center gap-3 rounded-xl border px-3.5 transition-colors",
+        "grid h-full w-full max-w-full grid-cols-[2.25rem_minmax(0,1fr)_auto] items-center gap-3 rounded-xl border px-3.5 transition-colors",
         optional
           ? "border-border/50 bg-muted/20 py-2.5 hover:bg-muted/35"
           : "border-border/70 bg-card py-3 shadow-xs hover:bg-muted/30",

@@ -1,4 +1,11 @@
-import { BookOpenIcon, Loader2Icon, SparklesIcon, XIcon } from "lucide-react";
+import { useState } from "react";
+import {
+  ChevronDownIcon,
+  ChevronRightIcon,
+  Loader2Icon,
+  SparklesIcon,
+  XIcon,
+} from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
@@ -46,14 +53,10 @@ export interface SynthesizeFormProps {
   onSummaryChange: (value: string) => void;
   running: boolean;
   canRun: boolean;
-  /** When embeddings are down — button label / degraded affordance. */
-  embeddingsDown?: boolean;
   onRun: () => void;
   onCancel: () => void;
   showClear: boolean;
   onClear: () => void;
-  /** Optional "Add knowledge" quick-add (kb-integration). */
-  onAddKnowledge?: () => void;
 }
 
 export function SynthesizeForm({
@@ -77,13 +80,26 @@ export function SynthesizeForm({
   onSummaryChange,
   running,
   canRun,
-  embeddingsDown = false,
   onRun,
   onCancel,
   showClear,
   onClear,
-  onAddKnowledge,
 }: SynthesizeFormProps) {
+  const missingRequiredContact =
+    !header.fullName.trim() || !header.email.trim();
+  const [profileExpanded, setProfileExpanded] = useState(
+    missingRequiredContact,
+  );
+
+  const previewParts: string[] = [];
+  if (header.fullName.trim()) previewParts.push(header.fullName.trim());
+  if (header.email.trim()) previewParts.push(header.email.trim());
+  if (summary.trim()) previewParts.push("Summary saved");
+  const profilePreview =
+    previewParts.length > 0
+      ? previewParts.join(" · ")
+      : "Add your name and email";
+
   return (
     <>
       <section className="space-y-2">
@@ -103,22 +119,54 @@ export function SynthesizeForm({
         </p>
       </section>
 
-      <ContactHeaderEditor
-        header={header}
-        onChange={onHeaderChange}
-        disabled={running}
-      />
+      <section className="overflow-hidden rounded-lg border border-border/60 bg-muted/10">
+        <button
+          type="button"
+          aria-expanded={profileExpanded}
+          onClick={() => setProfileExpanded((prev) => !prev)}
+          className="flex w-full items-center justify-between gap-3 px-3 py-2.5 text-left transition-colors hover:bg-muted/30"
+        >
+          <div className="flex min-w-0 flex-1 items-center gap-2">
+            {profileExpanded ? (
+              <ChevronDownIcon className="size-3.5 shrink-0 text-muted-foreground" />
+            ) : (
+              <ChevronRightIcon className="size-3.5 shrink-0 text-muted-foreground" />
+            )}
+            <span className="shrink-0 font-medium text-xs">
+              Contact & summary
+            </span>
+            {!profileExpanded && (
+              <span className="min-w-0 truncate text-muted-foreground text-xs">
+                {profilePreview}
+              </span>
+            )}
+          </div>
+          <span className="shrink-0 text-[11px] text-muted-foreground">
+            {profileExpanded ? "Hide" : "Edit"}
+          </span>
+        </button>
 
-      <section className="space-y-2">
-        <Label htmlFor="synth-summary">Professional summary</Label>
-        <Textarea
-          id="synth-summary"
-          value={summary}
-          onChange={(e) => onSummaryChange(e.target.value)}
-          placeholder="Imported or drafted summary (optional). Used if the summary model fails."
-          className="min-h-[72px] resize-y text-xs leading-relaxed"
-          disabled={running}
-        />
+        {profileExpanded && (
+          <div className="space-y-4 border-border/50 border-t p-3">
+            <ContactHeaderEditor
+              header={header}
+              onChange={onHeaderChange}
+              disabled={running}
+            />
+
+            <div className="space-y-2">
+              <Label htmlFor="synth-summary">Professional summary</Label>
+              <Textarea
+                id="synth-summary"
+                value={summary}
+                onChange={(e) => onSummaryChange(e.target.value)}
+                placeholder="Imported or drafted summary (optional). Used if the summary model fails."
+                className="min-h-[72px] resize-y text-xs leading-relaxed"
+                disabled={running}
+              />
+            </div>
+          </div>
+        )}
       </section>
 
       <div className="grid gap-4 sm:grid-cols-2">
@@ -219,24 +267,8 @@ export function SynthesizeForm({
           ) : (
             <SparklesIcon className="size-3.5" />
           )}
-          {running
-            ? "Synthesizing…"
-            : embeddingsDown
-              ? "Run in degraded mode"
-              : "Run synthesis"}
+          {running ? "Synthesizing…" : "Run synthesis"}
         </Button>
-        {onAddKnowledge && !running && (
-          <Button
-            type="button"
-            variant="outline"
-            size="sm"
-            className="gap-1.5"
-            onClick={onAddKnowledge}
-          >
-            <BookOpenIcon className="size-3.5" />
-            Add knowledge
-          </Button>
-        )}
         {running && (
           <Button
             variant="outline"
@@ -268,7 +300,7 @@ function ContactHeaderEditor({
   disabled?: boolean;
 }) {
   return (
-    <section className="space-y-3 rounded-lg border border-border/60 bg-muted/10 p-3">
+    <div className="space-y-3">
       <div>
         <h2 className="font-medium text-sm">Contact header</h2>
         <p className="text-muted-foreground text-xs">
@@ -348,6 +380,6 @@ function ContactHeaderEditor({
           />
         </div>
       </div>
-    </section>
+    </div>
   );
 }

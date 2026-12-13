@@ -183,23 +183,39 @@ describe("Career Forms & Setup Accessibility", () => {
   });
 
   describe("PersonaEditor", () => {
-    it("binds all Field labels and the Section order group", () => {
+    it("binds all Field labels, Skill priorities group, and Section order controls", () => {
+      const personaWithSkills = createEmptyPersona({
+        ...persona,
+        skillWeights: { python: 1.2 },
+      });
       render(
-        <PersonaEditor persona={persona} saving={false} onSave={vi.fn()} />,
+        <PersonaEditor
+          persona={personaWithSkills}
+          saving={false}
+          onSave={vi.fn()}
+        />,
       );
 
-      expect(screen.getByLabelText("ID")).toBeInTheDocument();
+      expect(screen.queryByLabelText("ID")).toBeNull();
       expect(screen.getByLabelText("Label")).toBeInTheDocument();
       expect(screen.getByLabelText("Default template")).toBeInTheDocument();
       expect(screen.getByLabelText("Tone directive")).toBeInTheDocument();
       expect(
-        screen.getByLabelText("Skill weights (skill:weight, comma-separated)"),
+        screen.getByRole("group", { name: "Skill priorities" }),
       ).toBeInTheDocument();
+      expect(screen.getByLabelText("Skill 1")).toBeInTheDocument();
+      expect(screen.getByLabelText("Priority for python")).toBeInTheDocument();
       expect(
-        screen.getByLabelText("Reorder (comma-separated section ids)"),
+        screen.getByRole("button", { name: "Remove skill python" }),
       ).toBeInTheDocument();
       expect(
         screen.getByRole("group", { name: "Section order" }),
+      ).toBeInTheDocument();
+      expect(
+        screen.getByRole("button", { name: "Move Experience up" }),
+      ).toBeInTheDocument();
+      expect(
+        screen.getByRole("button", { name: "Move Experience down" }),
       ).toBeInTheDocument();
     });
   });
@@ -223,7 +239,8 @@ describe("Career Forms & Setup Accessibility", () => {
   });
 
   describe("SynthesizeForm", () => {
-    it("binds Persona, Template, and Save as select triggers to their labels", () => {
+    it("binds Persona, Template, Save as, and collapsed Contact & summary disclosure labels", async () => {
+      const user = userEvent.setup();
       render(
         <SynthesizeForm
           jdText="Senior ML Engineer"
@@ -265,6 +282,16 @@ describe("Career Forms & Setup Accessibility", () => {
         />,
       );
 
+      // Collapsed by default when name and email are saved
+      expect(screen.queryByLabelText("Professional summary")).toBeNull();
+      const disclosure = screen.getByRole("button", {
+        name: /Contact & summary/i,
+      });
+      expect(disclosure).toHaveAttribute("aria-expanded", "false");
+      await user.click(disclosure);
+      expect(disclosure).toHaveAttribute("aria-expanded", "true");
+
+      expect(screen.getByLabelText("Full name")).toBeInTheDocument();
       expect(screen.getByLabelText("Professional summary")).toBeInTheDocument();
       expect(screen.getByLabelText("Persona")).toBeInTheDocument();
       expect(screen.getByLabelText("Template")).toBeInTheDocument();

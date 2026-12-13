@@ -207,10 +207,10 @@ export function CareerKnowledgeTab() {
       }
       if (deferred) {
         setNotice(
-          "Chunks stored without embeddings. Install an embedding model (or configure Gemini embeddings) then backfill.",
+          "Notes saved, but search indexing is paused. Install a search model or configure a provider in AI settings, then index notes.",
         );
         toast.warning(
-          `Ingested ${paths.length} source(s), but embeddings were deferred`,
+          `Saved ${paths.length} source(s), but search indexing was paused`,
         );
       } else {
         toast.success(`Ingested ${paths.length} source(s)`);
@@ -270,9 +270,9 @@ export function CareerKnowledgeTab() {
       });
       if (deferred) {
         setNotice(
-          "Chunks stored without embeddings. Install an embedding model then backfill.",
+          "Notes saved, but search indexing is paused. Install a search model, then index notes.",
         );
-        toast.warning("Ingested content, but embeddings were deferred");
+        toast.warning("Saved content, but search indexing was paused");
       } else {
         toast.success("Ingested pasted content");
       }
@@ -306,7 +306,9 @@ export function CareerKnowledgeTab() {
   const handleBackfill = async () => {
     setBusy(true);
     const id = "backfill";
-    setProgressItems([{ id, label: "Backfill embeddings", status: "active" }]);
+    setProgressItems([
+      { id, label: "Index knowledge notes", status: "active" },
+    ]);
     try {
       const out = await backfillKbEmbeddings({
         onProcessingProgress: (progress) => {
@@ -314,14 +316,15 @@ export function CareerKnowledgeTab() {
         },
       });
       if (out.deferred) {
-        patchItem(id, { status: "deferred", error: out.error });
+        if (out.error) {
+          console.warn("Knowledge indexing deferred:", out.error);
+        }
+        patchItem(id, { status: "deferred" });
         setNotice(
-          out.error ??
-            "Still no embedding provider. Start tessl-embed, pull nomic-embed-text, or use a Gemini credential.",
+          "Semantic search is still unavailable. Install a search model or configure a provider in AI settings.",
         );
         toast.warning(
-          out.error ??
-            "Embeddings still unavailable. Start tessl-embed, pull nomic-embed-text, or open AI settings.",
+          "Semantic search is still unavailable. Install a search model or open AI settings.",
         );
       } else {
         patchItem(id, {
@@ -331,11 +334,11 @@ export function CareerKnowledgeTab() {
             current: out.embedded,
             total: Math.max(1, out.embedded),
             chunks: out.embedded,
-            detail: `Embedded ${out.embedded} chunk(s)`,
+            detail: `Indexed ${out.embedded} section(s)`,
           },
         });
         setNotice(null);
-        toast.success(`Embedded ${out.embedded} chunk(s)`);
+        toast.success(`Indexed ${out.embedded} section(s)`);
       }
       await refresh();
     } catch (err) {
@@ -354,9 +357,12 @@ export function CareerKnowledgeTab() {
       const creds = useClaudeSetupStore.getState().openAiCredentials ?? [];
       const baseUrl = getOllamaBaseUrl(resolveOllamaCredential(creds, null));
       await pull(FALLBACK_EMBED_MODEL.id, baseUrl);
-      toast.success(`Pulling ${FALLBACK_EMBED_MODEL.id}`);
+      toast.success("Installing search model…");
     } catch (err) {
-      toast.error(err instanceof Error ? err.message : String(err));
+      console.warn("Search model install failed:", err);
+      toast.error(
+        "Could not install search model. Open AI settings to configure one.",
+      );
     }
   };
 
@@ -430,7 +436,7 @@ export function CareerKnowledgeTab() {
             onClick={() => void handleBackfill()}
           >
             <RefreshCwIcon className="size-3.5" />
-            Backfill embeddings
+            Index notes
           </Button>
           <Button
             size="sm"
@@ -438,7 +444,7 @@ export function CareerKnowledgeTab() {
             disabled={pulling || busy}
             onClick={() => void handlePullEmbed()}
           >
-            Pull {FALLBACK_EMBED_MODEL.id}
+            Install search model
           </Button>
         </div>
 
@@ -450,9 +456,9 @@ export function CareerKnowledgeTab() {
         {notice && (
           <InlineBanner
             kind="warning"
-            title="Embeddings deferred"
+            title="Search indexing paused"
             message={notice}
-            actionLabel="Pull embedding model"
+            actionLabel="Install search model"
             onAction={() => void handlePullEmbed()}
             secondaryActionLabel="AI settings"
             onSecondaryAction={() => dispatchOpenSettings("ai")}

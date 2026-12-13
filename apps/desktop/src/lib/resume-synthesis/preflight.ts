@@ -54,6 +54,8 @@ export interface EmbeddingReadiness {
   available: boolean;
   issue: EmbeddingIssue;
   message: string;
+  /** Optional raw error string for expandable technical details or logs. */
+  technicalDetail?: string;
 }
 
 export interface DataReadiness {
@@ -357,7 +359,7 @@ async function probeEmbeddings(force = false): Promise<EmbeddingReadiness> {
       status: "ok",
       available: true,
       issue: null,
-      message: "Embedding provider ready",
+      message: "Semantic search ready",
     };
     embedProbeCache = { at: now, result };
     return result;
@@ -365,35 +367,29 @@ async function probeEmbeddings(force = false): Promise<EmbeddingReadiness> {
     const message = err instanceof Error ? err.message : String(err);
     const classified = classifyOllamaError(message);
     let issue: EmbeddingIssue = "error";
-    let status: ReadinessLevel = "warn";
-    let userMessage = message;
+    const status: ReadinessLevel = "warn";
+    let userMessage: string;
 
     if (
       classified.kind === "unreachable" ||
       /E_OLLAMA_UNREACHABLE/i.test(message)
     ) {
       issue = "unreachable";
-      status = "warn";
       userMessage =
-        classified.message ||
-        "Cannot reach Ollama for embeddings. Evidence search will be empty.";
+        "Local semantic search service is offline. Resume tailoring will use keyword matching without knowledge notes.";
     } else if (classified.kind === "no_model" || /E_NO_MODEL/i.test(message)) {
       issue = "no-model";
-      status = "warn";
       userMessage =
-        classified.message ||
-        "No embedding model installed. Start tessl-embed, pull nomic-embed-text, or use a cloud embed provider.";
+        "No semantic search model is installed. Install one or configure a provider in AI settings.";
     } else if (
       classified.kind === "embed_server_down" ||
       /E_EMBED_SERVER_DOWN/i.test(message)
     ) {
-      // The store is on tessl and tessl-embed is down: the message carries the
-      // start command. Not "no-model": pulling an Ollama model would be the
-      // wrong fix (it would switch models).
-      status = "warn";
-      userMessage = classified.message || message;
+      userMessage =
+        "Local semantic search service is not running. Start it or choose another provider in AI settings.";
     } else {
-      userMessage = `Embeddings unavailable: ${message}`;
+      userMessage =
+        "Semantic search is currently unavailable. Resume tailoring will use keyword matching.";
     }
 
     const result: EmbeddingReadiness = {
@@ -401,6 +397,7 @@ async function probeEmbeddings(force = false): Promise<EmbeddingReadiness> {
       available: false,
       issue,
       message: userMessage,
+      technicalDetail: classified.message || message || undefined,
     };
     embedProbeCache = { at: now, result };
     return result;

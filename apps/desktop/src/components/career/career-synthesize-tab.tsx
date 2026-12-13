@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { toast } from "sonner";
+import { ConfirmDialog } from "@/components/ui/confirm-dialog";
 import { InlineBanner } from "@/components/ui/inline-banner";
 import { ScrollArea } from "@/components/ui/scroll-area";
 import { listRuns, type SynthesisRun } from "@/lib/career";
@@ -20,13 +21,12 @@ import { useSettingsStore } from "@/stores/settings-store";
 import { canUseAiAssist } from "@/lib/ai-assist";
 import {
   AddKnowledgeDialog,
-  AiReadinessCard,
   BlockDiffCards,
   CREATE_NEW_MASTER,
-  KnowledgePanel,
   LiveScoredBlocksTable,
   MatchReportPanel,
   PipelineBoard,
+  ReadinessStrip,
   ResultPreviewPanel,
   RunsHistory,
   SYNTHESIS_STAGE_ORDER,
@@ -36,7 +36,7 @@ import {
 /**
  * Career → Synthesize tab.
  *
- * Layout: readiness → knowledge → form → always-visible pipeline board →
+ * Layout: unified readiness strip → form → collapsible pipeline board →
  * results (diffs / gaps) → history.
  */
 export function CareerSynthesizeTab() {
@@ -92,6 +92,7 @@ export function CareerSynthesizeTab() {
   const [runsError, setRunsError] = useState<string | null>(null);
   const [elapsedMs, setElapsedMs] = useState(0);
   const [addKnowledgeOpen, setAddKnowledgeOpen] = useState(false);
+  const [confirmNoSearchOpen, setConfirmNoSearchOpen] = useState(false);
   const [activityExpanded, setActivityExpanded] = useState(true);
   const autoOpenAttempted = useRef(false);
 
@@ -260,14 +261,7 @@ export function CareerSynthesizeTab() {
     openRunRow,
   ]);
 
-  const handleRun = async () => {
-    if (!canRun) return;
-    if (readiness?.embeddingsDown) {
-      const ok = window.confirm(
-        "Embeddings are unavailable. Synthesis will run in degraded mode (no knowledge evidence / weaker hybrid scoring). Continue?",
-      );
-      if (!ok) return;
-    }
+  const executeRun = async () => {
     setSelectedPersonaId(personaId);
     setPreviewTab("tex");
     setActivityExpanded(true);
@@ -300,6 +294,15 @@ export function CareerSynthesizeTab() {
     }
   };
 
+  const handleRun = () => {
+    if (!canRun) return;
+    if (readiness?.embeddingsDown) {
+      setConfirmNoSearchOpen(true);
+      return;
+    }
+    void executeRun();
+  };
+
   const handleCancel = () => {
     cancel();
     toast.message("Cancelling synthesis…");
@@ -329,14 +332,6 @@ export function CareerSynthesizeTab() {
     }
   };
 
-  const focusJd = useCallback(() => {
-    const el = document.getElementById(
-      "synth-jd",
-    ) as HTMLTextAreaElement | null;
-    el?.focus();
-    el?.scrollIntoView({ behavior: "smooth", block: "center" });
-  }, []);
-
   const showLiveScores =
     report &&
     (running ||
@@ -363,20 +358,12 @@ export function CareerSynthesizeTab() {
     <div className="flex h-full min-h-0 gap-4">
       <ScrollArea className="min-h-0 flex-1">
         <div className="flex max-w-4xl flex-col gap-5 pr-3 pb-8">
-          <AiReadinessCard onAddKnowledge={() => setAddKnowledgeOpen(true)} />
-          <KnowledgePanel onAddKnowledge={() => setAddKnowledgeOpen(true)} />
-
-          {blocks.length === 0 && (
-            <InlineBanner
-              kind="info"
-              title="Add experience blocks first"
-              message="Synthesis picks from your Career database. Import a resume or open Database to add blocks before running."
-              actionLabel="Import resume"
-              onAction={() => requestResumeImport()}
-              secondaryActionLabel="Open Database"
-              onSecondaryAction={() => setActiveTab("database")}
-            />
-          )}
+          <ReadinessStrip
+            blockCount={blocks.length}
+            onAddKnowledge={() => setAddKnowledgeOpen(true)}
+            onImportResume={() => requestResumeImport()}
+            onOpenDatabase={() => setActiveTab("database")}
+          />
 
           <SynthesizeForm
             jdText={jdText}
@@ -399,15 +386,13 @@ export function CareerSynthesizeTab() {
             onSummaryChange={setResumeSummary}
             running={running}
             canRun={canRun}
-            embeddingsDown={Boolean(readiness?.embeddingsDown)}
-            onRun={() => void handleRun()}
+            onRun={handleRun}
             onCancel={handleCancel}
             showClear={showClear}
             onClear={() => {
               reset();
               setActivityExpanded(false);
             }}
-            onAddKnowledge={() => setAddKnowledgeOpen(true)}
           />
 
           <PipelineBoard
@@ -422,16 +407,6 @@ export function CareerSynthesizeTab() {
             collapsed={activityCollapsed}
             onToggleCollapsed={() => setActivityExpanded((v) => !v)}
             viewingStoredRunId={viewingStoredRunId}
-            canRun={canRun}
-            jdLength={jdText.trim().length}
-            blockCount={blocks.length}
-            hasPersona={Boolean(personaId)}
-            hasTemplate={Boolean(templateId)}
-            readiness={readiness}
-            onFocusJd={focusJd}
-            onOpenDatabase={() => setActiveTab("database")}
-            onImportResume={() => requestResumeImport()}
-            onAddKnowledge={() => setAddKnowledgeOpen(true)}
           />
 
           {showLiveScores && report && !activityCollapsed && (
@@ -495,6 +470,18 @@ export function CareerSynthesizeTab() {
       <AddKnowledgeDialog
         open={addKnowledgeOpen}
         onOpenChange={setAddKnowledgeOpen}
+      />
+      <ConfirmDialog
+        open={confirmNoSearchOpen}
+        onOpenChange={setConfirmNoSearchOpen}
+        title="Continue without semantic search?"
+        description="Semantic search is currently unavailable. Resume tailoring will use keyword matching and won't pull in your knowledge notes."
+        confirmLabel="Continue anyway"
+        cancelLabel="Cancel"
+        onConfirm={() => {
+          setConfirmNoSearchOpen(false);
+          void executeRun();
+        }}
       />
     </div>
   );

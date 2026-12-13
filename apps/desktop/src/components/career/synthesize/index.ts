@@ -2,18 +2,17 @@
  * Synthesize tab components.
  *
  * Mount points:
- * - `AiReadinessCard` → top of `CareerSynthesizeTab` (preflight)
- * - `KnowledgePanel` → knowledge coverage + add CTA
- * - `AddKnowledgeDialog` → form / panel actions (kb-integration)
- * - `PipelineBoard` → always-visible stage board + run-blocked explainer
+ * - `ReadinessStrip` → top of `CareerSynthesizeTab` (unified preflight + data readiness)
+ * - `AddKnowledgeDialog` → readiness strip action (kb-integration)
+ * - `PipelineBoard` → collapsible idle pipeline summary + live RunProgressView
  * - `RunProgressView` → live/done activity (composed inside PipelineBoard)
  * - `BlockDiffCards` / `GapAnalysisPanel` / results / history → post-run UX
  */
 
-export { AiReadinessCard } from "./ai-readiness-card";
 export { AddKnowledgeDialog } from "./add-knowledge-dialog";
 export { KnowledgePanel } from "./knowledge-panel";
 export { PipelineBoard } from "./pipeline-board";
+export { ReadinessStrip, type ReadinessStripProps } from "./readiness-strip";
 export { RunProgressView, SYNTHESIS_STAGE_ORDER } from "./run-progress-view";
 export {
   BlockDiffCards,

@@ -125,17 +125,18 @@ export function CareerDatabaseTab() {
         },
       });
       if (out.deferred) {
+        if (out.error) {
+          console.warn("Block indexing deferred:", out.error);
+        }
         setEmbedProgress([
           {
             id,
-            label: "Embed all blocks",
+            label: "Index all blocks",
             status: "deferred",
-            error: out.error,
           },
         ]);
         toast.error(
-          out.error ??
-            "Embeddings unavailable. Start tessl-embed, pull nomic-embed-text, or configure a cloud embed provider.",
+          "Semantic search is unavailable. Install a search model or configure a provider in AI settings.",
         );
       } else if (out.embedded === 0) {
         setEmbedProgress([

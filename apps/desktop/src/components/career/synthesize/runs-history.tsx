@@ -5,6 +5,7 @@ import { cn } from "@/lib/utils";
 import {
   atsScoreFromReport,
   parseStoredMatchReport,
+  templateDisplayName,
 } from "@/lib/resume-synthesis";
 import type { SynthesisRun } from "@/lib/career";
 
@@ -88,8 +89,8 @@ export function RunsHistory({
                       · {personaLabel(r.personaId)}
                     </span>
                   </p>
-                  <p className="truncate font-mono text-[10px] text-muted-foreground">
-                    {r.jdHash} · {when}
+                  <p className="truncate text-[11px] text-muted-foreground">
+                    {templateDisplayName(r.templateId)} · {when}
                   </p>
                 </div>
                 {ats != null && (

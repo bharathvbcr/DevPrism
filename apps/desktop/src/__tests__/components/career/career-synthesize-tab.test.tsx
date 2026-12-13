@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import { render, screen } from "@testing-library/react";
+import { fireEvent, render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { createEmptyBlock, createEmptyPersona } from "@/lib/career";
 import type {
@@ -326,7 +326,8 @@ describe("CareerSynthesizeTab progress UI", () => {
     expect(refreshReadiness).toHaveBeenCalled();
   });
 
-  it("always shows the idle pipeline board and run-blocked explainer", () => {
+  it("renders unified ReadinessStrip, collapsed idle pipeline board, and no duplicate Add knowledge button", async () => {
+    const user = userEvent.setup();
     synthState = baseSynth({
       running: false,
       stage: null,
@@ -346,27 +347,136 @@ describe("CareerSynthesizeTab progress UI", () => {
           status: "ok",
           available: true,
           issue: null,
-          message: "Embeddings ready",
+          message: "Semantic search ready",
         },
         data: {
           status: "ok",
           blockCount: 1,
           blocksMissingEmbeddings: 0,
-          kbSourceCount: 0,
+          kbSourceCount: 2,
           kbChunksMissingEmbeddings: 0,
-          message: "1 block",
+          message: "1 block · 2 knowledge sources",
         },
         canRunWithAi: true,
         embeddingsDown: false,
       },
     });
     render(<CareerSynthesizeTab />);
-    expect(screen.getByText("Synthesis pipeline")).toBeInTheDocument();
-    expect(screen.getByText("Run blocked")).toBeInTheDocument();
+
+    expect(screen.getByLabelText("Readiness")).toBeInTheDocument();
+    expect(screen.queryByLabelText("AI readiness")).toBeNull();
+    expect(screen.queryByLabelText("Knowledge base")).toBeNull();
+    expect(screen.queryByText("Run blocked")).toBeNull();
     expect(
-      screen.getAllByText(/Need at least 40 characters/).length,
-    ).toBeGreaterThan(0);
-    expect(screen.getByText(/Extract must-have skills/)).toBeInTheDocument();
+      screen.getAllByRole("button", { name: /add knowledge/i }),
+    ).toHaveLength(1);
+
+    const pipelineToggle = screen.getByRole("button", {
+      name: /Synthesis pipeline/i,
+    });
+    expect(pipelineToggle).toHaveAttribute("aria-expanded", "false");
+    await user.click(pipelineToggle);
     expect(screen.getByText("Analyze JD")).toBeInTheDocument();
+  });
+
+  it("collapses Contact & summary when name and email are saved and expands on click", async () => {
+    const user = userEvent.setup();
+    settingsState.resumeHeader = {
+      fullName: "Ada Lovelace",
+      email: "ada@example.com",
+      phone: "",
+      cityRegion: "",
+    };
+
+    try {
+      render(<CareerSynthesizeTab />);
+      const toggle = screen.getByRole("button", {
+        name: /Contact & summary/i,
+      });
+      expect(toggle).toHaveAttribute("aria-expanded", "false");
+      expect(
+        screen.getByText(/Ada Lovelace · ada@example\.com/),
+      ).toBeInTheDocument();
+      expect(screen.queryByLabelText("Full name")).toBeNull();
+
+      await user.click(toggle);
+      expect(toggle).toHaveAttribute("aria-expanded", "true");
+      expect(screen.getByLabelText("Full name")).toBeInTheDocument();
+      expect(screen.getByLabelText("Professional summary")).toBeInTheDocument();
+    } finally {
+      settingsState.resumeHeader = {
+        fullName: "",
+        email: "",
+        phone: "",
+        cityRegion: "",
+      };
+    }
+  });
+
+  it("opens ConfirmDialog instead of window.confirm when semantic search is unavailable, and starts run on confirm", async () => {
+    const user = userEvent.setup();
+    const confirmSpy = vi.spyOn(window, "confirm");
+    run.mockResolvedValueOnce(null);
+
+    synthState = baseSynth({
+      running: false,
+      stage: null,
+      stageId: "idle",
+      readiness: {
+        checkedAt: Date.now(),
+        text: {
+          status: "ok",
+          available: true,
+          backend: "ollama",
+          model: "llama3.2",
+          streams: true,
+          issue: null,
+          message: "Ollama ready",
+        },
+        embeddings: {
+          status: "warn",
+          available: false,
+          issue: "unreachable",
+          message:
+            "Local semantic search service is offline. Resume tailoring will use keyword matching without knowledge notes.",
+        },
+        data: {
+          status: "ok",
+          blockCount: 1,
+          blocksMissingEmbeddings: 0,
+          kbSourceCount: 1,
+          kbChunksMissingEmbeddings: 0,
+          message: "1 block · 1 knowledge source",
+        },
+        canRunWithAi: true,
+        embeddingsDown: true,
+      },
+    });
+
+    try {
+      render(<CareerSynthesizeTab />);
+      const jdInput = screen.getByLabelText("Job description");
+      fireEvent.change(jdInput, {
+        target: {
+          value:
+            "Senior Machine Learning Engineer building scalable inference systems in Python and Rust.",
+        },
+      });
+
+      await user.click(screen.getByRole("button", { name: /run synthesis/i }));
+      expect(confirmSpy).not.toHaveBeenCalled();
+      expect(run).not.toHaveBeenCalled();
+
+      const dialog = await screen.findByRole("dialog");
+      expect(dialog).toHaveTextContent("Continue without semantic search?");
+      expect(dialog).toHaveTextContent(/keyword matching/i);
+
+      await user.click(
+        screen.getByRole("button", { name: /continue anyway/i }),
+      );
+      expect(run).toHaveBeenCalledOnce();
+    } finally {
+      confirmSpy.mockRestore();
+    }
   });
 });

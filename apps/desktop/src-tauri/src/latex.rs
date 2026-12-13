@@ -1130,15 +1130,38 @@ fn reject_symlink_dst(dst: &Path) -> std::io::Result<()> {
     match std::fs::symlink_metadata(dst) {
         Ok(meta) if meta.file_type().is_symlink() => Err(std::io::Error::new(
             std::io::ErrorKind::InvalidInput,
-            format!(
-                "refusing to use symlinked destination directory: {}",
-                dst.display()
-            ),
+            format!("refusing to use symlinked destination: {}", dst.display()),
         )),
         Ok(_) => Ok(()),
         Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(()),
         Err(e) => Err(e),
     }
+}
+
+fn open_dst_nofollow(dst: &Path) -> std::io::Result<std::fs::File> {
+    reject_symlink_dst(dst)?;
+    let mut opts = std::fs::OpenOptions::new();
+    opts.write(true).create(true).truncate(true);
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::OpenOptionsExt;
+        opts.custom_flags(libc::O_NOFOLLOW);
+    }
+    opts.open(dst)
+}
+
+fn copy_file_nofollow(src: &Path, dst: &Path) -> std::io::Result<()> {
+    let mut src_file = std::fs::File::open(src)?;
+    let mut dst_file = open_dst_nofollow(dst)?;
+    std::io::copy(&mut src_file, &mut dst_file)?;
+    Ok(())
+}
+
+fn write_file_nofollow(dst: &Path, data: &[u8]) -> std::io::Result<()> {
+    use std::io::Write;
+    let mut dst_file = open_dst_nofollow(dst)?;
+    dst_file.write_all(data)?;
+    Ok(())
 }
 
 fn copy_dir_recursive_at(src: &Path, dst: &Path, depth: usize) -> std::io::Result<()> {
@@ -1172,7 +1195,7 @@ fn copy_dir_recursive_at(src: &Path, dst: &Path, depth: usize) -> std::io::Resul
             }
             copy_dir_recursive_at(&src_path, &dst_path, depth + 1)?;
         } else {
-            std::fs::copy(&src_path, &dst_path)?;
+            copy_file_nofollow(&src_path, &dst_path)?;
         }
     }
     Ok(())
@@ -1343,8 +1366,8 @@ fn sync_source_files_at(src: &Path, dst: &Path, depth: usize) -> std::io::Result
                 let metadata = std::fs::metadata(&src_path)?;
 
                 if metadata.len() > 0 {
-                    if let Ok(dst_meta) = std::fs::metadata(&dst_path) {
-                        if metadata.len() == dst_meta.len() {
+                    if let Ok(dst_meta) = std::fs::symlink_metadata(&dst_path) {
+                        if !dst_meta.file_type().is_symlink() && metadata.len() == dst_meta.len() {
                             if let (Ok(src_m), Ok(dst_m)) =
                                 (metadata.modified(), dst_meta.modified())
                             {
@@ -1360,12 +1383,12 @@ fn sync_source_files_at(src: &Path, dst: &Path, depth: usize) -> std::io::Result
                     // Attempt to materialize the file by reading it
                     let data = std::fs::read(&src_path)?;
                     if !data.is_empty() {
-                        std::fs::write(&dst_path, &data)?;
+                        write_file_nofollow(&dst_path, &data)?;
                     } else {
-                        std::fs::copy(&src_path, &dst_path)?;
+                        copy_file_nofollow(&src_path, &dst_path)?;
                     }
                 } else {
-                    std::fs::copy(&src_path, &dst_path)?;
+                    copy_file_nofollow(&src_path, &dst_path)?;
                 }
             }
         }
@@ -2081,6 +2104,23 @@ mod texlive_pass_tests {
     }
 }
 
+/// Common CLI flags passed to every TeX Live engine pass.
+///
+/// `-no-shell-escape` unconditionally disables `\write18` regardless of `texmf.cnf`.
+/// `-output-directory=.` uses `.` since `current_dir` is already `work_dir` (absolute
+/// paths break when they contain `~`, e.g. iCloud's `com~apple~CloudDocs`, because TeX
+/// interprets `~` as a home directory shortcut).
+/// Do NOT use `-halt-on-error`: xelatex is a pipeline (xetex → .xdv → xdvipdfmx → .pdf).
+/// With `-halt-on-error`, recoverable warnings (e.g. missing font shapes) cause xetex to
+/// exit non-zero, and the xelatex wrapper skips the xdvipdfmx step — producing `.xdv`
+/// but no `.pdf`. `-interaction=nonstopmode` alone avoids interactive prompts.
+const TEXLIVE_COMMON_ARGS: &[&str] = &[
+    "-no-shell-escape",
+    "-synctex=1",
+    "-interaction=nonstopmode",
+    "-output-directory=.",
+];
+
 /// Run a single TeX engine pass.  Never returns `Err` for a non-zero exit
 /// code — TeXLive returns non-zero for warnings, font substitutions, etc.
 /// The only `Err` is when the process cannot be *spawned* at all.
@@ -2094,6 +2134,7 @@ fn run_texlive_pass(
 ) -> Result<(), String> {
     let mut cmd = std::process::Command::new(engine);
     cmd.args(args)
+        .arg("--")
         .arg(main_file)
         .current_dir(work_dir)
         .env("PATH", texlive_env_path(engine));
@@ -2134,30 +2175,39 @@ fn compile_with_texlive(
     };
 
     let engine_path = find_texlive_binary_for(engine_name, year)?;
-    let env_path = texlive_env_path(&engine_path);
     eprintln!(
         "[texlive] backend: {} ({})",
         engine_name,
         engine_path.display()
     );
-    let bib_tool = detect_bib_tool(tex_content);
+    compile_with_texlive_with_engine(
+        &engine_path,
+        work_dir,
+        main_file,
+        year,
+        tex_content,
+        cancelled,
+    )
+}
 
-    // Use "." as output-directory since current_dir is already work_dir.
-    // Absolute paths break when they contain ~ (e.g. iCloud's com~apple~CloudDocs)
-    // because TeX interprets ~ as a home directory shortcut.
-    let output_dir_arg = "-output-directory=.".to_string();
-    // Do NOT use -halt-on-error: xelatex is a pipeline (xetex → .xdv → xdvipdfmx → .pdf).
-    // With -halt-on-error, recoverable warnings (e.g. missing font shapes) cause xetex to
-    // exit non-zero, and the xelatex wrapper skips the xdvipdfmx step — producing .xdv but
-    // no .pdf.  -interaction=nonstopmode alone is sufficient to avoid interactive prompts.
-    let common_args: Vec<&str> = vec!["-synctex=1", "-interaction=nonstopmode", &output_dir_arg];
+fn compile_with_texlive_with_engine(
+    engine_path: &Path,
+    work_dir: &Path,
+    main_file: &str,
+    year: Option<u32>,
+    tex_content: &str,
+    cancelled: &AtomicBool,
+) -> Result<(), String> {
+    let env_path = texlive_env_path(engine_path);
+    let bib_tool = detect_bib_tool(tex_content);
+    let common_args = TEXLIVE_COMMON_ARGS;
 
     let main_file_path = Path::new(main_file);
 
     // Pass 1
     run_texlive_pass(
-        &engine_path,
-        &common_args,
+        engine_path,
+        common_args,
         main_file_path,
         work_dir,
         cancelled,
@@ -2220,8 +2270,8 @@ fn compile_with_texlive(
     let bib_used = !matches!(bib_tool, BibTool::None);
     let mut resolve_pass = || {
         run_texlive_pass(
-            &engine_path,
-            &common_args,
+            engine_path,
+            common_args,
             main_file_path,
             work_dir,
             cancelled,
@@ -4962,5 +5012,139 @@ Postamble:
 
         assert!(outside.path().join("canary.txt").exists());
         assert!(!outside.path().join("main.tex").exists());
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn compile_with_texlive_passes_no_shell_escape_and_end_of_options() {
+        use std::os::unix::fs::PermissionsExt;
+
+        let work_dir = tempfile::tempdir().unwrap();
+        let fake_bin = tempfile::tempdir().unwrap();
+        let argv_log = work_dir.path().join("argv.log");
+        let fake_engine = fake_bin.path().join("pdflatex");
+
+        let script = format!(
+            "#!/bin/sh\nprintf '%s\\n' \"$@\" > \"{}\"\nprintf '%%PDF-1.4\\n' > main.pdf\n",
+            argv_log.display()
+        );
+        std::fs::write(&fake_engine, script).unwrap();
+        std::fs::set_permissions(&fake_engine, std::fs::Permissions::from_mode(0o755)).unwrap();
+
+        let cancelled = AtomicBool::new(false);
+        compile_with_texlive_with_engine(
+            &fake_engine,
+            work_dir.path(),
+            "main.tex",
+            None,
+            "\\documentclass{article}\\begin{document}Hi\\end{document}",
+            &cancelled,
+        )
+        .unwrap();
+
+        let recorded = std::fs::read_to_string(&argv_log).unwrap();
+        let args: Vec<&str> = recorded.lines().collect();
+        let no_shell_idx = args
+            .iter()
+            .position(|a| *a == "-no-shell-escape")
+            .expect("-no-shell-escape must be passed to TeX Live engine");
+        let sep_idx = args
+            .iter()
+            .position(|a| *a == "--")
+            .expect("-- end-of-options marker must be passed before main_file");
+        assert!(
+            no_shell_idx < sep_idx,
+            "-no-shell-escape must precede --; got args: {args:?}"
+        );
+        assert_eq!(
+            args.get(sep_idx + 1).copied(),
+            Some("main.tex"),
+            "main_file must immediately follow --; got args: {args:?}"
+        );
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn copy_file_nofollow_rejects_existing_and_dangling_dst_symlinks() {
+        let src_dir = tempfile::tempdir().unwrap();
+        let dst_dir = tempfile::tempdir().unwrap();
+        let outside = tempfile::tempdir().unwrap();
+
+        let src_file = src_dir.path().join("main.tex");
+        std::fs::write(&src_file, "new content").unwrap();
+
+        let victim = outside.path().join("victim.txt");
+        std::fs::write(&victim, "original").unwrap();
+        let dst_link = dst_dir.path().join("main.tex");
+        std::os::unix::fs::symlink(&victim, &dst_link).unwrap();
+
+        let err = copy_file_nofollow(&src_file, &dst_link)
+            .expect_err("copy_file_nofollow must reject symlinked dst");
+        assert_eq!(err.kind(), std::io::ErrorKind::InvalidInput);
+        assert_eq!(std::fs::read_to_string(&victim).unwrap(), "original");
+
+        let write_err = write_file_nofollow(&dst_link, b"overwritten")
+            .expect_err("write_file_nofollow must reject symlinked dst");
+        assert_eq!(write_err.kind(), std::io::ErrorKind::InvalidInput);
+        assert_eq!(std::fs::read_to_string(&victim).unwrap(), "original");
+
+        let dangling_target = outside.path().join("does-not-exist.txt");
+        let dangling_link = dst_dir.path().join("dangling.tex");
+        std::os::unix::fs::symlink(&dangling_target, &dangling_link).unwrap();
+
+        let dangling_err = copy_file_nofollow(&src_file, &dangling_link)
+            .expect_err("copy_file_nofollow must reject dangling dst symlink");
+        assert_eq!(dangling_err.kind(), std::io::ErrorKind::InvalidInput);
+        assert!(!dangling_target.exists());
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn copy_dir_recursive_at_refuses_symlinked_dst_file() {
+        let src = tempfile::tempdir().unwrap();
+        let dst = tempfile::tempdir().unwrap();
+        let outside = tempfile::tempdir().unwrap();
+
+        std::fs::write(src.path().join("main.tex"), "attacker payload").unwrap();
+        let victim = outside.path().join("victim.txt");
+        std::fs::write(&victim, "keep intact").unwrap();
+        std::os::unix::fs::symlink(&victim, dst.path().join("main.tex")).unwrap();
+
+        let err = copy_dir_recursive_at(src.path(), dst.path(), 0)
+            .expect_err("copy_dir_recursive_at must refuse to overwrite symlinked dst file");
+        assert_eq!(err.kind(), std::io::ErrorKind::InvalidInput);
+        assert_eq!(std::fs::read_to_string(&victim).unwrap(), "keep intact");
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn sync_source_files_at_never_overwrites_symlinked_dst_file() {
+        let src = tempfile::tempdir().unwrap();
+        let dst = tempfile::tempdir().unwrap();
+        let outside = tempfile::tempdir().unwrap();
+
+        std::fs::write(src.path().join("main.tex"), "updated tex").unwrap();
+        std::fs::write(src.path().join("empty.tex"), "").unwrap();
+
+        let victim1 = outside.path().join("victim1.txt");
+        let victim2 = outside.path().join("victim2.txt");
+        std::fs::write(&victim1, "keep1").unwrap();
+        std::fs::write(&victim2, "keep2").unwrap();
+
+        std::os::unix::fs::symlink(&victim1, dst.path().join("main.tex")).unwrap();
+        std::os::unix::fs::symlink(&victim2, dst.path().join("empty.tex")).unwrap();
+
+        sync_source_files_at(src.path(), dst.path(), 0).unwrap();
+
+        assert_eq!(std::fs::read_to_string(&victim1).unwrap(), "keep1");
+        assert_eq!(std::fs::read_to_string(&victim2).unwrap(), "keep2");
+        assert!(!std::fs::symlink_metadata(dst.path().join("main.tex"))
+            .unwrap()
+            .file_type()
+            .is_symlink());
+        assert!(!std::fs::symlink_metadata(dst.path().join("empty.tex"))
+            .unwrap()
+            .file_type()
+            .is_symlink());
     }
 }

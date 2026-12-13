@@ -5,7 +5,8 @@ use crate::mcp::protocol::{
     InputRequest, InputRequiredResult, JsonRpcError, ERR_ELICITATION_FAILED,
 };
 use crate::plugins::path_guard::{
-    atomic_write, backup_file, canonicalize_existing, confine, path_is_within, sha1_hex,
+    atomic_write, backup_file, canonicalize_existing, confine, open_read_nofollow, path_is_within,
+    sha1_hex,
 };
 use crate::plugins::PluginContext;
 use crate::variants;
@@ -146,9 +147,19 @@ fn check_writable_ext(path: &Path) -> Result<(), JsonRpcError> {
     }
 }
 
-/// Read a bounded UTF-8 document; returns `(content, sha1)`.
+/// Read a bounded UTF-8 document without following symlinks; returns `(content, sha1)`.
 fn read_doc(path: &Path) -> Result<(String, String), JsonRpcError> {
-    let meta = std::fs::metadata(path)
+    let lmeta = std::fs::symlink_metadata(path)
+        .map_err(|e| JsonRpcError::invalid_params(format!("Cannot access file: {e}")))?;
+    if lmeta.file_type().is_symlink() {
+        return Err(JsonRpcError::invalid_params(
+            "Path is a symlink; symlinks are not supported.",
+        ));
+    }
+    let mut file = open_read_nofollow(path)
+        .map_err(|e| JsonRpcError::invalid_params(format!("Cannot access file: {e}")))?;
+    let meta = file
+        .metadata()
         .map_err(|e| JsonRpcError::invalid_params(format!("Cannot access file: {e}")))?;
     if !meta.is_file() {
         return Err(JsonRpcError::invalid_params(
@@ -161,7 +172,19 @@ fn read_doc(path: &Path) -> Result<(String, String), JsonRpcError> {
             meta.len()
         )));
     }
-    let content = std::fs::read_to_string(path).map_err(|e| {
+    use std::io::Read as _;
+    let mut bytes = Vec::with_capacity(meta.len() as usize);
+    (&mut file)
+        .take((MAX_DOC_BYTES as u64) + 1)
+        .read_to_end(&mut bytes)
+        .map_err(|e| JsonRpcError::invalid_params(format!("Cannot read file: {e}")))?;
+    if bytes.len() > MAX_DOC_BYTES {
+        return Err(JsonRpcError::invalid_params(format!(
+            "File is {} bytes; this tool reads/writes at most {MAX_DOC_BYTES} bytes.",
+            bytes.len()
+        )));
+    }
+    let content = String::from_utf8(bytes).map_err(|e| {
         JsonRpcError::invalid_params(format!(
             "File could not be read as UTF-8 text ({e}); binary files are out of scope."
         ))
@@ -268,6 +291,22 @@ pub(crate) fn find_main_source(root: &Path) -> Option<PathBuf> {
     typ_files.into_iter().next()
 }
 
+fn entry_file_type(entry: &std::fs::DirEntry, path: &Path) -> Option<std::fs::FileType> {
+    if let Ok(ft) = entry.file_type() {
+        if ft.is_symlink() || ft.is_dir() || ft.is_file() {
+            return Some(ft);
+        }
+    }
+    std::fs::symlink_metadata(path).ok().map(|m| m.file_type())
+}
+
+fn confine_discovered(root: &Path, candidate: &Path) -> Result<PathBuf, JsonRpcError> {
+    let rel = candidate
+        .strip_prefix(root)
+        .map_err(|_| JsonRpcError::invalid_params("Path must stay inside the project."))?;
+    confine(root, &rel.to_string_lossy()).map_err(JsonRpcError::invalid_params)
+}
+
 fn collect_typ_files(dir: &Path, depth: usize, out: &mut Vec<PathBuf>) {
     if depth > MAX_WALK_DEPTH || out.len() >= MAX_LIST_ENTRIES {
         return;
@@ -276,15 +315,24 @@ fn collect_typ_files(dir: &Path, depth: usize, out: &mut Vec<PathBuf>) {
         return;
     };
     for entry in entries.flatten() {
+        if out.len() >= MAX_LIST_ENTRIES {
+            return;
+        }
         let path = entry.path();
-        if path.is_dir() {
+        let Some(ft) = entry_file_type(&entry, &path) else {
+            continue;
+        };
+        if ft.is_symlink() {
+            continue;
+        }
+        if ft.is_dir() {
             let name = entry.file_name();
             let name = name.to_string_lossy();
             if name.starts_with('.') || EXCLUDED_DIRS.contains(&name.as_ref()) {
                 continue;
             }
             collect_typ_files(&path, depth + 1, out);
-        } else if path.extension().and_then(|e| e.to_str()) == Some("typ") {
+        } else if ft.is_file() && path.extension().and_then(|e| e.to_str()) == Some("typ") {
             out.push(path);
         }
     }
@@ -306,17 +354,30 @@ fn list_inner(root: &Path, dir: &Path, depth: usize, out: &mut Vec<(String, u64)
         return;
     };
     for entry in entries.flatten() {
+        if out.len() >= MAX_LIST_ENTRIES {
+            return;
+        }
         let path = entry.path();
-        if path.is_dir() {
+        let Some(ft) = entry_file_type(&entry, &path) else {
+            continue;
+        };
+        if ft.is_symlink() {
+            continue;
+        }
+        if ft.is_dir() {
             let name = entry.file_name();
             let name = name.to_string_lossy();
             if name.starts_with('.') || EXCLUDED_DIRS.contains(&name.as_ref()) {
                 continue;
             }
             list_inner(root, &path, depth + 1, out);
-        } else if let Ok(rel) = path.strip_prefix(root) {
-            let size = entry.metadata().map(|m| m.len()).unwrap_or(0);
-            out.push((rel.to_string_lossy().replace('\\', "/"), size));
+        } else if ft.is_file() {
+            if let Ok(rel) = path.strip_prefix(root) {
+                let size = std::fs::symlink_metadata(&path)
+                    .map(|m| m.len())
+                    .unwrap_or(0);
+                out.push((rel.to_string_lossy().replace('\\', "/"), size));
+            }
         }
     }
 }
@@ -810,15 +871,16 @@ async fn compile_file(ctx: &PluginContext, args: &Value) -> Result<Value, JsonRp
                 }
                 p
             }
-            None => find_main_source(&root).ok_or_else(|| {
-                JsonRpcError::invalid_params(
-                    "No .typ source found in this project; pass file_path explicitly.",
-                )
-            })?,
+            None => {
+                let discovered = find_main_source(&root).ok_or_else(|| {
+                    JsonRpcError::invalid_params(
+                        "No .typ source found in this project; pass file_path explicitly.",
+                    )
+                })?;
+                confine_discovered(&root, &discovered)?
+            }
         };
-        let (_content, _sha) = read_doc(&path)?;
-        let source = std::fs::read_to_string(&path)
-            .map_err(|e| JsonRpcError::internal_error(format!("source read failed: {e}")))?;
+        let (source, _sha) = read_doc(&path)?;
         let result = crate::career_typst::engine::compile_resume_pdf(&source);
 
         let mut persisted_to = None;
@@ -917,7 +979,16 @@ fn save_synthesis_blocking(
         let _ = std::fs::remove_dir_all(dir);
     };
 
-    let main = find_main_source(&variant_dir).unwrap_or_else(|| variant_dir.join("resume.typ"));
+    let main = match find_main_source(&variant_dir) {
+        Some(discovered) => match confine_discovered(&variant_dir, &discovered) {
+            Ok(p) => p,
+            Err(err) => {
+                rollback(&variant_dir);
+                return Err(err);
+            }
+        },
+        None => variant_dir.join("resume.typ"),
+    };
 
     if let Err(err) = atomic_write(&main, typst_source.as_bytes()) {
         rollback(&variant_dir);
@@ -1151,6 +1222,104 @@ mod unit_tests {
         let err = resolve_known_project_blocking(&db, &escaped_variant.to_string_lossy())
             .expect_err("symlinked .prism pointing outside project must be rejected");
         assert_eq!(err.code, crate::mcp::protocol::ERR_INVALID_PARAMS);
+
+        cleanup_tmp(&root);
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn list_and_find_main_source_skip_symlinks_and_cycles() {
+        use std::os::unix::fs::symlink;
+
+        let root = temp_workspace("symlink-walk");
+        let project = root.join("proj");
+        let outside = root.join("outside");
+        let sub = project.join("sub");
+        std::fs::create_dir_all(&sub).expect("create project sub dir");
+        std::fs::create_dir_all(&outside).expect("create outside dir");
+
+        std::fs::write(project.join("local.txt"), "hello").expect("write local.txt");
+        std::fs::write(sub.join("notes.md"), "notes").expect("write notes.md");
+        std::fs::write(outside.join("main.typ"), "= Outside Secret\n").expect("write outside main");
+        std::fs::write(outside.join("secret.txt"), "top secret").expect("write outside secret");
+
+        // Directory symlink pointing outside project
+        symlink(&outside, project.join("ext")).expect("create dir symlink");
+        // File symlink pointing outside project
+        symlink(outside.join("main.typ"), project.join("main.typ")).expect("create file symlink");
+        // Broken symlink
+        symlink(outside.join("missing.typ"), project.join("broken.typ"))
+            .expect("create broken symlink");
+        // Symlink cycle pointing back to project root
+        symlink(&project, sub.join("loop")).expect("create symlink cycle");
+
+        let listed = list_source_files(&project);
+        let paths: Vec<&str> = listed.iter().map(|(p, _)| p.as_str()).collect();
+        assert_eq!(paths, vec!["local.txt", "sub/notes.md"]);
+
+        assert_eq!(
+            find_main_source(&project),
+            None,
+            "symlinked main.typ and ext/main.typ must not be discovered"
+        );
+
+        cleanup_tmp(&root);
+    }
+
+    #[cfg(unix)]
+    #[tokio::test]
+    async fn resume_doc_list_files_and_compile_file_ignore_external_symlinks() {
+        use std::os::unix::fs::symlink;
+
+        let root = temp_workspace("mcp-symlink-compile");
+        let project = root.join("proj");
+        let outside = root.join("outside");
+        std::fs::create_dir_all(&project).expect("create project dir");
+        std::fs::create_dir_all(&outside).expect("create outside dir");
+
+        std::fs::write(project.join("local.txt"), "local").expect("write local.txt");
+        std::fs::write(outside.join("main.typ"), "= External Secret\n")
+            .expect("write outside main.typ");
+        symlink(&outside, project.join("ext")).expect("create ext symlink");
+
+        let db = db_with_registered_project(&project);
+        let ctx = PluginContext::new(db);
+        let project_str = project.to_string_lossy().to_string();
+
+        let listed = execute(
+            &ctx,
+            "resume_doc_list_files",
+            &json!({ "project_root": project_str }),
+        )
+        .await
+        .expect("list_files should succeed");
+        let files: Vec<&str> = listed["files"]
+            .as_array()
+            .expect("files array")
+            .iter()
+            .filter_map(|f| f["path"].as_str())
+            .collect();
+        assert_eq!(files, vec!["local.txt"]);
+
+        let compile_err = execute(
+            &ctx,
+            "resume_compile_file",
+            &json!({ "project_root": project_str }),
+        )
+        .await
+        .expect_err("compile_file without file_path must not compile ext/main.typ");
+        assert_eq!(compile_err.code, crate::mcp::protocol::ERR_INVALID_PARAMS);
+
+        // Even an explicit symlinked file inside the project must be refused by read_doc.
+        symlink(outside.join("main.typ"), project.join("link.typ")).expect("create link.typ");
+        let explicit_err = execute(
+            &ctx,
+            "resume_compile_file",
+            &json!({ "project_root": project_str, "file_path": "link.typ" }),
+        )
+        .await
+        .expect_err("compile_file with explicit symlink must be rejected");
+        assert_eq!(explicit_err.code, crate::mcp::protocol::ERR_INVALID_PARAMS);
 
         cleanup_tmp(&root);
     }

@@ -58,13 +58,23 @@
   --radius-4xl: calc(var(--radius) + 16px);
   --color-info: var(--info);
   --color-info-foreground: var(--info-foreground);
+  --color-info-text: var(--info-text);
+  --color-info-border: var(--info-border);
+  --color-success-border: var(--success-border);
+  --color-warning-border: var(--warning-border);
+  --color-destructive-border: var(--destructive-border);
   --color-diff-word-bg: var(--diff-word-bg);
+  --color-diff-word-text: var(--diff-word-text);
+  --color-diff-word-border: var(--diff-word-border);
   --color-diff-add-bg: var(--diff-add-bg);
   --color-diff-add-text: var(--diff-add-text);
+  --color-diff-add-border: var(--diff-add-border);
   --color-diff-del-bg: var(--diff-del-bg);
   --color-diff-del-text: var(--diff-del-text);
+  --color-diff-del-border: var(--diff-del-border);
   --color-destructive-tint-foreground: var(--destructive-tint-foreground);
   --color-warning-tint-foreground: var(--warning-tint-foreground);
+  --color-scrim: var(--scrim);
 }
 
 :root {
@@ -99,7 +109,7 @@
   --warning: oklch(0.68 0.15 70);
   --warning-foreground: oklch(0.20 0.04 70);
   --warning-text: oklch(0.44 0.13 68);
-  --success: oklch(0.6 0.14 160);
+  --success: oklch(0.48 0.14 160);
   --success-foreground: oklch(0.98 0.02 160);
   --success-text: oklch(0.44 0.12 160);
   --border: oklch(0.922 0 0);
@@ -127,13 +137,36 @@
   --pdf-selection: rgba(59, 130, 246, 0.28);
   --info: oklch(0.5 0.18 255);
   --info-foreground: oklch(0.98 0.01 255);
+  --info-text: oklch(0.42 0.18 255);
+  --info-border: oklch(0.5 0.18 255 / 35%);
+  --success-border: oklch(0.48 0.14 160 / 35%);
+  --warning-border: oklch(0.68 0.15 70 / 40%);
+  --destructive-border: oklch(0.577 0.245 27.325 / 35%);
   --diff-word-bg: oklch(0.769 0.188 70.08 / 12%);
+  --diff-word-text: oklch(0.44 0.13 68);
+  --diff-word-border: oklch(0.68 0.15 70 / 40%);
   --diff-add-bg: oklch(0.62 0.17 155 / 14%);
   --diff-add-text: oklch(0.39 0.12 155);
+  --diff-add-border: oklch(0.48 0.14 160 / 35%);
   --diff-del-bg: oklch(0.6 0.2 25 / 14%);
   --diff-del-text: oklch(0.44 0.18 25);
+  --diff-del-border: oklch(0.577 0.245 27.325 / 35%);
   --destructive-tint-foreground: oklch(0.48 0.21 27);
   --warning-tint-foreground: oklch(0.44 0.13 68);
+  --scrim: oklch(0 0 0);
+  /* CodeMirror selection and inline merge diff surfaces */
+  --editor-selection-bg: oklch(0.5 0.18 255 / 22%);
+  --editor-merge-changed-bg: oklch(0.62 0.17 155 / 10%);
+  --editor-merge-deleted-chunk-bg: oklch(0.6 0.2 25 / 12%);
+  --editor-merge-inserted-bg: var(--diff-add-bg);
+  --editor-merge-deleted-bg: var(--diff-del-bg);
+  --editor-merge-changed-text-bg: oklch(0.62 0.17 155 / 24%);
+  --editor-merge-accept-bg: var(--success);
+  --editor-merge-accept-fg: var(--success-foreground);
+  --editor-merge-reject-bg: var(--destructive);
+  --editor-merge-reject-fg: var(--destructive-foreground);
+  --editor-merge-gutter-add: var(--success);
+  --editor-merge-gutter-del: var(--destructive);
 }
 
 .dark {
@@ -189,13 +222,36 @@
   --pdf-selection: rgba(96, 165, 250, 0.35);
   --info: oklch(0.71 0.16 250);
   --info-foreground: oklch(0.22 0.05 250);
+  --info-text: oklch(0.78 0.14 250);
+  --info-border: oklch(0.71 0.16 250 / 35%);
+  --success-border: oklch(0.75 0.15 162 / 35%);
+  --warning-border: oklch(0.82 0.15 82 / 35%);
+  --destructive-border: oklch(0.704 0.191 22.216 / 35%);
   --diff-word-bg: oklch(0.769 0.188 70.08 / 10%);
+  --diff-word-text: oklch(0.85 0.14 82);
+  --diff-word-border: oklch(0.82 0.15 82 / 35%);
   --diff-add-bg: oklch(0.696 0.17 162.48 / 15%);
   --diff-add-text: oklch(0.905 0.093 164.15);
+  --diff-add-border: oklch(0.75 0.15 162 / 35%);
   --diff-del-bg: oklch(0.637 0.237 25.331 / 15%);
   --diff-del-text: oklch(0.885 0.062 18.334);
+  --diff-del-border: oklch(0.704 0.191 22.216 / 35%);
   --destructive-tint-foreground: oklch(0.75 0.17 22);
   --warning-tint-foreground: oklch(0.85 0.14 82);
+  --scrim: oklch(0 0 0);
+  /* CodeMirror selection and inline merge diff surfaces */
+  --editor-selection-bg: oklch(0.71 0.16 250 / 28%);
+  --editor-merge-changed-bg: oklch(0.696 0.17 162.48 / 10%);
+  --editor-merge-deleted-chunk-bg: oklch(0.637 0.237 25.331 / 14%);
+  --editor-merge-inserted-bg: var(--diff-add-bg);
+  --editor-merge-deleted-bg: var(--diff-del-bg);
+  --editor-merge-changed-text-bg: oklch(0.696 0.17 162.48 / 26%);
+  --editor-merge-accept-bg: var(--success);
+  --editor-merge-accept-fg: var(--success-foreground);
+  --editor-merge-reject-bg: var(--destructive);
+  --editor-merge-reject-fg: var(--destructive-foreground);
+  --editor-merge-gutter-add: var(--success);
+  --editor-merge-gutter-del: var(--destructive);
 }
 
 @layer base {
@@ -359,10 +415,24 @@
   :root {
     --border: oklch(0.78 0 0);
     --ring: oklch(0.45 0 0);
+    --info-border: oklch(0.42 0.18 255 / 75%);
+    --success-border: oklch(0.44 0.14 160 / 75%);
+    --warning-border: oklch(0.48 0.14 68 / 75%);
+    --destructive-border: oklch(0.48 0.21 27 / 75%);
+    --diff-add-border: oklch(0.39 0.12 155 / 75%);
+    --diff-del-border: oklch(0.44 0.18 25 / 75%);
+    --diff-word-border: oklch(0.44 0.13 68 / 75%);
   }
   .dark {
     --border: oklch(1 0 0 / 35%);
     --ring: oklch(0.75 0 0);
+    --info-border: oklch(0.78 0.14 250 / 75%);
+    --success-border: oklch(0.78 0.14 162 / 75%);
+    --warning-border: oklch(0.85 0.14 82 / 75%);
+    --destructive-border: oklch(0.75 0.17 22 / 75%);
+    --diff-add-border: oklch(0.82 0.13 162 / 75%);
+    --diff-del-border: oklch(0.8 0.14 22 / 75%);
+    --diff-word-border: oklch(0.85 0.14 82 / 75%);
   }
   [class*="backdrop-blur"] {
     backdrop-filter: none !important;

@@ -25,9 +25,9 @@ export function InlineWordDiff({
           key={idx}
           className={cn(
             part.type === "del" &&
-              "rounded-xs bg-red-500/15 text-red-900 line-through dark:text-red-200",
+              "rounded-xs bg-diff-del-bg text-diff-del-text line-through",
             part.type === "add" &&
-              "rounded-xs bg-emerald-500/15 text-emerald-900 dark:text-emerald-200",
+              "rounded-xs bg-diff-add-bg text-diff-add-text",
           )}
         >
           {part.text || " "}

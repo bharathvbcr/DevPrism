@@ -1143,24 +1143,24 @@ export function LatexEditor() {
             boxShadow: "0 0 0 2px var(--ring)",
           },
           "&.cm-focused .cm-selectionBackground, .cm-selectionBackground": {
-            backgroundColor: "rgba(100, 150, 255, 0.3)",
+            backgroundColor: "var(--editor-selection-bg)",
           },
           ".cm-changedLine": {
-            backgroundColor: "rgba(34, 197, 94, 0.08) !important",
+            backgroundColor: "var(--editor-merge-changed-bg) !important",
           },
           ".cm-deletedChunk": {
-            backgroundColor: "rgba(239, 68, 68, 0.12) !important",
+            backgroundColor: "var(--editor-merge-deleted-chunk-bg) !important",
             paddingLeft: "6px",
             position: "relative",
           },
           ".cm-insertedLine": {
-            backgroundColor: "rgba(34, 197, 94, 0.15) !important",
+            backgroundColor: "var(--editor-merge-inserted-bg) !important",
           },
           ".cm-deletedLine": {
-            backgroundColor: "rgba(239, 68, 68, 0.15) !important",
+            backgroundColor: "var(--editor-merge-deleted-bg) !important",
           },
           ".cm-changedText": {
-            backgroundColor: "rgba(34, 197, 94, 0.25) !important",
+            backgroundColor: "var(--editor-merge-changed-text-bg) !important",
           },
           ".cm-chunkButtons": {
             position: "absolute",
@@ -1171,7 +1171,7 @@ export function LatexEditor() {
           ".cm-chunkButtons button": {
             border: "none",
             cursor: "pointer",
-            color: "white",
+            color: "var(--foreground)",
             margin: "0 2px",
             borderRadius: "3px",
             padding: "2px 8px",
@@ -1179,14 +1179,20 @@ export function LatexEditor() {
             lineHeight: "1.4",
           },
           ".cm-chunkButtons button[name=accept]": {
-            backgroundColor: "#22c55e",
+            backgroundColor: "var(--editor-merge-accept-bg)",
+            color: "var(--editor-merge-accept-fg)",
           },
           ".cm-chunkButtons button[name=reject]": {
-            backgroundColor: "#ef4444",
+            backgroundColor: "var(--editor-merge-reject-bg)",
+            color: "var(--editor-merge-reject-fg)",
           },
           ".cm-changeGutter": { width: "3px", minWidth: "3px" },
-          ".cm-changedLineGutter": { backgroundColor: "#22c55e" },
-          ".cm-deletedLineGutter": { backgroundColor: "#ef4444" },
+          ".cm-changedLineGutter": {
+            backgroundColor: "var(--editor-merge-gutter-add)",
+          },
+          ".cm-deletedLineGutter": {
+            backgroundColor: "var(--editor-merge-gutter-del)",
+          },
           ".cm-diagnostic": {
             padding: "8px 10px",
           },
@@ -1197,15 +1203,15 @@ export function LatexEditor() {
             fontSize: "12px",
             fontWeight: "500",
             cursor: "pointer",
-            backgroundColor: "var(--muted, rgba(255,255,255,0.08))",
-            color: "var(--foreground, #e5e5e5)",
-            border: "1px solid var(--border, rgba(255,255,255,0.1))",
+            backgroundColor: "var(--muted)",
+            color: "var(--foreground)",
+            border: "1px solid var(--border)",
             marginTop: "8px",
             transition: "background-color 0.15s, border-color 0.15s",
           },
           ".cm-diagnosticAction:hover": {
-            backgroundColor: "var(--accent, rgba(255,255,255,0.15))",
-            borderColor: "var(--foreground, rgba(255,255,255,0.3))",
+            backgroundColor: "var(--accent)",
+            borderColor: "var(--foreground)",
           },
         }),
       ],
@@ -2569,10 +2575,10 @@ export function LatexEditor() {
         />
       )}
       {!isPdf && !isImage && !isLargeFileNotLoaded && reviewingSnapshot && (
-        <div className="flex h-9 shrink-0 items-center justify-between border-border border-b bg-amber-500/10 px-3">
+        <div className="flex h-9 shrink-0 items-center justify-between border-warning-border border-b bg-warning/10 px-3">
           <div className="flex items-center gap-2 text-xs">
-            <RotateCcwIcon className="size-3.5 text-amber-600 dark:text-amber-400" />
-            <span className="font-medium text-amber-700 dark:text-amber-300">
+            <RotateCcwIcon className="size-3.5 text-warning-text" />
+            <span className="font-medium text-warning-text">
               Reviewing history
             </span>
             <span className="text-muted-foreground">
@@ -2802,7 +2808,7 @@ export function LatexEditor() {
                 <div className="mx-0.5 h-4 w-px bg-border" />
                 <button
                   onClick={acceptCurrentChunk}
-                  className="rounded p-0.5 text-emerald-500 transition-colors hover:bg-emerald-500/10"
+                  className="rounded p-0.5 text-success-text transition-colors hover:bg-success/10"
                   title="Accept this change"
                   aria-label="Accept this change"
                 >
@@ -2980,10 +2986,10 @@ function HistoryDiffView({ diffs }: { diffs: FileDiff[] }) {
             <span
               className={
                 diff.status === "added"
-                  ? "font-bold text-green-600 dark:text-green-400"
+                  ? "font-bold text-success-text"
                   : diff.status === "deleted"
-                    ? "font-bold text-red-600 dark:text-red-400"
-                    : "font-bold text-blue-600 dark:text-blue-400"
+                    ? "font-bold text-destructive-text"
+                    : "font-bold text-info-text"
               }
             >
               {diff.status === "added"
@@ -3018,14 +3024,12 @@ function DiffLines({ diff }: { diff: FileDiff }) {
     return (
       <div className="px-1">
         {newLines.map((line, i) => (
-          <div key={i} className="flex bg-green-500/10">
-            <span className="w-12 shrink-0 select-none pr-2 text-right text-green-500/50">
+          <div key={i} className="flex bg-diff-add-bg">
+            <span className="w-12 shrink-0 select-none pr-2 text-right text-diff-add-text">
               {i + 1}
             </span>
-            <span className="mr-1 select-none text-green-500/50">+</span>
-            <span className="text-green-700 dark:text-green-400">
-              {line || " "}
-            </span>{" "}
+            <span className="mr-1 select-none text-diff-add-text">+</span>
+            <span className="text-diff-add-text">{line || " "}</span>{" "}
           </div>
         ))}
       </div>
@@ -3036,12 +3040,12 @@ function DiffLines({ diff }: { diff: FileDiff }) {
     return (
       <div className="px-1">
         {oldLines.map((line, i) => (
-          <div key={i} className="flex bg-red-500/10">
-            <span className="w-12 shrink-0 select-none pr-2 text-right text-red-500/50">
+          <div key={i} className="flex bg-diff-del-bg">
+            <span className="w-12 shrink-0 select-none pr-2 text-right text-diff-del-text">
               {i + 1}
             </span>
-            <span className="mr-1 select-none text-red-500/50">−</span>
-            <span className="text-red-700 line-through dark:text-red-400">
+            <span className="mr-1 select-none text-diff-del-text">−</span>
+            <span className="text-diff-del-text line-through">
               {line || " "}
             </span>
           </div>
@@ -3058,7 +3062,7 @@ function DiffLines({ diff }: { diff: FileDiff }) {
       {hunks.map((hunk, hi) => (
         <div key={hi}>
           {/* Hunk header */}
-          <div className="bg-blue-500/10 px-1 text-blue-600 dark:text-blue-400">
+          <div className="bg-info/10 px-1 text-info-text">
             @@ -{hunk.oldStart},{hunk.oldCount} +{hunk.newStart},{hunk.newCount}{" "}
             @@
           </div>
@@ -3067,32 +3071,36 @@ function DiffLines({ diff }: { diff: FileDiff }) {
               key={li}
               className={
                 entry.wordPair
-                  ? "flex bg-amber-500/10"
+                  ? "flex bg-diff-word-bg"
                   : entry.line.type === "del"
-                    ? "flex bg-red-500/10"
+                    ? "flex bg-diff-del-bg"
                     : entry.line.type === "add"
-                      ? "flex bg-green-500/10"
+                      ? "flex bg-diff-add-bg"
                       : "flex"
               }
             >
               <span
                 className={`w-12 shrink-0 select-none pr-2 text-right ${
-                  entry.line.type === "del"
-                    ? "text-red-500/50"
-                    : entry.line.type === "add"
-                      ? "text-green-500/50"
-                      : "text-muted-foreground"
+                  entry.wordPair
+                    ? "text-diff-word-text"
+                    : entry.line.type === "del"
+                      ? "text-diff-del-text"
+                      : entry.line.type === "add"
+                        ? "text-diff-add-text"
+                        : "text-muted-foreground"
                 }`}
               >
                 {entry.line.type !== "add" ? entry.line.oldNum : ""}
               </span>
               <span
                 className={`w-12 shrink-0 select-none pr-2 text-right ${
-                  entry.line.type === "del"
-                    ? "text-red-500/50"
-                    : entry.line.type === "add"
-                      ? "text-green-500/50"
-                      : "text-muted-foreground"
+                  entry.wordPair
+                    ? "text-diff-word-text"
+                    : entry.line.type === "del"
+                      ? "text-diff-del-text"
+                      : entry.line.type === "add"
+                        ? "text-diff-add-text"
+                        : "text-muted-foreground"
                 }`}
               >
                 {entry.line.type !== "del" ? entry.line.newNum : ""}
@@ -3100,11 +3108,11 @@ function DiffLines({ diff }: { diff: FileDiff }) {
               <span
                 className={`mr-1 select-none ${
                   entry.wordPair
-                    ? "text-amber-600/50"
+                    ? "text-diff-word-text"
                     : entry.line.type === "del"
-                      ? "text-red-500/50"
+                      ? "text-diff-del-text"
                       : entry.line.type === "add"
-                        ? "text-green-500/50"
+                        ? "text-diff-add-text"
                         : "text-muted-foreground"
                 }`}
               >
@@ -3125,9 +3133,9 @@ function DiffLines({ diff }: { diff: FileDiff }) {
                 <span
                   className={
                     entry.line.type === "del"
-                      ? "text-red-700 line-through dark:text-red-400"
+                      ? "text-diff-del-text line-through"
                       : entry.line.type === "add"
-                        ? "text-green-700 dark:text-green-400"
+                        ? "text-diff-add-text"
                         : "text-muted-foreground"
                   }
                 >

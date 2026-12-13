@@ -54,13 +54,13 @@ export function TailoringDiffReview({
       <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border bg-muted/30 p-3">
         <div className="flex flex-wrap items-center gap-3">
           {/* ATS Match Gauge */}
-          <div className="flex items-center gap-2 rounded-lg border border-emerald-500/30 bg-emerald-500/10 px-3 py-1.5">
-            <SparklesIcon className="size-4 text-emerald-600 dark:text-emerald-400" />
+          <div className="flex items-center gap-2 rounded-lg border border-success-border bg-success/10 px-3 py-1.5">
+            <SparklesIcon className="size-4 text-success-text" />
             <div>
-              <span className="font-bold text-emerald-700 text-xs dark:text-emerald-300">
+              <span className="font-bold text-success-text text-xs">
                 {atsScore}% ATS Match
               </span>
-              <span className="ml-1 text-[10px] text-emerald-600/80 dark:text-emerald-400/80">
+              <span className="ml-1 text-[10px] text-success-text">
                 (Readiness Scored)
               </span>
             </div>
@@ -71,18 +71,18 @@ export function TailoringDiffReview({
             className={cn(
               "flex items-center gap-1.5 rounded-lg border px-3 py-1.5 font-medium text-xs",
               metricsPreserved
-                ? "border-emerald-500/30 bg-emerald-500/10 text-emerald-700 dark:text-emerald-300"
-                : "border-amber-500/30 bg-amber-500/10 text-amber-700 dark:text-amber-300",
+                ? "border-success-border bg-success/10 text-success-text"
+                : "border-warning-border bg-warning/10 text-warning-text",
             )}
           >
             {metricsPreserved ? (
               <>
-                <CheckCircle2Icon className="size-4 text-emerald-600 dark:text-emerald-400" />
+                <CheckCircle2Icon className="size-4 text-success-text" />
                 <span>All Metrics Preserved</span>
               </>
             ) : (
               <>
-                <AlertTriangleIcon className="size-4 text-amber-600 dark:text-amber-400" />
+                <AlertTriangleIcon className="size-4 text-warning-text" />
                 <span>Metric Invariant Warning</span>
               </>
             )}
@@ -90,12 +90,8 @@ export function TailoringDiffReview({
 
           {/* Diff Stats */}
           <div className="flex items-center gap-2 font-mono text-[11px] text-muted-foreground">
-            <span className="text-emerald-600 dark:text-emerald-400">
-              +{stats.added}
-            </span>
-            <span className="text-rose-600 dark:text-rose-400">
-              -{stats.removed}
-            </span>
+            <span className="text-success-text">+{stats.added}</span>
+            <span className="text-destructive-text">-{stats.removed}</span>
             <span>({phasesCompleted} phases)</span>
           </div>
         </div>
@@ -150,9 +146,9 @@ export function TailoringDiffReview({
                     return (
                       <tr
                         key={idx}
-                        className="bg-amber-500/5 hover:bg-amber-500/10"
+                        className="bg-diff-word-bg hover:bg-warning/15"
                       >
-                        <td className="w-10 select-none border-border/50 border-r px-2 py-0.5 text-right text-[10px] text-amber-600">
+                        <td className="w-10 select-none border-border/50 border-r px-2 py-0.5 text-right text-[10px] text-diff-word-text">
                           {idx + 1}
                         </td>
                         <td className="px-3 py-0.5">
@@ -172,8 +168,8 @@ export function TailoringDiffReview({
                       key={idx}
                       className={
                         isAdd
-                          ? "bg-emerald-500/10 text-emerald-950 hover:bg-emerald-500/15 dark:text-emerald-100"
-                          : "bg-rose-500/10 text-rose-950 line-through hover:bg-rose-500/15 dark:text-rose-100"
+                          ? "bg-diff-add-bg text-diff-add-text hover:bg-success/20"
+                          : "bg-diff-del-bg text-diff-del-text line-through hover:bg-destructive/20"
                       }
                     >
                       <td className="w-10 select-none border-border/50 border-r px-2 py-0.5 text-right text-[10px] text-muted-foreground">
@@ -214,7 +210,7 @@ export function TailoringDiffReview({
           size="sm"
           onClick={onAccept}
           disabled={accepting}
-          className="gap-2 bg-emerald-600 text-white hover:bg-emerald-700 dark:bg-emerald-600 dark:hover:bg-emerald-500"
+          className="gap-2 bg-success text-success-foreground hover:bg-success/90"
         >
           {accepting ? (
             <>

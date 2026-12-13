@@ -52,11 +52,10 @@ function UnifiedDiffView({ rows }: { rows: DisplayDiffRow[] }) {
           key={idx}
           className={cn(
             "flex px-2",
-            row.kind === "word" && "bg-amber-500/10",
-            row.kind === "add" &&
-              "bg-emerald-500/15 text-emerald-900 dark:text-emerald-200",
+            row.kind === "word" && "bg-diff-word-bg",
+            row.kind === "add" && "bg-diff-add-bg text-diff-add-text",
             row.kind === "del" &&
-              "bg-red-500/15 text-red-900 line-through dark:text-red-200",
+              "bg-diff-del-bg text-diff-del-text line-through",
           )}
         >
           <DiffLinePrefix kind={row.kind} />
@@ -147,7 +146,7 @@ export const ProposedChangesPanel: FC<ProposedChangesPanelProps> = ({
             <span className="@[42.5rem]:inline hidden">Proposed </span>Changes
           </span>
           {multipleFiles && (
-            <span className="shrink-0 whitespace-nowrap rounded bg-violet-500/15 px-1.5 py-0.5 font-medium text-violet-600 text-xs dark:text-violet-400">
+            <span className="shrink-0 whitespace-nowrap rounded bg-info/15 px-1.5 py-0.5 font-medium text-info-text text-xs">
               {changeIndex + 1}/{totalChanges} files
             </span>
           )}
@@ -171,12 +170,12 @@ export const ProposedChangesPanel: FC<ProposedChangesPanelProps> = ({
             {change.toolName}
           </span>
           {stats.added > 0 && (
-            <span className="shrink-0 text-green-500 text-xs">
+            <span className="shrink-0 text-success-text text-xs">
               +{stats.added}
             </span>
           )}
           {stats.removed > 0 && (
-            <span className="shrink-0 text-red-500 text-xs">
+            <span className="shrink-0 text-destructive-text text-xs">
               −{stats.removed}
             </span>
           )}
@@ -211,7 +210,7 @@ export const ProposedChangesPanel: FC<ProposedChangesPanelProps> = ({
           <button
             type="button"
             onClick={onKeep}
-            className="flex items-center justify-center gap-1 rounded-md bg-green-600/20 px-2.5 py-1 text-green-600 text-xs transition-colors hover:bg-green-600/30 dark:text-green-400"
+            className="flex items-center justify-center gap-1 rounded-md bg-success/15 px-2.5 py-1 text-success-text text-xs transition-colors hover:bg-success/25"
             title={`${keepLabel} (${keepShortcut})`}
           >
             <Check className="size-3.5" />
@@ -219,7 +218,7 @@ export const ProposedChangesPanel: FC<ProposedChangesPanelProps> = ({
             {/* biome-ignore lint/a11y/noAriaHiddenOnFocusable: <kbd> is a non-focusable shortcut hint excluded from the button accessible name */}
             <kbd
               aria-hidden="true"
-              className="ml-1 @[26rem]:inline hidden rounded bg-green-600/20 px-1 py-0.5 font-mono text-[10px]"
+              className="ml-1 @[26rem]:inline hidden rounded bg-success/15 px-1 py-0.5 font-mono text-[10px]"
             >
               {keepShortcut}
             </kbd>
@@ -227,7 +226,7 @@ export const ProposedChangesPanel: FC<ProposedChangesPanelProps> = ({
           <button
             type="button"
             onClick={onUndo}
-            className="flex items-center justify-center gap-1 rounded-md bg-red-600/20 px-2.5 py-1 text-red-600 text-xs transition-colors hover:bg-red-600/30 dark:text-red-400"
+            className="flex items-center justify-center gap-1 rounded-md bg-destructive/15 px-2.5 py-1 text-destructive-text text-xs transition-colors hover:bg-destructive/25"
             title={`${undoLabel} (${undoShortcut})`}
           >
             <X className="size-3.5" />
@@ -235,7 +234,7 @@ export const ProposedChangesPanel: FC<ProposedChangesPanelProps> = ({
             {/* biome-ignore lint/a11y/noAriaHiddenOnFocusable: <kbd> is a non-focusable shortcut hint excluded from the button accessible name */}
             <kbd
               aria-hidden="true"
-              className="ml-1 @[26rem]:inline hidden rounded bg-red-600/20 px-1 py-0.5 font-mono text-[10px]"
+              className="ml-1 @[26rem]:inline hidden rounded bg-destructive/15 px-1 py-0.5 font-mono text-[10px]"
             >
               {undoShortcut}
             </kbd>
@@ -257,7 +256,7 @@ export const ProposedChangesPanel: FC<ProposedChangesPanelProps> = ({
                 className={cn(
                   "flex max-w-[10rem] shrink-0 items-center gap-1.5 rounded-md border px-2 py-1 text-left text-[11px] transition-colors",
                   active
-                    ? "border-violet-500/40 bg-violet-500/10 text-foreground"
+                    ? "border-info-border bg-info/10 text-foreground"
                     : "border-border/60 bg-background/60 text-muted-foreground hover:bg-muted hover:text-foreground",
                 )}
                 title={item.filePath}
@@ -275,7 +274,7 @@ export const ProposedChangesPanel: FC<ProposedChangesPanelProps> = ({
               <button
                 type="button"
                 onClick={onKeepAllFiles}
-                className="rounded-md px-2 py-1 text-[10px] text-green-600 transition-colors hover:bg-green-600/10 dark:text-green-400"
+                className="rounded-md px-2 py-1 text-[10px] text-success-text transition-colors hover:bg-success/10"
               >
                 Keep all {totalChanges}
               </button>
@@ -287,7 +286,7 @@ export const ProposedChangesPanel: FC<ProposedChangesPanelProps> = ({
                       setConfirmUndoAll(false);
                       onUndoAllFiles();
                     }}
-                    className="rounded-md px-2 py-1 font-medium text-destructive text-xs transition-colors hover:bg-destructive/10"
+                    className="rounded-md px-2 py-1 font-medium text-destructive-text text-xs transition-colors hover:bg-destructive/10"
                     aria-label={`Confirm undo all ${totalChanges} files`}
                   >
                     Undo all {totalChanges}?
@@ -305,7 +304,7 @@ export const ProposedChangesPanel: FC<ProposedChangesPanelProps> = ({
                 <button
                   type="button"
                   onClick={() => setConfirmUndoAll(true)}
-                  className="rounded-md px-2 py-1 text-red-600 text-xs transition-colors hover:bg-red-600/10 dark:text-red-400"
+                  className="rounded-md px-2 py-1 text-destructive-text text-xs transition-colors hover:bg-destructive/10"
                   aria-label={`Undo all ${totalChanges} files`}
                 >
                   Undo all {totalChanges}

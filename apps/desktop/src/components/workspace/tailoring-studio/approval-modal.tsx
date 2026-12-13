@@ -9,17 +9,22 @@ import {
 } from "@/components/ui/dialog";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
+import { TAILORING_STUDIO_COPY } from "./copy";
 import type { VaniApprovalRequiredPayload } from "./types";
 import {
   ShieldAlertIcon,
   CheckCircle2Icon,
   XCircleIcon,
   Loader2Icon,
+  BanIcon,
+  AlertTriangleIcon,
 } from "lucide-react";
 import { cn } from "@/lib/utils";
 
 interface ApprovalModalProps {
   approval: VaniApprovalRequiredPayload | null;
+  approvalError?: string | null;
+  cancelling?: boolean;
   onApprove: (
     approvalId: string,
     chosen: string,
@@ -27,12 +32,16 @@ interface ApprovalModalProps {
     reason?: string,
   ) => Promise<void>;
   onReject: (approvalId: string, reason?: string) => Promise<void>;
+  onCancelRun?: () => Promise<void> | void;
 }
 
 export function ApprovalModal({
   approval,
+  approvalError = null,
+  cancelling = false,
   onApprove,
   onReject,
+  onCancelRun,
 }: ApprovalModalProps) {
   const [selectedOption, setSelectedOption] = useState<string>("");
   const [writeIn, setWriteIn] = useState<string>("");
@@ -52,8 +61,10 @@ export function ApprovalModal({
 
   if (!approval) return null;
 
+  const isBusy = submitting || cancelling;
+
   const handleApprove = async () => {
-    if (submittingRef.current || submitting) return;
+    if (submittingRef.current || isBusy) return;
     submittingRef.current = true;
     setSubmitting(true);
     try {
@@ -70,7 +81,7 @@ export function ApprovalModal({
   };
 
   const handleReject = async () => {
-    if (submittingRef.current || submitting) return;
+    if (submittingRef.current || isBusy) return;
     submittingRef.current = true;
     setSubmitting(true);
     try {
@@ -81,6 +92,11 @@ export function ApprovalModal({
     }
   };
 
+  const handleCancelRun = async () => {
+    if (!onCancelRun || isBusy) return;
+    await onCancelRun();
+  };
+
   return (
     <Dialog open={Boolean(approval)} onOpenChange={() => {}}>
       <DialogContent
@@ -89,9 +105,9 @@ export function ApprovalModal({
         onEscapeKeyDown={(e) => e.preventDefault()}
       >
         <DialogHeader>
-          <DialogTitle className="flex items-center gap-2 text-warning">
+          <DialogTitle className="flex items-center gap-2 text-warning-text">
             <ShieldAlertIcon className="size-5 shrink-0" />
-            Review Required
+            {TAILORING_STUDIO_COPY.approval.title}
           </DialogTitle>
           <DialogDescription className="text-foreground">
             {approval.prompt}
@@ -99,10 +115,23 @@ export function ApprovalModal({
         </DialogHeader>
 
         <div className="space-y-4 pt-1">
+          {approvalError && (
+            <div
+              role="alert"
+              className="flex items-start gap-2 rounded-lg border border-destructive/30 bg-destructive/10 p-3 text-destructive-tint-foreground text-xs"
+            >
+              <AlertTriangleIcon className="mt-0.5 size-4 shrink-0" />
+              <div className="space-y-1">
+                <p className="font-medium">{approvalError}</p>
+                <p>{TAILORING_STUDIO_COPY.approval.errorGuidance}</p>
+              </div>
+            </div>
+          )}
+
           {/* Options Radio Cards */}
           <div className="space-y-2">
             <span className="block font-semibold text-[11px] text-muted-foreground uppercase tracking-wider">
-              Proposed Options
+              {TAILORING_STUDIO_COPY.approval.optionsLabel}
             </span>
             <div className="space-y-2">
               {approval.options.map((opt, idx) => {
@@ -141,12 +170,12 @@ export function ApprovalModal({
           {/* Optional Write-in override */}
           <div>
             <span className="block font-medium text-muted-foreground text-xs">
-              Write-in Override (Optional)
+              {TAILORING_STUDIO_COPY.approval.writeInLabel}
             </span>
             <Input
               value={writeIn}
               onChange={(e) => setWriteIn(e.target.value)}
-              placeholder="Custom bullet phrasing or modification..."
+              placeholder={TAILORING_STUDIO_COPY.approval.writeInPlaceholder}
               className="mt-1 h-8 text-xs"
             />
           </div>
@@ -154,46 +183,66 @@ export function ApprovalModal({
           {/* Reason */}
           <div>
             <span className="block font-medium text-muted-foreground text-xs">
-              Decision Reason (Optional)
+              {TAILORING_STUDIO_COPY.approval.reasonLabel}
             </span>
             <Input
               value={reason}
               onChange={(e) => setReason(e.target.value)}
-              placeholder="e.g. Aligns better with role's primary latency objective"
+              placeholder={TAILORING_STUDIO_COPY.approval.reasonPlaceholder}
               className="mt-1 h-8 text-xs"
             />
           </div>
         </div>
 
-        <DialogFooter className="gap-2 sm:gap-0">
-          <Button
-            variant="outline"
-            size="sm"
-            onClick={handleReject}
-            disabled={submitting}
-            className="text-destructive hover:bg-destructive/10 hover:text-destructive"
-          >
-            <XCircleIcon className="mr-1.5 size-3.5" />
-            Reject / Fallback
-          </Button>
+        <DialogFooter className="flex-wrap gap-2 sm:justify-between">
+          {onCancelRun ? (
+            <Button
+              type="button"
+              variant="ghost"
+              size="sm"
+              onClick={handleCancelRun}
+              disabled={isBusy}
+              className="text-destructive hover:bg-destructive/10 hover:text-destructive"
+            >
+              <BanIcon className="mr-1.5 size-3.5" />
+              {cancelling
+                ? TAILORING_STUDIO_COPY.progress.cancellingButton
+                : TAILORING_STUDIO_COPY.approval.cancelRunButton}
+            </Button>
+          ) : (
+            <span />
+          )}
 
-          <Button
-            size="sm"
-            onClick={handleApprove}
-            disabled={submitting || !selectedOption}
-          >
-            {submitting ? (
-              <>
-                <Loader2Icon className="mr-1.5 size-3.5 animate-spin" />
-                Submitting...
-              </>
-            ) : (
-              <>
-                <CheckCircle2Icon className="mr-1.5 size-3.5" />
-                Approve & Continue
-              </>
-            )}
-          </Button>
+          <div className="flex items-center gap-2">
+            <Button
+              variant="outline"
+              size="sm"
+              onClick={handleReject}
+              disabled={isBusy}
+              className="text-destructive hover:bg-destructive/10 hover:text-destructive"
+            >
+              <XCircleIcon className="mr-1.5 size-3.5" />
+              {TAILORING_STUDIO_COPY.approval.rejectButton}
+            </Button>
+
+            <Button
+              size="sm"
+              onClick={handleApprove}
+              disabled={isBusy || !selectedOption}
+            >
+              {submitting ? (
+                <>
+                  <Loader2Icon className="mr-1.5 size-3.5 animate-spin" />
+                  {TAILORING_STUDIO_COPY.approval.submittingButton}
+                </>
+              ) : (
+                <>
+                  <CheckCircle2Icon className="mr-1.5 size-3.5" />
+                  {TAILORING_STUDIO_COPY.approval.approveButton}
+                </>
+              )}
+            </Button>
+          </div>
         </DialogFooter>
       </DialogContent>
     </Dialog>

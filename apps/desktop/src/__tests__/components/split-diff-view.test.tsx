@@ -70,10 +70,14 @@ describe("Shared SplitDiffView", () => {
     expect(delRows.length).toBe(1);
     expect(addRows.length).toBe(2);
 
-    // Strikethrough applied to removed line
+    // Strikethrough applied to removed line with semantic del token
     expect(delRows[0].innerHTML).toContain("line-through");
-    // Emerald highlight applied to added lines
-    expect(addRows[0].innerHTML).toContain("bg-emerald-500/10");
+    expect(delRows[0].innerHTML).toContain("bg-diff-del-bg");
+    // Semantic add token applied to added lines (no hardcoded palette classes)
+    expect(addRows[0].innerHTML).toContain("bg-diff-add-bg");
+    expect(container.innerHTML).not.toMatch(
+      /\b(?:bg|text|border)-(?:emerald|amber|rose|red|zinc)-/,
+    );
   });
 
   it("renders inline word highlights in TailoringDiffReview Side-by-Side mode without raw pre panes", () => {
@@ -102,7 +106,11 @@ describe("Shared SplitDiffView", () => {
     expect(wordRows[0].textContent).toContain("Old");
     expect(wordRows[0].textContent).toContain("New");
     expect(wordRows[0].innerHTML).toContain("line-through");
-    expect(wordRows[0].innerHTML).toContain("bg-emerald-500/15");
+    expect(wordRows[0].innerHTML).toContain("bg-diff-add-bg");
+    expect(wordRows[0].innerHTML).toContain("bg-diff-del-bg");
+    expect(container.innerHTML).not.toMatch(
+      /\b(?:bg|text|border)-(?:emerald|amber|rose|red|zinc)-/,
+    );
   });
 
   it("reuses shared SplitDiffView in ProposedChangesPanel split mode", () => {

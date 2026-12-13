@@ -1,6 +1,4 @@
-import { useState, useEffect, useRef, useMemo } from "react";
-import { invoke } from "@tauri-apps/api/core";
-import { listen, type UnlistenFn } from "@tauri-apps/api/event";
+import { useState, useEffect, useMemo } from "react";
 import {
   Dialog,
   DialogContent,
@@ -26,19 +24,16 @@ import type { VariantInfo, SeniorityLevel } from "@/lib/tauri/variants";
 import { PhaseProgressRail } from "./phase-progress-rail";
 import { ApprovalModal } from "./approval-modal";
 import { TailoringDiffReview } from "./tailoring-diff-review";
-import type {
-  VaniTailorRequest,
-  VaniTailorResult,
-  VaniTailorProgressPayload,
-  VaniApprovalRequiredPayload,
-  VaniTailorCancelledPayload,
-} from "./types";
+import { TAILORING_STUDIO_COPY } from "./copy";
+import { useTailoringSession } from "./use-tailoring-session";
+import type { VaniTailorRequest } from "./types";
 import { toast } from "sonner";
 import {
   SparklesIcon,
   PlayIcon,
   FileTextIcon,
   ShieldCheckIcon,
+  AlertTriangleIcon,
 } from "lucide-react";
 
 interface TailoringStudioModalProps {
@@ -69,29 +64,24 @@ export function TailoringStudioModal({
   const [jobDescription, setJobDescription] = useState(targetVariant?.jd || "");
   const [personaId, setPersonaId] = useState<string>("ai");
   const [personas, setPersonas] = useState<Persona[]>([]);
+  const [personaLoadWarning, setPersonaLoadWarning] = useState<string | null>(
+    null,
+  );
 
-  // Execution state
-  const [status, setStatus] = useState<
-    "idle" | "running" | "completed" | "cancelled" | "error"
-  >("idle");
-  const [runId, setRunId] = useState<string | null>(null);
-  const [currentPhase, setCurrentPhase] = useState<number>(1);
-  const [progressPercent, setProgressPercent] = useState<number>(0);
-  const [stepDescription, setStepDescription] = useState<string>("");
-  const [elapsedSeconds, setElapsedSeconds] = useState<number>(0);
-  const [pendingApproval, setPendingApproval] =
-    useState<VaniApprovalRequiredPayload | null>(null);
-  const [result, setResult] = useState<VaniTailorResult | null>(null);
+  // Modal UI state
   const [accepting, setAccepting] = useState<boolean>(false);
-  const [cancelling, setCancelling] = useState<boolean>(false);
   const [confirmCloseOpen, setConfirmCloseOpen] = useState<boolean>(false);
 
-  const timerRef = useRef<ReturnType<typeof setInterval> | null>(null);
-  const cancelledRef = useRef<boolean>(false);
-  const hasCancelledBackendRef = useRef<boolean>(false);
-  const runIdRef = useRef<string | null>(null);
-  const statusRef = useRef(status);
-  statusRef.current = status;
+  // Extracted workflow state machine
+  const {
+    state: session,
+    isActive,
+    startRun,
+    approveAction,
+    rejectAction,
+    cancelRun,
+    reset,
+  } = useTailoringSession({ open });
 
   // Sync inputs when targetVariant changes
   useEffect(() => {
@@ -111,161 +101,39 @@ export function TailoringStudioModal({
     }
   }, [targetVariant]);
 
-  // Load personas from career DB
+  // Load personas once on modal open without depending on personaId
   useEffect(() => {
-    if (open) {
-      listPersonas()
-        .then((items) => {
-          if (items && items.length > 0) {
-            setPersonas(items);
-            if (!personaId) setPersonaId(items[0].id);
-          }
-        })
-        .catch(() => {});
-    }
-  }, [open, personaId]);
-
-  // Timer lifecycle during running
-  useEffect(() => {
-    if (status === "running") {
-      setElapsedSeconds(0);
-      timerRef.current = setInterval(() => {
-        setElapsedSeconds((s) => s + 1);
-      }, 1000);
-    } else {
-      if (timerRef.current) {
-        clearInterval(timerRef.current);
-        timerRef.current = null;
-      }
-    }
-    return () => {
-      if (timerRef.current) {
-        clearInterval(timerRef.current);
-        timerRef.current = null;
-      }
-    };
-  }, [status]);
-
-  // Close confirmation prompt automatically if run reaches a terminal state
-  useEffect(() => {
-    if (status !== "running" && confirmCloseOpen) {
-      setConfirmCloseOpen(false);
-    }
-  }, [status, confirmCloseOpen]);
-
-  // Cancel backend run on unmount if running to prevent process leaks
-  useEffect(() => {
-    return () => {
-      if (
-        statusRef.current === "running" &&
-        runIdRef.current &&
-        !hasCancelledBackendRef.current
-      ) {
-        hasCancelledBackendRef.current = true;
-        invoke("manvi_cancel_run", { runId: runIdRef.current }).catch(() => {});
-      }
-    };
-  }, []);
-
-  // Window event listeners: keep attached while modal is open or a run is active
-  // until it reaches a terminal state or cancellation completes.
-  const shouldListen = open || status === "running";
-  useEffect(() => {
-    if (!shouldListen) return;
+    if (!open) return;
 
     let active = true;
-    const cleanups: UnlistenFn[] = [];
+    setPersonaLoadWarning(null);
 
-    listen<VaniTailorProgressPayload>("vani://tailor-progress", (event) => {
-      const payload = event.payload;
-      if (payload) {
-        const incomingRunId =
-          payload.runId || (payload as unknown as { run_id?: string }).run_id;
-        if (incomingRunId) {
-          runIdRef.current = incomingRunId;
-          setRunId(incomingRunId);
-
-          // If cancellation was requested before runId arrived, immediately dispatch deferred backend cancel
-          if (cancelledRef.current && !hasCancelledBackendRef.current) {
-            hasCancelledBackendRef.current = true;
-            invoke("manvi_cancel_run", { runId: incomingRunId }).catch(
-              () => {},
-            );
-          }
+    listPersonas()
+      .then((items) => {
+        if (!active) return;
+        if (items && items.length > 0) {
+          setPersonas(items);
+          setPersonaId((current) => current || items[0].id);
         }
-
-        // If run has been cancelled, suppress subsequent progress/phase updates in UI
-        if (cancelledRef.current) {
-          return;
-        }
-
-        if (payload.phase) setCurrentPhase(payload.phase);
-        if (typeof payload.percent === "number")
-          setProgressPercent(payload.percent);
-        if (payload.step) setStepDescription(payload.step);
-      }
-    }).then((un) => {
-      if (active) {
-        cleanups.push(un);
-      } else {
-        un();
-      }
-    });
-
-    listen<VaniApprovalRequiredPayload>("vani://approval-required", (event) => {
-      if (event.payload) {
-        const incomingRunId =
-          event.payload.runId ||
-          (event.payload as unknown as { run_id?: string }).run_id;
-        if (incomingRunId) {
-          runIdRef.current = incomingRunId;
-          setRunId(incomingRunId);
-
-          if (cancelledRef.current && !hasCancelledBackendRef.current) {
-            hasCancelledBackendRef.current = true;
-            invoke("manvi_cancel_run", { runId: incomingRunId }).catch(
-              () => {},
-            );
-          }
-        }
-
-        // Suppress approval modal if run has been cancelled
-        if (cancelledRef.current) {
-          return;
-        }
-
-        setPendingApproval(event.payload);
-      }
-    }).then((un) => {
-      if (active) {
-        cleanups.push(un);
-      } else {
-        un();
-      }
-    });
-
-    listen<VaniTailorCancelledPayload>("vani://tailor-cancelled", (_event) => {
-      cancelledRef.current = true;
-      setStatus("cancelled");
-      setPendingApproval(null);
-    }).then((un) => {
-      if (active) {
-        cleanups.push(un);
-      } else {
-        un();
-      }
-    });
+      })
+      .catch(() => {
+        if (!active) return;
+        setPersonaLoadWarning(TAILORING_STUDIO_COPY.warnings.personaLoadFailed);
+      });
 
     return () => {
       active = false;
-      for (const un of cleanups) {
-        un();
-      }
-      cleanups.length = 0;
     };
-  }, [shouldListen]);
+  }, [open]);
 
-  // Resolve Master Document file path
+  // Close confirmation prompt automatically if run reaches a terminal state
+  useEffect(() => {
+    if (!isActive && confirmCloseOpen) {
+      setConfirmCloseOpen(false);
+    }
+  }, [isActive, confirmCloseOpen]);
+
+  // Resolve Master Document file path and content (no placeholder fallback)
   const masterFile = useMemo(() => {
     const mainTyp = files.find(
       (f) => f.name === "main.typ" || f.name === "resume.typ",
@@ -284,136 +152,39 @@ export function TailoringStudioModal({
     return `${projectRoot}/${rel}`;
   }, [projectRoot, masterFile]);
 
-  const masterContent = useMemo(() => {
-    return (
-      masterFile?.content ||
-      "= Master Resume Document\n- Experienced Software Engineer"
-    );
-  }, [masterFile]);
+  const masterContent = useMemo(() => masterFile?.content ?? "", [masterFile]);
+  const hasMasterContent = masterContent.trim().length > 0;
 
-  // Start tailoring run
+  // Start or retry tailoring run
   const handleStart = async () => {
-    const trimmedJd = jobDescription.trim();
-    if (!trimmedJd) {
-      toast.error("Job description cannot be empty.");
-      return;
-    }
-
-    cancelledRef.current = false;
-    hasCancelledBackendRef.current = false;
-    runIdRef.current = null;
-    setRunId(null);
-    setStatus("running");
-    setCurrentPhase(1);
-    setProgressPercent(0.1);
-    setStepDescription("Initializing tailoring pipeline...");
-    setResult(null);
-    setPendingApproval(null);
-
     const request: VaniTailorRequest = {
       masterPath,
-      jobDescription: trimmedJd,
+      jobDescription,
       targetPageBudget: pageBudget,
       strictMetrics,
       personaId: personaId || null,
     };
 
-    try {
-      const res = await invoke<VaniTailorResult>("manvi_tailor_resume", {
-        request,
-      });
-
-      // Guard: If cancellation was requested during execution, discard result and keep status cancelled
-      if (cancelledRef.current) {
-        return;
-      }
-
-      if (res.status === "cancelled") {
-        setStatus("cancelled");
-      } else {
-        setResult(res);
-        setStatus("completed");
-        setCurrentPhase(4);
-        setProgressPercent(1.0);
-      }
-    } catch (err) {
-      // Guard: If cancelled, subprocess abort error is expected; do not overwrite cancelled status
-      if (cancelledRef.current) {
-        return;
-      }
-      setStatus("error");
-      toast.error(`Tailoring failed: ${String(err)}`);
-    }
+    await startRun(request, masterContent);
   };
 
-  // Submit approval decision back to fd 3
-  const handleApprove = async (
-    approvalId: string,
-    chosen: string,
-    writeIn?: string,
-    reason?: string,
-  ) => {
-    try {
-      await invoke("manvi_approve_action", {
-        approvalId,
-        allow: true,
-        chosen: chosen || null,
-        writeIn: writeIn || null,
-        reason: reason || null,
-      });
-      setPendingApproval(null);
-      toast.success("Approval decision applied to synthesis stream.");
-    } catch (err) {
-      toast.error(`Failed to submit approval: ${String(err)}`);
-    }
-  };
-
-  // Reject approval decision
-  const handleReject = async (approvalId: string, reason?: string) => {
-    try {
-      await invoke("manvi_approve_action", {
-        approvalId,
-        allow: false,
-        reason: reason || "User rejected bullet priority option",
-      });
-      setPendingApproval(null);
-      toast.info("Action rejected; fallback path active.");
-    } catch (err) {
-      toast.error(`Failed to reject approval: ${String(err)}`);
-    }
-  };
-
-  // Cancel in-flight run
-  const handleCancelRun = async () => {
-    const activeRunId = runIdRef.current || runId;
-    if (!activeRunId && status !== "running") return;
-
-    cancelledRef.current = true;
-    setCancelling(true);
-    setStatus("cancelled");
-    setPendingApproval(null);
-
-    try {
-      if (activeRunId && !hasCancelledBackendRef.current) {
-        hasCancelledBackendRef.current = true;
-        await invoke("manvi_cancel_run", { runId: activeRunId });
-      }
-      toast.info("Tailoring run was cancelled. No files were modified.");
-    } catch {
-      // Status is already set to cancelled; child process will be killed by escalation
-    } finally {
-      setCancelling(false);
-    }
-  };
-
-  // Accept and Open in Editor
+  // Accept and Open in Editor (no silent fallback to masterContent)
   const handleAccept = async () => {
-    if (!result) return;
+    if (!session.result) return;
+
+    const contentToPersist = session.result.rewrittenContent?.trim();
+    if (!contentToPersist) {
+      toast.error(TAILORING_STUDIO_COPY.toasts.emptyRewrittenContent);
+      return;
+    }
+
     setAccepting(true);
     try {
       const finalName =
         variantName.trim() ||
-        (targetCompany ? `${targetCompany} Tailored` : "Tailored Variant");
+        (targetCompany
+          ? `${targetCompany} Tailored`
+          : TAILORING_STUDIO_COPY.modal.defaultVariantFallbackName);
 
       let targetId = targetVariant?.id;
 
@@ -424,7 +195,7 @@ export function TailoringStudioModal({
           company: targetCompany.trim() || undefined,
           role: targetRole.trim() || undefined,
           seniority,
-          atsScore: result.atsScore,
+          atsScore: session.result.atsScore,
           jd: jobDescription.trim(),
         });
       } else {
@@ -435,7 +206,7 @@ export function TailoringStudioModal({
             company: targetCompany.trim() || undefined,
             role: targetRole.trim() || undefined,
             seniority,
-            atsScore: result.atsScore,
+            atsScore: session.result.atsScore,
           });
         targetId = created.id;
       }
@@ -444,10 +215,6 @@ export function TailoringStudioModal({
         await useVariantsStore.getState().switchTo(targetId, {
           resetTabs: true,
         });
-
-        // Apply rewritten tailored content to the active variant document and persist to disk
-        const contentToPersist =
-          result.rewrittenContent?.trim() || masterContent;
 
         const docState = useDocumentStore.getState();
         const targetFile =
@@ -461,36 +228,28 @@ export function TailoringStudioModal({
           docState.files.find((f) => f.id === docState.activeFileId) ||
           docState.files[0];
 
-        if (targetFile && contentToPersist) {
-          docState.updateFileContent(targetFile.id, contentToPersist);
+        if (targetFile) {
+          docState.updateFileContent(
+            targetFile.id,
+            session.result.rewrittenContent,
+          );
           await docState.saveFile(targetFile.id);
         }
       }
 
-      toast.success("Tailored variant accepted and opened in editor!");
+      toast.success(TAILORING_STUDIO_COPY.toasts.variantAccepted);
       onOpenChange(false);
     } catch (err) {
-      toast.error(`Failed to accept variant: ${String(err)}`);
+      toast.error(
+        TAILORING_STUDIO_COPY.toasts.variantAcceptFailed(String(err)),
+      );
     } finally {
       setAccepting(false);
     }
   };
 
-  const handleReset = () => {
-    cancelledRef.current = false;
-    hasCancelledBackendRef.current = false;
-    runIdRef.current = null;
-    setStatus("idle");
-    setRunId(null);
-    setResult(null);
-    setPendingApproval(null);
-    setCurrentPhase(1);
-    setProgressPercent(0);
-    setStepDescription("");
-  };
-
   const handleDialogOpenChange = (nextOpen: boolean) => {
-    if (!nextOpen && status === "running") {
+    if (!nextOpen && isActive) {
       setConfirmCloseOpen(true);
       return;
     }
@@ -499,7 +258,7 @@ export function TailoringStudioModal({
   };
 
   const handleConfirmCancelAndClose = async () => {
-    await handleCancelRun();
+    await cancelRun();
     setConfirmCloseOpen(false);
     onOpenChange(false);
   };
@@ -509,19 +268,19 @@ export function TailoringStudioModal({
       <DialogContent
         className="flex h-[85vh] max-w-4xl flex-col overflow-hidden p-6"
         onEscapeKeyDown={(e) => {
-          if (status === "running") {
+          if (isActive) {
             e.preventDefault();
             setConfirmCloseOpen(true);
           }
         }}
         onPointerDownOutside={(e) => {
-          if (status === "running") {
+          if (isActive) {
             e.preventDefault();
             setConfirmCloseOpen(true);
           }
         }}
         onInteractOutside={(e) => {
-          if (status === "running") {
+          if (isActive) {
             e.preventDefault();
             setConfirmCloseOpen(true);
           }
@@ -530,103 +289,142 @@ export function TailoringStudioModal({
         <DialogHeader className="shrink-0 border-b pb-3">
           <DialogTitle className="flex items-center gap-2">
             <SparklesIcon className="size-5 text-primary" />
-            Resume Tailoring Studio
+            {TAILORING_STUDIO_COPY.modal.title}
           </DialogTitle>
           <DialogDescription className="sr-only">
-            Interactive tailoring studio for resumes
+            {TAILORING_STUDIO_COPY.modal.description}
           </DialogDescription>
         </DialogHeader>
 
         <div className="min-h-0 flex-1 overflow-y-auto py-2">
-          {status === "completed" && result ? (
+          {session.status === "completed" && session.result ? (
             /* Diff Review and Accept View */
             <TailoringDiffReview
               masterContent={masterContent}
-              tailoredContent={result.rewrittenContent || masterContent}
-              atsScore={result.atsScore}
-              metricsPreserved={result.metricsPreserved}
-              phasesCompleted={result.phasesCompleted}
+              tailoredContent={session.result.rewrittenContent}
+              atsScore={session.result.atsScore}
+              metricsPreserved={session.result.metricsPreserved}
+              phasesCompleted={session.result.phasesCompleted}
               onAccept={handleAccept}
-              onDiscard={handleReset}
+              onDiscard={reset}
               accepting={accepting}
             />
-          ) : status === "running" ||
-            status === "cancelled" ||
-            status === "error" ? (
-            /* Active Progress and Pipeline Stepper View */
+          ) : session.status === "running" ||
+            session.status === "awaiting_approval" ||
+            session.status === "cancelled" ||
+            session.status === "error" ? (
+            /* Active Progress and Stepper View */
             <div className="space-y-4">
               <PhaseProgressRail
-                currentPhase={currentPhase}
-                progressPercent={progressPercent}
-                stepDescription={stepDescription}
-                elapsedSeconds={elapsedSeconds}
-                status={status}
-                onCancel={handleCancelRun}
-                cancelling={cancelling}
+                currentPhase={session.currentPhase}
+                progressPercent={session.progressPercent}
+                stepDescription={session.stepDescription}
+                elapsedSeconds={session.elapsedSeconds}
+                status={session.status}
+                onCancel={cancelRun}
+                cancelling={session.cancelling}
               />
 
-              {status === "cancelled" && (
+              {session.status === "cancelled" && (
                 <div className="rounded-xl border border-border bg-muted p-6 text-center">
                   <p className="font-medium text-foreground text-xs">
-                    Tailoring run was cancelled. No files were modified.
+                    {TAILORING_STUDIO_COPY.progress.cancelledNotice}
                   </p>
                   <Button
                     size="sm"
                     variant="outline"
                     className="mt-4"
-                    onClick={handleReset}
+                    onClick={reset}
                   >
-                    Configure New Run
+                    {TAILORING_STUDIO_COPY.progress.configureNewRunButton}
                   </Button>
                 </div>
               )}
 
-              {status === "error" && (
-                <div className="rounded-xl border border-destructive/20 bg-destructive/5 p-6 text-center">
-                  <p className="font-medium text-destructive text-xs">
-                    An error occurred while executing the tailoring pipeline.
+              {session.status === "error" && (
+                <div
+                  role="alert"
+                  className="rounded-xl border border-destructive/20 bg-destructive/5 p-6 text-center"
+                >
+                  <p className="font-semibold text-destructive-tint-foreground text-xs">
+                    {TAILORING_STUDIO_COPY.progress.errorHeading}
                   </p>
-                  <Button
-                    size="sm"
-                    variant="outline"
-                    className="mt-4"
-                    onClick={handleReset}
-                  >
-                    Try Again
-                  </Button>
+                  {session.runError && (
+                    <p className="mt-1.5 text-destructive-tint-foreground text-xs">
+                      {session.runError}
+                    </p>
+                  )}
+                  <div className="mt-4 flex items-center justify-center gap-2">
+                    <Button size="sm" variant="outline" onClick={reset}>
+                      {TAILORING_STUDIO_COPY.progress.backToFormButton}
+                    </Button>
+                    <Button
+                      size="sm"
+                      onClick={handleStart}
+                      disabled={!jobDescription.trim() || !hasMasterContent}
+                    >
+                      {TAILORING_STUDIO_COPY.progress.retryRunButton}
+                    </Button>
+                  </div>
                 </div>
               )}
             </div>
           ) : (
             /* Preflight Configuration Form */
             <div className="space-y-4">
+              {!hasMasterContent && (
+                <div
+                  role="alert"
+                  className="flex items-start gap-2 rounded-lg border border-warning/30 bg-warning/10 p-3 text-warning-text text-xs"
+                >
+                  <AlertTriangleIcon className="mt-0.5 size-4 shrink-0" />
+                  <span>
+                    {TAILORING_STUDIO_COPY.warnings.missingMasterContent}
+                  </span>
+                </div>
+              )}
+
+              {personaLoadWarning && (
+                <div
+                  role="status"
+                  className="flex items-start gap-2 rounded-lg border border-warning/30 bg-warning/10 p-3 text-warning-text text-xs"
+                >
+                  <AlertTriangleIcon className="mt-0.5 size-4 shrink-0" />
+                  <span>{personaLoadWarning}</span>
+                </div>
+              )}
+
               <div className="space-y-3 rounded-xl border bg-muted/20 p-4">
                 <div className="flex items-center gap-2 font-semibold text-muted-foreground text-xs uppercase tracking-wider">
                   <FileTextIcon className="size-4 text-primary" />
-                  Target Position & Persona Configuration
+                  {TAILORING_STUDIO_COPY.modal.sectionTitle}
                 </div>
 
                 <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
                   <div>
                     <span className="block font-medium text-muted-foreground text-xs">
-                      Variant Name
+                      {TAILORING_STUDIO_COPY.modal.variantNameLabel}
                     </span>
                     <Input
                       value={variantName}
                       onChange={(e) => setVariantName(e.target.value)}
-                      placeholder="e.g. Datadog - Staff SRE"
+                      placeholder={
+                        TAILORING_STUDIO_COPY.modal.variantNamePlaceholder
+                      }
                       className="mt-1 h-8 text-xs"
                     />
                   </div>
 
                   <div>
                     <span className="block font-medium text-muted-foreground text-xs">
-                      Target Company
+                      {TAILORING_STUDIO_COPY.modal.targetCompanyLabel}
                     </span>
                     <Input
                       value={targetCompany}
                       onChange={(e) => setTargetCompany(e.target.value)}
-                      placeholder="e.g. Datadog, Stripe"
+                      placeholder={
+                        TAILORING_STUDIO_COPY.modal.targetCompanyPlaceholder
+                      }
                       className="mt-1 h-8 text-xs"
                     />
                   </div>
@@ -635,19 +433,21 @@ export function TailoringStudioModal({
                 <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
                   <div>
                     <span className="block font-medium text-muted-foreground text-xs">
-                      Target Role
+                      {TAILORING_STUDIO_COPY.modal.targetRoleLabel}
                     </span>
                     <Input
                       value={targetRole}
                       onChange={(e) => setRole(e.target.value)}
-                      placeholder="e.g. Staff Infrastructure Engineer"
+                      placeholder={
+                        TAILORING_STUDIO_COPY.modal.targetRolePlaceholder
+                      }
                       className="mt-1 h-8 text-xs"
                     />
                   </div>
 
                   <div>
                     <span className="block font-medium text-muted-foreground text-xs">
-                      Seniority Level
+                      {TAILORING_STUDIO_COPY.modal.seniorityLabel}
                     </span>
                     <Select
                       value={seniority}
@@ -656,7 +456,11 @@ export function TailoringStudioModal({
                       }
                     >
                       <SelectTrigger className="mt-1 h-8 text-xs">
-                        <SelectValue placeholder="Seniority" />
+                        <SelectValue
+                          placeholder={
+                            TAILORING_STUDIO_COPY.modal.seniorityPlaceholder
+                          }
+                        />
                       </SelectTrigger>
                       <SelectContent>
                         <SelectItem value="ic">IC</SelectItem>
@@ -670,11 +474,15 @@ export function TailoringStudioModal({
 
                   <div>
                     <span className="block font-medium text-muted-foreground text-xs">
-                      Persona Spin
+                      {TAILORING_STUDIO_COPY.modal.careerFocusLabel}
                     </span>
                     <Select value={personaId} onValueChange={setPersonaId}>
                       <SelectTrigger className="mt-1 h-8 text-xs">
-                        <SelectValue placeholder="Persona" />
+                        <SelectValue
+                          placeholder={
+                            TAILORING_STUDIO_COPY.modal.careerFocusPlaceholder
+                          }
+                        />
                       </SelectTrigger>
                       <SelectContent>
                         {personas.length > 0 ? (
@@ -700,7 +508,7 @@ export function TailoringStudioModal({
                 <div className="grid grid-cols-1 gap-3 border-t pt-1 sm:grid-cols-2">
                   <div>
                     <span className="block font-medium text-muted-foreground text-xs">
-                      Page Budget
+                      {TAILORING_STUDIO_COPY.modal.pageBudgetLabel}
                     </span>
                     <Select
                       value={String(pageBudget)}
@@ -709,7 +517,11 @@ export function TailoringStudioModal({
                       }
                     >
                       <SelectTrigger className="mt-1 h-8 text-xs">
-                        <SelectValue placeholder="Page Budget" />
+                        <SelectValue
+                          placeholder={
+                            TAILORING_STUDIO_COPY.modal.pageBudgetPlaceholder
+                          }
+                        />
                       </SelectTrigger>
                       <SelectContent>
                         <SelectItem value="1">1 Page (~36 lines)</SelectItem>
@@ -731,7 +543,7 @@ export function TailoringStudioModal({
                       className="flex cursor-pointer items-center gap-1.5 font-medium text-foreground text-xs"
                     >
                       <ShieldCheckIcon className="size-3.5 text-primary" />
-                      Strict Metric Preservation
+                      {TAILORING_STUDIO_COPY.modal.strictMetricsLabel}
                     </label>
                   </div>
                 </div>
@@ -739,12 +551,14 @@ export function TailoringStudioModal({
 
               <div>
                 <span className="block font-medium text-muted-foreground text-xs">
-                  Target Job Description *
+                  {TAILORING_STUDIO_COPY.modal.jobDescriptionLabel}
                 </span>
                 <Textarea
                   value={jobDescription}
                   onChange={(e) => setJobDescription(e.target.value)}
-                  placeholder="Paste the full job posting responsibilities, qualifications, and requirements..."
+                  placeholder={
+                    TAILORING_STUDIO_COPY.modal.jobDescriptionPlaceholder
+                  }
                   rows={8}
                   className="mt-1 font-mono text-xs"
                 />
@@ -756,16 +570,16 @@ export function TailoringStudioModal({
                   size="sm"
                   onClick={() => onOpenChange(false)}
                 >
-                  Cancel
+                  {TAILORING_STUDIO_COPY.modal.cancelButton}
                 </Button>
                 <Button
                   size="sm"
                   onClick={handleStart}
-                  disabled={!jobDescription.trim()}
+                  disabled={!jobDescription.trim() || !hasMasterContent}
                   className="gap-1.5 bg-primary"
                 >
                   <PlayIcon className="size-3.5" />
-                  Launch Tailoring Run
+                  {TAILORING_STUDIO_COPY.modal.launchButton}
                 </Button>
               </div>
             </div>
@@ -774,21 +588,24 @@ export function TailoringStudioModal({
 
         {/* Human-in-the-Loop Approval Interceptor Modal */}
         <ApprovalModal
-          approval={pendingApproval}
-          onApprove={handleApprove}
-          onReject={handleReject}
+          approval={session.pendingApproval}
+          approvalError={session.approvalError}
+          cancelling={session.cancelling}
+          onApprove={approveAction}
+          onReject={rejectAction}
+          onCancelRun={cancelRun}
         />
 
         {/* Guarded Close Confirmation Dialog during Active Run */}
         <ConfirmDialog
           open={confirmCloseOpen}
           onOpenChange={setConfirmCloseOpen}
-          title="Cancel Active Tailoring Run?"
-          description="A tailoring run is currently in progress. Closing now will cancel the backend run and discard in-progress results."
-          cancelLabel="Keep Running"
-          confirmLabel="Cancel Run & Close"
+          title={TAILORING_STUDIO_COPY.modal.confirmCloseTitle}
+          description={TAILORING_STUDIO_COPY.modal.confirmCloseDescription}
+          cancelLabel={TAILORING_STUDIO_COPY.modal.confirmCloseCancelLabel}
+          confirmLabel={TAILORING_STUDIO_COPY.modal.confirmCloseConfirmLabel}
           destructive
-          loading={cancelling}
+          loading={session.cancelling}
           onConfirm={handleConfirmCancelAndClose}
         />
       </DialogContent>

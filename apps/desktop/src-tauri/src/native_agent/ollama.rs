@@ -229,13 +229,16 @@ fn accumulate_stream_line<F: FnMut(StreamDeltaKind, &str)>(
 pub struct ChatTurn {
     /// Ollama's `done_reason` for the final line: "stop", "length", "load", …
     /// Empty when the server did not report one.
+    #[allow(dead_code)]
     pub done_reason: String,
     pub content: String,
     pub thinking: String,
     pub tool_calls: Vec<ToolCall>,
     /// Prompt (input) tokens for this request, per Ollama's `prompt_eval_count`.
+    #[allow(dead_code)]
     pub prompt_tokens: u64,
     /// Generated (output) tokens for this request, per Ollama's `eval_count`.
+    #[allow(dead_code)]
     pub eval_tokens: u64,
 }
 
@@ -261,6 +264,7 @@ const DEFAULT_KEEP_ALIVE: &str = "10m";
 
 /// Map UI effort level + model name to Ollama's `think` request field.
 /// GPT-OSS requires `"low"` / `"medium"` / `"high"` — boolean `true` is ignored.
+#[allow(dead_code)]
 fn think_param_for_model(model: &str, effort: &str) -> Value {
     if model.to_lowercase().contains("gpt-oss") {
         let level = match effort {
@@ -913,12 +917,14 @@ impl OllamaClient {
     }
 
     /// Override how long Ollama keeps the model loaded between requests.
+    #[allow(dead_code)]
     pub fn with_keep_alive(mut self, keep_alive: Option<&str>) -> Self {
         self.keep_alive = normalize_keep_alive(keep_alive);
         self
     }
 
     /// Set the `think` parameter from the UI effort level (`low`/`medium`/`high`).
+    #[allow(dead_code)]
     pub fn with_think(mut self, effort: Option<&str>) -> Self {
         self.think = Some(think_param_for_model(
             &self.model,
@@ -929,6 +935,7 @@ impl OllamaClient {
 
     /// The effective context window (after clamp/default), so the caller can
     /// budget the in-turn message list against it.
+    #[allow(dead_code)]
     pub fn num_ctx(&self) -> u32 {
         self.num_ctx
     }
@@ -975,6 +982,7 @@ impl OllamaClient {
     }
 
     /// Whether the model advertises separated reasoning / thinking output.
+    #[allow(dead_code)]
     pub async fn supports_thinking(&self) -> Option<bool> {
         self.capability("thinking").await
     }

@@ -91,6 +91,7 @@ fn models_url(base_url: &str) -> String {
 /// Mirrors `chat_completions_url`'s root logic: a base that already ends in a
 /// chat-API root is used as-is; anything else gets `/v1` appended, exactly as
 /// the chat URL builder would.
+#[allow(dead_code)]
 pub fn probe_base(base_url: &str) -> String {
     let clean = base_url.trim().trim_end_matches('/');
     if openai_compatible_base_url_has_chat_root(clean) {
@@ -326,6 +327,7 @@ fn accumulate_openai_stream_line<F: FnMut(StreamDeltaKind, &str)>(
 /// minted id breaks the follow-up request. `fallback` (our internal id) is used
 /// for providers that issue none. The assistant `tool_calls` entry and the `tool`
 /// message answering it must both resolve through here or they stop pairing.
+#[allow(dead_code)]
 pub fn wire_tool_call_id(call: &ToolCall, fallback: &str) -> String {
     call.provider_id
         .clone()
@@ -338,6 +340,7 @@ pub fn wire_tool_call_id(call: &ToolCall, fallback: &str) -> String {
 /// verbatim — Gemini 3's thought signature travels in `extra_content`. The key is
 /// omitted entirely for providers that send none, so their request bodies are
 /// byte-identical to what we sent before signatures existed.
+#[allow(dead_code)]
 pub fn assistant_tool_call_entry(call: &ToolCall, fallback_id: &str) -> Value {
     let arguments = if call.args.is_string() {
         call.args.as_str().unwrap_or("{}").to_string()
@@ -360,6 +363,7 @@ pub struct OpenAiCompatClient {
     model: String,
     api_key: String,
     client: reqwest::Client,
+    #[allow(dead_code)]
     num_ctx: u32,
     temperature: f32,
     json_format: bool,
@@ -389,20 +393,24 @@ impl OpenAiCompatClient {
     }
 
     /// Request `response_format: { type: "json_object" }` when the provider supports it.
+    #[allow(dead_code)]
     pub fn with_json_format(mut self) -> Self {
         self.json_format = true;
         self
     }
 
+    #[allow(dead_code)]
     pub fn num_ctx(&self) -> u32 {
         self.num_ctx
     }
 
     /// Most OpenAI-compat tool-use models support tools; vision is model-dependent.
+    #[allow(dead_code)]
     pub async fn supports_tools(&self) -> Option<bool> {
         Some(true)
     }
 
+    #[allow(dead_code)]
     pub async fn supports_vision(&self) -> Option<bool> {
         let l = self.model.to_lowercase();
         Some(l.contains("vision") || l.contains("llava") || l.contains("gemini"))

@@ -88,6 +88,7 @@ pub struct WireError {
     #[serde(default)]
     pub message: String,
     #[serde(default)]
+    #[allow(dead_code)]
     pub retryable: bool,
 }
 
@@ -98,6 +99,7 @@ pub struct WireError {
 /// posture — "no DevCouncil task model here" — rather than by the rules
 /// passing, and it must never be summarised as a clean pass.
 #[derive(Deserialize, Debug, Clone)]
+#[allow(dead_code)]
 pub struct Decision {
     #[serde(default)]
     pub action: String,
@@ -115,6 +117,7 @@ pub struct Decision {
     pub degraded: Vec<String>,
 }
 
+#[allow(dead_code)]
 impl Decision {
     pub fn blocked(&self) -> bool {
         self.action == "deny"
@@ -134,6 +137,7 @@ impl Decision {
 /// absent — DevPrism establishes both by its own `/api/show` round-trip, and a
 /// second unread copy would be one more thing to keep true.
 #[derive(Deserialize, Debug, Clone)]
+#[allow(dead_code)]
 pub struct ProbeResult {
     #[serde(default)]
     pub context_window: u32,
@@ -170,6 +174,7 @@ pub enum Verdict<T> {
     Answered(T),
     /// The sidecar answered, and the answer was a refusal of the request
     /// itself (bad params, unknown model, unreachable server).
+    #[allow(dead_code)]
     Refused(WireError),
     /// The question could not be put. Carries why, for logging.
     Unavailable(String),
@@ -704,6 +709,7 @@ async fn call_once<T: for<'de> Deserialize<'de>>(op: &str, params: Value) -> Ver
 // ─── Operations ───
 
 /// Evaluate one file write against manvi's write gate.
+#[allow(dead_code)]
 pub async fn check_file(project_dir: &std::path::Path, rel_path: &str) -> Verdict<Decision> {
     call(
         "policy.check.file",
@@ -717,6 +723,7 @@ pub async fn check_file(project_dir: &std::path::Path, rel_path: &str) -> Verdic
 }
 
 /// Evaluate one shell command against manvi's command gate.
+#[allow(dead_code)]
 pub async fn check_command(command: &str) -> Verdict<Decision> {
     call(
         "policy.check.command",
@@ -727,6 +734,7 @@ pub async fn check_command(command: &str) -> Verdict<Decision> {
 
 /// One tool result to shorten, and the text to shorten it to.
 #[derive(Deserialize, Debug, Clone)]
+#[allow(dead_code)]
 pub struct PrepareStep {
     #[serde(default)]
     pub tool_call_id: String,
@@ -736,6 +744,7 @@ pub struct PrepareStep {
 
 /// The compaction plan for one step of a turn.
 #[derive(Deserialize, Debug, Clone, Default)]
+#[allow(dead_code)]
 pub struct PrepareResult {
     #[serde(default)]
     pub steps: Vec<PrepareStep>,
@@ -760,6 +769,7 @@ pub struct PrepareResult {
 
 /// A tool call read out of text the server did not parse.
 #[derive(Deserialize, Debug, Clone)]
+#[allow(dead_code)]
 pub struct RecoveredCall {
     #[serde(default)]
     pub name: String,
@@ -771,6 +781,7 @@ pub struct RecoveredCall {
 
 /// What a finished reply actually contained.
 #[derive(Deserialize, Debug, Clone, Default)]
+#[allow(dead_code)]
 pub struct SettleResult {
     #[serde(default)]
     pub text: String,
@@ -801,6 +812,7 @@ pub struct SettleResult {
 /// `observed_prompt_tokens` is what the server counted for the *previous*
 /// request in this session; it is how the estimator corrects itself. Pass 0 on
 /// the first step.
+#[allow(dead_code)]
 pub async fn prepare_context(
     session_id: &str,
     system: &str,
@@ -825,6 +837,7 @@ pub async fn prepare_context(
 
 /// Read a finished reply: reasoning, tool calls the server did not parse, and
 /// truncation.
+#[allow(dead_code)]
 pub async fn settle_reply(
     content: &str,
     tools: &Value,
@@ -864,6 +877,7 @@ pub async fn forget_session(session_id: &str) {
 /// `declared_context_window` is a floor, never a ceiling: a server publishing a
 /// larger window wins. Passing DevPrism's conservative default here is how a
 /// 262k-token model stops being driven at 8k.
+#[allow(dead_code)]
 pub async fn probe_model(
     base_url: &str,
     model: &str,

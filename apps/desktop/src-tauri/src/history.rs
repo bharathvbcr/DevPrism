@@ -135,14 +135,27 @@ fn tag_map(repo: &Repository) -> HashMap<Oid, Vec<String>> {
     map
 }
 
-/// The full history-excludes file content. Dependency / build trees mirror the
-/// agent-side walk skip-list (`native_agent::EXCLUDE_DIRS`, re-exported from
-/// `native_agent::tools`) so tool walks and snapshot staging agree on what is
-/// ignorable: committing a node_modules-sized tree into history.git makes every
+/// Directories excluded from history snapshots (dependency and build trees) so
+/// committing a node_modules-sized tree into history.git cannot make every
 /// snapshot and restore crawl.
+const EXCLUDE_DIRS: &[&str] = &[
+    ".git",
+    ".prism",
+    ".claudeprism",
+    ".venv",
+    ".gitnexus",
+    "node_modules",
+    "target",
+    "dist",
+    "build",
+];
+
+/// The full history-excludes file content. Dependency / build trees come from
+/// `EXCLUDE_DIRS` so heavy trees are never committed into history.git, which
+/// would make every snapshot and restore crawl.
 fn excludes_content() -> String {
     let mut trees = String::new();
-    for dir in crate::native_agent::EXCLUDE_DIRS {
+    for dir in EXCLUDE_DIRS {
         // Already covered by their own sections below/above; skip duplicates.
         if matches!(*dir, ".git" | ".prism" | ".claudeprism") {
             continue;
@@ -150,8 +163,7 @@ fn excludes_content() -> String {
         trees.push_str(dir);
         trees.push_str("/\n");
     }
-    // Heavy trees the agent-side list does not cover but history must also
-    // never snapshot.
+    // Heavy trees not in EXCLUDE_DIRS that history must also never snapshot.
     trees.push_str("vendor/\n__pycache__/\n");
 
     format!(
@@ -188,7 +200,7 @@ Thumbs.db
 .prism/
 .devprism-*
 
-# Dependency / build trees (kept in sync with native_agent::EXCLUDE_DIRS)
+# Dependency / build trees (from EXCLUDE_DIRS)
 {trees}"#
     )
 }

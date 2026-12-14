@@ -23,6 +23,7 @@ use std::path::{Path, PathBuf};
 /// ceilings are far above any real LaTeX project yet small enough to fail fast.
 const MAX_ENTRIES: usize = 20_000;
 const MAX_TOTAL_BYTES: u64 = 2 * 1024 * 1024 * 1024; // 2 GiB uncompressed
+const MAX_DEPTH: usize = 64;
 
 #[derive(serde::Serialize)]
 pub struct ImportedProject {
@@ -99,24 +100,40 @@ fn single_root_prefix(names: &[String]) -> Option<String> {
     }
 }
 
-/// Recursively check whether `dir` contains any `.tex`/`.ltx` file.
+/// Recursively check whether `dir` contains any `.tex`/`.ltx` file without
+/// following symbolic links.
 fn contains_tex(dir: &Path) -> bool {
+    contains_tex_depth(dir, 0)
+}
+
+fn contains_tex_depth(dir: &Path, depth: usize) -> bool {
+    if depth > MAX_DEPTH {
+        return false;
+    }
     let Ok(entries) = fs::read_dir(dir) else {
         return false;
     };
     for entry in entries.flatten() {
+        let Ok(file_type) = entry.file_type() else {
+            continue;
+        };
+        if file_type.is_symlink() {
+            continue;
+        }
         let path = entry.path();
-        if path.is_dir() {
-            if contains_tex(&path) {
+        if file_type.is_dir() {
+            if contains_tex_depth(&path, depth + 1) {
                 return true;
             }
-        } else if matches!(
-            path.extension()
-                .and_then(|ext| ext.to_str())
-                .map(|ext| ext.to_ascii_lowercase())
-                .as_deref(),
-            Some("tex" | "ltx")
-        ) {
+        } else if file_type.is_file()
+            && matches!(
+                path.extension()
+                    .and_then(|ext| ext.to_str())
+                    .map(|ext| ext.to_ascii_lowercase())
+                    .as_deref(),
+                Some("tex" | "ltx")
+            )
+        {
             return true;
         }
     }
@@ -124,6 +141,14 @@ fn contains_tex(dir: &Path) -> bool {
 }
 
 fn extract_zip(zip_path: &Path, dest: &Path) -> Result<(), String> {
+    extract_zip_with_limit(zip_path, dest, MAX_TOTAL_BYTES)
+}
+
+fn extract_zip_with_limit(
+    zip_path: &Path,
+    dest: &Path,
+    max_total_bytes: u64,
+) -> Result<(), String> {
     let file = fs::File::open(zip_path).map_err(|e| format!("Failed to open archive: {}", e))?;
     let mut archive =
         zip::ZipArchive::new(file).map_err(|e| format!("Not a valid zip archive: {}", e))?;
@@ -147,6 +172,10 @@ fn extract_zip(zip_path: &Path, dest: &Path) -> Result<(), String> {
         let mut entry = archive
             .by_index(i)
             .map_err(|e| format!("Failed to read zip entry: {}", e))?;
+
+        if entry.is_symlink() {
+            continue;
+        }
 
         // `enclosed_name` rejects absolute paths and `..` traversal (zip-slip).
         let Some(enclosed) = entry.enclosed_name() else {
@@ -175,8 +204,8 @@ fn extract_zip(zip_path: &Path, dest: &Path) -> Result<(), String> {
             fs::create_dir_all(&out_path)
                 .map_err(|e| format!("Failed to create directory: {}", e))?;
         } else {
-            total_bytes = total_bytes.saturating_add(entry.size());
-            if total_bytes > MAX_TOTAL_BYTES {
+            let remaining = max_total_bytes.saturating_sub(total_bytes);
+            if entry.size() > remaining {
                 return Err("Archive is too large to import.".to_string());
             }
             if let Some(parent) = out_path.parent() {
@@ -185,7 +214,16 @@ fn extract_zip(zip_path: &Path, dest: &Path) -> Result<(), String> {
             }
             let mut out = fs::File::create(&out_path)
                 .map_err(|e| format!("Failed to write extracted file: {}", e))?;
-            io::copy(&mut entry, &mut out).map_err(|e| format!("Failed to extract file: {}", e))?;
+            let limit = remaining.saturating_add(1);
+            let copied = io::copy(&mut io::Read::take(&mut entry, limit), &mut out)
+                .map_err(|e| format!("Failed to extract file: {}", e))?;
+            if copied > remaining {
+                return Err("Archive is too large to import.".to_string());
+            }
+            total_bytes = total_bytes.saturating_add(copied);
+            if total_bytes > max_total_bytes {
+                return Err("Archive is too large to import.".to_string());
+            }
         }
     }
 
@@ -251,8 +289,22 @@ struct CopyBudget {
     bytes: u64,
 }
 
+fn open_file_nofollow(path: &Path) -> io::Result<fs::File> {
+    let mut opts = fs::OpenOptions::new();
+    opts.read(true);
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::OpenOptionsExt;
+        opts.custom_flags(libc::O_NOFOLLOW);
+    }
+    opts.open(path)
+}
+
 fn is_tex_file(path: &Path) -> bool {
-    path.is_file()
+    let Ok(meta) = fs::symlink_metadata(path) else {
+        return false;
+    };
+    meta.file_type().is_file()
         && matches!(
             path.extension()
                 .and_then(|ext| ext.to_str())
@@ -264,33 +316,60 @@ fn is_tex_file(path: &Path) -> bool {
 
 /// Copy a dropped file (or recursively a dropped folder, e.g. `figures/`) into
 /// the new project, preserving its base name so relative `\input`/`\includegraphics`
-/// paths keep working.
-fn copy_item(src: &Path, dest_dir: &Path, budget: &mut CopyBudget) -> Result<(), String> {
+/// paths keep working. Symbolic links are skipped and never followed.
+fn copy_item(
+    src: &Path,
+    dest_dir: &Path,
+    budget: &mut CopyBudget,
+    depth: usize,
+) -> Result<(), String> {
+    if depth > MAX_DEPTH {
+        return Err("Directory nesting is too deep to import.".to_string());
+    }
     let Some(name) = src.file_name() else {
         return Ok(()); // Skip rootless paths like "/".
     };
+    let meta = fs::symlink_metadata(src)
+        .map_err(|e| format!("Failed to inspect '{}': {}", src.display(), e))?;
+    let file_type = meta.file_type();
+    if file_type.is_symlink() {
+        return Ok(());
+    }
+
     let target = dest_dir.join(name);
 
-    if src.is_dir() {
-        fs::create_dir_all(&target).map_err(|e| format!("Failed to create directory: {}", e))?;
-        let entries = fs::read_dir(src).map_err(|e| format!("Failed to read directory: {}", e))?;
-        for entry in entries.flatten() {
-            copy_item(&entry.path(), &target, budget)?;
-        }
-    } else if src.is_file() {
+    if file_type.is_dir() {
         if budget.entries == 0 {
             return Err("Too many files to import.".to_string());
         }
         budget.entries -= 1;
-        let size = src.metadata().map(|m| m.len()).unwrap_or(0);
-        if size > budget.bytes {
+        fs::create_dir_all(&target).map_err(|e| format!("Failed to create directory: {}", e))?;
+        let entries = fs::read_dir(src).map_err(|e| format!("Failed to read directory: {}", e))?;
+        for entry in entries.flatten() {
+            copy_item(&entry.path(), &target, budget, depth + 1)?;
+        }
+    } else if file_type.is_file() {
+        if budget.entries == 0 {
+            return Err("Too many files to import.".to_string());
+        }
+        budget.entries -= 1;
+        if meta.len() > budget.bytes {
             return Err("The dropped files are too large to import.".to_string());
         }
-        budget.bytes -= size;
         if let Some(parent) = target.parent() {
             fs::create_dir_all(parent).map_err(|e| format!("Failed to create directory: {}", e))?;
         }
-        fs::copy(src, &target).map_err(|e| format!("Failed to copy file: {}", e))?;
+        let mut src_file =
+            open_file_nofollow(src).map_err(|e| format!("Failed to open file: {}", e))?;
+        let mut out =
+            fs::File::create(&target).map_err(|e| format!("Failed to create file: {}", e))?;
+        let limit = budget.bytes.saturating_add(1);
+        let copied = io::copy(&mut io::Read::take(&mut src_file, limit), &mut out)
+            .map_err(|e| format!("Failed to copy file: {}", e))?;
+        if copied > budget.bytes {
+            return Err("The dropped files are too large to import.".to_string());
+        }
+        budget.bytes -= copied;
     }
 
     Ok(())
@@ -300,7 +379,14 @@ fn import_loose_blocking(paths: &[String]) -> Result<ImportedProject, String> {
     let sources: Vec<PathBuf> = paths
         .iter()
         .map(PathBuf::from)
-        .filter(|p| p.exists())
+        .filter(|p| {
+            fs::symlink_metadata(p)
+                .map(|m| {
+                    let ft = m.file_type();
+                    !ft.is_symlink() && (ft.is_file() || ft.is_dir())
+                })
+                .unwrap_or(false)
+        })
         .collect();
     if sources.is_empty() {
         return Err("Nothing to import.".to_string());
@@ -336,7 +422,7 @@ fn import_loose_blocking(paths: &[String]) -> Result<ImportedProject, String> {
         bytes: MAX_TOTAL_BYTES,
     };
     for src in &sources {
-        if let Err(err) = copy_item(src, &dest, &mut budget) {
+        if let Err(err) = copy_item(src, &dest, &mut budget, 0) {
             let _ = fs::remove_dir_all(&dest);
             return Err(err);
         }
@@ -459,7 +545,7 @@ mod tests {
             bytes: MAX_TOTAL_BYTES,
         };
         for item in ["main.tex", "refs.bib", "figures"] {
-            copy_item(&src.join(item), &dest, &mut budget).unwrap();
+            copy_item(&src.join(item), &dest, &mut budget, 0).unwrap();
         }
 
         assert!(dest.join("main.tex").is_file());
@@ -475,5 +561,220 @@ mod tests {
         fs::write(tmp.path().join("notes.txt"), b"hi").unwrap();
         let paths = vec![tmp.path().join("notes.txt").to_string_lossy().to_string()];
         assert!(import_loose_blocking(&paths).is_err());
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn skips_file_symlinks_and_broken_symlinks_in_loose_copy() {
+        use std::os::unix::fs::symlink;
+
+        let tmp = tempfile::tempdir().unwrap();
+        let outside = tmp.path().join("outside");
+        fs::create_dir_all(&outside).unwrap();
+        let canary = outside.join("canary.txt");
+        fs::write(&canary, b"TOP_SECRET").unwrap();
+
+        let src = tmp.path().join("src");
+        let figures = src.join("figures");
+        fs::create_dir_all(&figures).unwrap();
+        fs::write(src.join("paper.tex"), b"\\documentclass{article}").unwrap();
+        fs::write(figures.join("plot.png"), b"PNG").unwrap();
+        symlink(&canary, figures.join("leak.txt")).unwrap();
+        symlink(outside.join("does-not-exist"), figures.join("broken.txt")).unwrap();
+
+        let dest = tmp.path().join("out");
+        fs::create_dir_all(&dest).unwrap();
+        let mut budget = CopyBudget {
+            entries: MAX_ENTRIES,
+            bytes: MAX_TOTAL_BYTES,
+        };
+        copy_item(&src.join("paper.tex"), &dest, &mut budget, 0).unwrap();
+        copy_item(&figures, &dest, &mut budget, 0).unwrap();
+
+        assert!(dest.join("paper.tex").is_file());
+        assert!(dest.join("figures").join("plot.png").is_file());
+        assert!(!dest.join("figures").join("leak.txt").exists());
+        assert!(!dest.join("figures").join("broken.txt").exists());
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn rejects_top_level_symlink_tex_file() {
+        use std::os::unix::fs::symlink;
+
+        let tmp = tempfile::tempdir().unwrap();
+        let real_tex = tmp.path().join("real.tex");
+        fs::write(&real_tex, b"\\documentclass{article}").unwrap();
+        let link_tex = tmp.path().join("linked.tex");
+        symlink(&real_tex, &link_tex).unwrap();
+
+        assert!(!is_tex_file(&link_tex));
+        let paths = vec![link_tex.to_string_lossy().to_string()];
+        assert!(import_loose_blocking(&paths).is_err());
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn skips_directory_symlink_cycles_without_recursing() {
+        use std::os::unix::fs::symlink;
+
+        let tmp = tempfile::tempdir().unwrap();
+        let src = tmp.path().join("src");
+        let sub = src.join("sub");
+        fs::create_dir_all(&sub).unwrap();
+        fs::write(src.join("main.tex"), b"\\documentclass{article}").unwrap();
+        symlink(&src, sub.join("loop")).unwrap();
+
+        let dest = tmp.path().join("out");
+        fs::create_dir_all(&dest).unwrap();
+        let mut budget = CopyBudget {
+            entries: MAX_ENTRIES,
+            bytes: MAX_TOTAL_BYTES,
+        };
+        copy_item(&src, &dest, &mut budget, 0).unwrap();
+
+        assert!(dest.join("src").join("main.tex").is_file());
+        assert!(!dest.join("src").join("sub").join("loop").exists());
+        assert!(contains_tex(&dest));
+    }
+
+    #[test]
+    fn rejects_excessive_nesting_depth_and_counts_directories() {
+        let tmp = tempfile::tempdir().unwrap();
+        let root = tmp.path().join("deep");
+        let mut cur = root.clone();
+        for i in 0..=(MAX_DEPTH + 1) {
+            cur = cur.join(format!("d{}", i));
+        }
+        fs::create_dir_all(&cur).unwrap();
+        fs::write(cur.join("leaf.tex"), b"\\documentclass{article}").unwrap();
+
+        let dest = tmp.path().join("out");
+        fs::create_dir_all(&dest).unwrap();
+        let mut budget = CopyBudget {
+            entries: MAX_ENTRIES,
+            bytes: MAX_TOTAL_BYTES,
+        };
+        let err = copy_item(&root, &dest, &mut budget, 0).unwrap_err();
+        assert!(err.contains("deep"), "unexpected error: {}", err);
+
+        // `contains_tex` must also stop at MAX_DEPTH.
+        assert!(!contains_tex(&root));
+
+        // Directory entry accounting: a budget of 2 entries cannot hold 3 nested dirs.
+        let shallow = tmp.path().join("shallow");
+        fs::create_dir_all(shallow.join("a").join("b")).unwrap();
+        let dest2 = tmp.path().join("out2");
+        fs::create_dir_all(&dest2).unwrap();
+        let mut tiny_budget = CopyBudget {
+            entries: 2,
+            bytes: MAX_TOTAL_BYTES,
+        };
+        assert!(copy_item(&shallow, &dest2, &mut tiny_budget, 0).is_err());
+    }
+
+    #[test]
+    fn enforces_loose_copy_byte_budget() {
+        let tmp = tempfile::tempdir().unwrap();
+        let file = tmp.path().join("big.tex");
+        fs::write(&file, vec![b'a'; 128]).unwrap();
+
+        let dest = tmp.path().join("out");
+        fs::create_dir_all(&dest).unwrap();
+        let mut budget = CopyBudget {
+            entries: MAX_ENTRIES,
+            bytes: 64,
+        };
+        assert!(copy_item(&file, &dest, &mut budget, 0).is_err());
+    }
+
+    #[test]
+    fn extract_zip_skips_symlink_entries() {
+        use std::io::Write;
+        use zip::write::SimpleFileOptions;
+
+        let tmp = tempfile::tempdir().unwrap();
+        let zip_path = tmp.path().join("with_symlink.zip");
+        {
+            let file = fs::File::create(&zip_path).unwrap();
+            let mut writer = zip::ZipWriter::new(file);
+            let opts = SimpleFileOptions::default();
+            writer.start_file("main.tex", opts).unwrap();
+            writer.write_all(b"\\documentclass{article}").unwrap();
+            writer
+                .add_symlink("escape.txt", "../outside/canary.txt", opts)
+                .unwrap();
+            writer.finish().unwrap();
+        }
+
+        let dest = tmp.path().join("out");
+        fs::create_dir_all(&dest).unwrap();
+        extract_zip(&zip_path, &dest).unwrap();
+
+        assert!(dest.join("main.tex").is_file());
+        assert!(fs::symlink_metadata(dest.join("escape.txt")).is_err());
+    }
+
+    #[test]
+    fn extract_zip_enforces_actual_decompressed_byte_limit() {
+        use std::io::Write;
+        use zip::write::SimpleFileOptions;
+
+        let tmp = tempfile::tempdir().unwrap();
+        let zip_path = tmp.path().join("spoofed.zip");
+        let payload = vec![b'A'; 4096];
+        {
+            let file = fs::File::create(&zip_path).unwrap();
+            let mut writer = zip::ZipWriter::new(file);
+            let opts =
+                SimpleFileOptions::default().compression_method(zip::CompressionMethod::Deflated);
+            writer.start_file("main.tex", opts).unwrap();
+            writer.write_all(&payload).unwrap();
+            writer.finish().unwrap();
+        }
+
+        // First verify normal limit enforcement against actual decompressed size.
+        let dest1 = tmp.path().join("out1");
+        fs::create_dir_all(&dest1).unwrap();
+        let err = extract_zip_with_limit(&zip_path, &dest1, 512).unwrap_err();
+        assert!(err.contains("too large"), "unexpected error: {}", err);
+
+        // Now patch the ZIP local file header & central directory uncompressed_size
+        // fields from 4096 to 16 so header-only checks would be bypassed, and verify
+        // actual decompressed byte limiting still rejects extraction.
+        let mut raw = fs::read(&zip_path).unwrap();
+        let real_len = (payload.len() as u32).to_le_bytes();
+        let fake_len = 16u32.to_le_bytes();
+        let mut patched = 0usize;
+        let mut idx = 0usize;
+        while idx + 4 <= raw.len() {
+            if raw[idx..idx + 4] == real_len {
+                raw[idx..idx + 4].copy_from_slice(&fake_len);
+                patched += 1;
+                idx += 4;
+            } else {
+                idx += 1;
+            }
+        }
+        assert!(patched >= 2, "expected to patch local + central headers");
+        let spoofed_path = tmp.path().join("spoofed_header.zip");
+        fs::write(&spoofed_path, &raw).unwrap();
+
+        let dest2 = tmp.path().join("out2");
+        fs::create_dir_all(&dest2).unwrap();
+        let err = extract_zip_with_limit(&spoofed_path, &dest2, 512).unwrap_err();
+        assert!(
+            err.contains("too large") || err.contains("larger than its declared"),
+            "unexpected error: {}",
+            err
+        );
+        let written = fs::metadata(dest2.join("main.tex"))
+            .map(|m| m.len())
+            .unwrap_or(0);
+        assert!(
+            written <= 512,
+            "spoofed archive wrote {} bytes, exceeding 512-byte budget",
+            written
+        );
     }
 }

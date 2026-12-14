@@ -15,11 +15,14 @@ vi.mock("@/lib/tauri/fs", () => ({
   join: (...parts: string[]) => mockJoin(...parts),
 }));
 
+const mockNewSession = vi.fn();
+const mockSetPendingInitialPrompt = vi.fn();
+
 vi.mock("@/stores/claude-chat-store", () => ({
   useClaudeChatStore: {
     getState: () => ({
-      newSession: vi.fn(),
-      setPendingInitialPrompt: vi.fn(),
+      newSession: mockNewSession,
+      setPendingInitialPrompt: mockSetPendingInitialPrompt,
     }),
   },
 }));
@@ -29,9 +32,15 @@ import {
   createTemplateProject,
   ProjectFolderExistsError,
 } from "@/lib/project-create";
-import type { TemplateDefinition } from "@/lib/template-registry";
+import {
+  getTemplateById,
+  getTemplateSkeleton,
+  type TemplateDefinition,
+} from "@/lib/template-registry";
 
-function makeTemplate(): TemplateDefinition {
+function makeTemplate(
+  overrides: Partial<TemplateDefinition> = {},
+): TemplateDefinition {
   return {
     id: "article",
     name: "Article",
@@ -40,7 +49,9 @@ function makeTemplate(): TemplateDefinition {
     mainFileName: "main.tex",
     hasBibliography: true,
     packages: [],
-    content: "\\documentclass{article}\n\\begin{document}\n\\end{document}",
+    content:
+      "\\documentclass{article}\n\\begin{document}\n\\section{Introduction}\nStarter body.\n\\end{document}\n",
+    ...overrides,
   } as unknown as TemplateDefinition;
 }
 
@@ -68,11 +79,12 @@ describe("createTemplateProject", () => {
 
   it("writes agent context files, skeleton, and bibliography for a new project", async () => {
     mockExists.mockReturnValue(false);
+    const template = makeTemplate();
 
     const result = await createTemplateProject({
       projectFolder: "/target",
       projectName: "My Paper",
-      template: makeTemplate(),
+      template,
       attachments: [],
       purpose: "A study of tide pools",
     });
@@ -85,6 +97,76 @@ describe("createTemplateProject", () => {
     expect(written).toContain("/target/My Paper/main.tex");
     expect(written).toContain("/target/My Paper/references.bib");
     expect(result.projectPath).toBe("/target/My Paper");
+
+    const mainTexCall = mockWriteTextFile.mock.calls.find(
+      (c) => c[0] === "/target/My Paper/main.tex",
+    );
+    expect(mainTexCall?.[1]).toBe(getTemplateSkeleton(template));
+    expect(mockNewSession).toHaveBeenCalledTimes(1);
+    expect(mockSetPendingInitialPrompt).toHaveBeenCalledTimes(1);
+  });
+
+  it("writes the full template content when purpose is empty", async () => {
+    mockExists.mockReturnValue(false);
+    const template = makeTemplate();
+
+    await createTemplateProject({
+      projectFolder: "/target",
+      projectName: "My Paper",
+      template,
+      attachments: [],
+      purpose: "",
+    });
+
+    const mainTexCall = mockWriteTextFile.mock.calls.find(
+      (c) => c[0] === "/target/My Paper/main.tex",
+    );
+    expect(mainTexCall?.[1]).toBe(template.content);
+    expect(mainTexCall?.[1]).toContain("\\section{Introduction}");
+    expect(mainTexCall?.[1]).not.toContain("\\mbox{}");
+    expect(mockNewSession).not.toHaveBeenCalled();
+    expect(mockSetPendingInitialPrompt).not.toHaveBeenCalled();
+  });
+
+  it("writes the full template content when purpose is whitespace-only", async () => {
+    mockExists.mockReturnValue(false);
+    const template = makeTemplate();
+
+    await createTemplateProject({
+      projectFolder: "/target",
+      projectName: "My Paper",
+      template,
+      attachments: [],
+      purpose: "   \n\t  ",
+    });
+
+    const mainTexCall = mockWriteTextFile.mock.calls.find(
+      (c) => c[0] === "/target/My Paper/main.tex",
+    );
+    expect(mainTexCall?.[1]).toBe(template.content);
+    expect(mockNewSession).not.toHaveBeenCalled();
+    expect(mockSetPendingInitialPrompt).not.toHaveBeenCalled();
+  });
+
+  it("preserves the blank template starter comment when purpose is empty", async () => {
+    mockExists.mockReturnValue(false);
+    const blankTemplate = getTemplateById("blank");
+    expect(blankTemplate).toBeDefined();
+
+    await createTemplateProject({
+      projectFolder: "/target",
+      projectName: "Scratch Notes",
+      template: blankTemplate!,
+      attachments: [],
+      purpose: "",
+    });
+
+    const mainTexCall = mockWriteTextFile.mock.calls.find(
+      (c) => c[0] === "/target/Scratch Notes/main.tex",
+    );
+    expect(mainTexCall?.[1]).toBe(blankTemplate!.content);
+    expect(mainTexCall?.[1]).toContain("% Start writing here.");
+    expect(mainTexCall?.[1]).not.toContain("\\mbox{}");
   });
 });
 

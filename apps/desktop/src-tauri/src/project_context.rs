@@ -24,7 +24,7 @@ use std::path::{Path, PathBuf};
 use std::sync::{Mutex, OnceLock};
 use std::time::UNIX_EPOCH;
 
-use crate::skills::{collect_skill_dirs, parse_skill_md, skills_dir};
+use crate::skills::{collect_skill_dirs, parse_skill_md, skills_dir, validated_skills_dir};
 
 // ── Budgets (bytes; roughly 4 bytes per token, no tokenizer in the host) ──
 const BLOCK_BYTE_CEILING: usize = 3072; // whole dynamic block hard cap (~750 tok)
@@ -605,7 +605,9 @@ fn build_bib_summary(root: &Path, watch: &mut Vec<(PathBuf, u128)>) -> String {
 
 fn enumerate_skills(project: &Path) -> Vec<(String, String)> {
     let cwd_str = project.to_string_lossy();
-    let root = skills_dir(Some(cwd_str.as_ref()));
+    let Ok(Some(root)) = validated_skills_dir(Some(cwd_str.as_ref())) else {
+        return Vec::new();
+    };
     let mut dirs: Vec<PathBuf> = Vec::new();
     collect_skill_dirs(&root, &mut dirs);
     dirs.sort();

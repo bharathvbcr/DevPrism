@@ -327,7 +327,10 @@ export const ProjectSearchPanel: React.FC<{ className?: string }> = ({
         {/* Match counter / error */}
         <div className="flex items-center justify-between pt-0.5 text-muted-foreground text-xs">
           {searchError ? (
-            <span className="truncate text-destructive" title={searchError}>
+            <span
+              className="truncate text-destructive-text"
+              title={searchError}
+            >
               {searchError}
             </span>
           ) : isSearching ? (

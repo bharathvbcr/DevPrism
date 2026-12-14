@@ -76,7 +76,7 @@ export const ReplacePreviewDrawer: React.FC<{ className?: string }> = ({
       {/* Body */}
       <div className="min-h-0 flex-1 space-y-2.5 overflow-y-auto bg-background p-3">
         {replaceError && (
-          <div className="rounded-md border border-destructive/40 bg-destructive/10 px-3 py-2 text-destructive-tint-foreground text-xs">
+          <div className="rounded-md border border-destructive/40 bg-destructive/10 px-3 py-2 text-destructive-text text-xs">
             {replaceError}
           </div>
         )}
@@ -143,7 +143,7 @@ export const ReplacePreviewDrawer: React.FC<{ className?: string }> = ({
                           {hunk.before}
                         </code>
                       </div>
-                      <div className="flex items-start gap-2 rounded bg-emerald-500/12 px-2 py-0.5 text-emerald-950 dark:bg-emerald-500/20 dark:text-emerald-200">
+                      <div className="flex items-start gap-2 rounded bg-diff-add-bg px-2 py-0.5 text-diff-add-text">
                         <span className="w-4 shrink-0 select-none text-center font-semibold">
                           +
                         </span>

@@ -658,7 +658,7 @@ export function WorkspaceLayout() {
                 aria-label="Toggle AI Assistant"
                 aria-pressed={assistantOpen}
                 data-active={assistantOpen}
-                onClick={() => setAssistantOpen((prev) => !prev)}
+                onClick={toggleAssistant}
                 title="Toggle AI Assistant"
                 className={cn(
                   "relative flex size-9 items-center justify-center rounded-md outline-none transition-colors focus-visible:ring-2 focus-visible:ring-ring",
@@ -768,6 +768,7 @@ export function WorkspaceLayout() {
                             <LatexEditor />
                           )}
                         </div>
+                        <ReplacePreviewDrawer />
                         <ProblemsDock
                           isOpen={problemsDockOpen}
                           onToggle={() => setProblemsDockOpen(false)}
@@ -787,13 +788,11 @@ export function WorkspaceLayout() {
                         className="min-w-0"
                       >
                         <div
+                          ref={assistantPaneRef}
                           data-workspace-pane="assistant"
                           className="h-full min-h-0"
                         >
-                          <ClaudeChatDrawer
-                            isDocked
-                            onClose={() => setAssistantOpen(false)}
-                          />
+                          <ClaudeChatDrawer isDocked onClose={closeAssistant} />
                         </div>
                       </Panel>
                     </>

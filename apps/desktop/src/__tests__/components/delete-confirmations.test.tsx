@@ -69,7 +69,7 @@ import { VariantCard } from "@/components/workspace/resume-organizer/variant-car
 import { CareerDatabaseTab } from "@/components/career/career-database-tab";
 import { CareerKnowledgeTab } from "@/components/career/career-knowledge-tab";
 import { TailoringStudioModal } from "@/components/workspace/tailoring-studio/tailoring-studio-modal";
-import { useResumeVariantsStore } from "@/stores/resume-variants-store";
+import { useVariantsStore } from "@/stores/variants-store";
 import { useCareerStore } from "@/stores/career-store";
 import { useDocumentStore } from "@/stores/document-store";
 
@@ -117,7 +117,7 @@ describe("Delete confirmations and guarded TailoringStudioModal lifecycle", () =
     it("requires explicit confirmation before deleting a variant", async () => {
       const user = userEvent.setup();
       const removeMock = vi.fn(async () => {});
-      useResumeVariantsStore.setState({
+      useVariantsStore.setState({
         activeVariantId: null,
         remove: removeMock,
         switchTo: vi.fn(async () => {}),

@@ -64,13 +64,8 @@ export interface UpdateVariantPatch {
 }
 
 /**
- * Canonical Tauri IPC wrappers for variant commands.
- *
- * Note: The Rust backend (`src-tauri/src/variants.rs` and `src-tauri/src/lib.rs`)
- * still registers legacy forwarding aliases (`list_variants`, `create_variant`,
- * `update_variant`, `delete_variant`) for existing E2E test suites; those
- * backend aliases are follow-up deprecation candidates once E2E harnesses
- * migrate to canonical `variant_*` command names.
+ * Canonical Tauri IPC wrappers for variant commands (`variant_*` and
+ * `diff_variant`).
  */
 
 /** List all versions for the project that owns `projectRoot` (owner is derived,

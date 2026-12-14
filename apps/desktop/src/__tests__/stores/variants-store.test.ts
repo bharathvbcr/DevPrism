@@ -1,7 +1,6 @@
 import { describe, it, expect, vi, beforeEach } from "vitest";
 import { invoke } from "@tauri-apps/api/core";
 import { deriveOwner, useVariantsStore } from "@/stores/variants-store";
-import { useResumeVariantsStore } from "@/stores/resume-variants-store";
 import { useDocumentStore } from "@/stores/document-store";
 import { useEditorTabsStore } from "@/stores/editor-tabs-store";
 import { useSpacesStore } from "@/stores/spaces-store";
@@ -119,7 +118,7 @@ describe("useVariantsStore.switchTo", () => {
     expect(useVariantsStore.getState().switching).toBe(false);
   });
 
-  it("resets editor tabs only when resetTabs is true, and useResumeVariantsStore defaults resetTabs to true", async () => {
+  it("resets editor tabs only when resetTabs is true", async () => {
     useEditorTabsStore.getState().resetTabs();
     useEditorTabsStore
       .getState()
@@ -181,17 +180,16 @@ describe("useVariantsStore.switchTo", () => {
       "old.typ",
     ]);
 
-    // useResumeVariantsStore.switchTo defaults to { resetTabs: true }.
-    await useResumeVariantsStore.getState().switchTo("v2");
+    // Passing { resetTabs: true } resets editor tabs to the target variant's main file.
+    await useVariantsStore.getState().switchTo("v2", { resetTabs: true });
     expect(useEditorTabsStore.getState().tabs.map((t) => t.id)).toEqual([
       "/owner/.prism/variants/v2/main.typ",
     ]);
     expect(useVariantsStore.getState().activeVariantId).toBe("v2");
-    expect(useResumeVariantsStore.getState().activeVariantId).toBe("v2");
   });
 });
 
-describe("shared cache coherence between useVariantsStore and useResumeVariantsStore", () => {
+describe("useVariantsStore mutations and sync", () => {
   const invokeMock = vi.mocked(invoke);
 
   beforeEach(() => {
@@ -218,7 +216,7 @@ describe("shared cache coherence between useVariantsStore and useResumeVariantsS
     });
   });
 
-  it("shares create, update, and remove mutations across both store hooks", async () => {
+  it("handles create, update, and remove mutations", async () => {
     const created: VariantInfo = {
       id: "acme-staff",
       name: "Acme Staff",
@@ -252,20 +250,18 @@ describe("shared cache coherence between useVariantsStore and useResumeVariantsS
       throw new Error(`Unexpected command: ${cmd}`);
     });
 
-    // Create via useVariantsStore -> immediately visible in useResumeVariantsStore
+    // Create a variant
     await useVariantsStore.getState().create("Acme Staff", created.jd, "draft");
     expect(invokeMock).toHaveBeenCalledWith(
       "variant_create",
       expect.objectContaining({ projectRoot: "/owner", name: "Acme Staff" }),
     );
     expect(assignProject).toHaveBeenCalledWith(created.path, "space-resume");
-    expect(useResumeVariantsStore.getState().variants).toEqual([created]);
-    expect(useResumeVariantsStore.getState().activeVariantId).toBe(
-      "acme-staff",
-    );
+    expect(useVariantsStore.getState().variants).toEqual([created]);
+    expect(useVariantsStore.getState().activeVariantId).toBe("acme-staff");
 
-    // Update via useResumeVariantsStore -> immediately visible in useVariantsStore
-    await useResumeVariantsStore
+    // Update the variant
+    await useVariantsStore
       .getState()
       .update("acme-staff", { status: "applied", company: "Acme" });
     expect(invokeMock).toHaveBeenCalledWith(
@@ -280,14 +276,14 @@ describe("shared cache coherence between useVariantsStore and useResumeVariantsS
     expect(useVariantsStore.getState().variants).toEqual([updated]);
     expect(useVariantsStore.getState().selectedVariant).toEqual(updated);
 
-    // Remove via useVariantsStore -> immediately removed in useResumeVariantsStore
+    // Remove the variant
     await useVariantsStore.getState().remove("acme-staff");
     expect(invokeMock).toHaveBeenCalledWith("variant_delete", {
       projectRoot: "/owner",
       variantId: "acme-staff",
     });
-    expect(useResumeVariantsStore.getState().variants).toEqual([]);
-    expect(useResumeVariantsStore.getState().activeVariantId).toBeNull();
+    expect(useVariantsStore.getState().variants).toEqual([]);
+    expect(useVariantsStore.getState().activeVariantId).toBeNull();
   });
 
   it("ignores stale sync responses when ownerRoot changes mid-flight", async () => {
@@ -313,7 +309,7 @@ describe("shared cache coherence between useVariantsStore and useResumeVariantsS
     });
 
     const firstSync = useVariantsStore.getState().sync("/owner-a");
-    await useResumeVariantsStore.getState().sync("/owner-b");
+    await useVariantsStore.getState().sync("/owner-b");
 
     resolveFirst([
       {
@@ -329,6 +325,5 @@ describe("shared cache coherence between useVariantsStore and useResumeVariantsS
 
     expect(useVariantsStore.getState().ownerRoot).toBe("/owner-b");
     expect(useVariantsStore.getState().variants).toEqual([secondVariant]);
-    expect(useResumeVariantsStore.getState().variants).toEqual([secondVariant]);
   });
 });

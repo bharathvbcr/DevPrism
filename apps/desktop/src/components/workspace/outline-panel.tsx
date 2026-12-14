@@ -1,4 +1,5 @@
-import React, { useState, useMemo } from "react";
+import type React from "react";
+import { useState, useMemo, useEffect } from "react";
 import {
   ChevronRightIcon,
   ChevronDownIcon,
@@ -12,6 +13,9 @@ import { cn } from "@/lib/utils";
 import { Input } from "@/components/ui/input";
 import { Button } from "@/components/ui/button";
 import { useDocumentStore } from "@/stores/document-store";
+import { getProjectOutline, type ProjectOutlineItem } from "@/lib/tauri/fs";
+import { collectDirtyBuffers } from "@/stores/project-search-store";
+import { jumpToFileLine } from "@/lib/editor/jump-to-file-line";
 import {
   parseDocumentOutline,
   buildOutlineTree,
@@ -20,18 +24,29 @@ import {
   type DocumentLanguage,
 } from "@/lib/outline-parser";
 
+interface MultiFileOutlineItem extends OutlineItem {
+  filePath?: string;
+  includedFrom?: string | null;
+}
+
+interface MultiFileOutlineNode extends MultiFileOutlineItem {
+  children: MultiFileOutlineNode[];
+}
+
 interface OutlineNodeItemProps {
-  node: OutlineNode;
+  node: MultiFileOutlineNode;
   activeId: string | null;
+  activeFilePath: string | null;
   collapsedIds: Set<string>;
   onToggleCollapse: (id: string) => void;
-  onSelect: (node: OutlineNode) => void;
+  onSelect: (node: MultiFileOutlineNode) => void;
   depth: number;
 }
 
 const OutlineNodeItem: React.FC<OutlineNodeItemProps> = ({
   node,
   activeId,
+  activeFilePath,
   collapsedIds,
   onToggleCollapse,
   onSelect,
@@ -40,6 +55,9 @@ const OutlineNodeItem: React.FC<OutlineNodeItemProps> = ({
   const hasChildren = node.children && node.children.length > 0;
   const isCollapsed = collapsedIds.has(node.id);
   const isActive = activeId === node.id;
+  const isFromOtherFile =
+    Boolean(node.filePath) && node.filePath !== activeFilePath;
+  const shortFileName = node.filePath?.split("/").pop();
 
   return (
     <div className="flex flex-col">
@@ -80,6 +98,14 @@ const OutlineNodeItem: React.FC<OutlineNodeItemProps> = ({
           <span className="flex-1 truncate" title={node.title}>
             {node.title}
           </span>
+          {isFromOtherFile && shortFileName && (
+            <span
+              className="max-w-[90px] shrink-0 truncate rounded bg-muted px-1 py-0.2 font-mono text-[10px] text-muted-foreground"
+              title={node.filePath}
+            >
+              {shortFileName}
+            </span>
+          )}
           <span className="shrink-0 text-[10px] text-muted-foreground tabular-nums">
             L{node.line}
           </span>
@@ -93,6 +119,7 @@ const OutlineNodeItem: React.FC<OutlineNodeItemProps> = ({
               key={child.id}
               node={child}
               activeId={activeId}
+              activeFilePath={activeFilePath}
               collapsedIds={collapsedIds}
               onToggleCollapse={onToggleCollapse}
               onSelect={onSelect}
@@ -110,10 +137,15 @@ export const OutlinePanel: React.FC<{ className?: string }> = ({
 }) => {
   const [search, setSearch] = useState("");
   const [collapsedIds, setCollapsedIds] = useState<Set<string>>(new Set());
+  const [projectItems, setProjectItems] = useState<ProjectOutlineItem[] | null>(
+    null,
+  );
 
+  const projectRoot = useDocumentStore((s) => s.projectRoot);
   const activeFileId = useDocumentStore((s) => s.activeFileId);
   const files = useDocumentStore((s) => s.files);
   const cursorPosition = useDocumentStore((s) => s.cursorPosition);
+  const contentGeneration = useDocumentStore((s) => s.contentGeneration);
 
   const activeFile = useMemo(
     () => files.find((f) => f.id === activeFileId),
@@ -131,16 +163,68 @@ export const OutlinePanel: React.FC<{ className?: string }> = ({
     return "latex";
   }, [activeFile]);
 
-  const outlineItems = useMemo<OutlineItem[]>(() => {
-    if (!activeFile?.content) return [];
-    return parseDocumentOutline(activeFile.content, documentLanguage);
-  }, [activeFile?.content, documentLanguage]);
+  // Fetch incrementally-cached multi-file outline from Rust (or browser fallback).
+  useEffect(() => {
+    if (!projectRoot) {
+      setProjectItems(null);
+      return;
+    }
+    let cancelled = false;
+    const timer = window.setTimeout(() => {
+      void getProjectOutline({
+        projectRoot,
+        dirtyBuffers: collectDirtyBuffers(),
+      })
+        .then((res) => {
+          if (!cancelled) {
+            setProjectItems(res.items);
+          }
+        })
+        .catch(() => {
+          if (!cancelled) {
+            setProjectItems(null);
+          }
+        });
+    }, 150);
 
-  // Find active heading based on cursorPosition (scroll-spy)
+    return () => {
+      cancelled = true;
+      window.clearTimeout(timer);
+    };
+  }, [projectRoot, contentGeneration, files.length]);
+
+  const outlineItems = useMemo<MultiFileOutlineItem[]>(() => {
+    if (projectItems && projectItems.length > 0) {
+      return projectItems.map((item) => ({
+        id: item.id,
+        title: item.title,
+        level: item.level,
+        line: item.line,
+        pos: item.pos,
+        type: item.language,
+        filePath: item.filePath,
+        includedFrom: item.includedFrom,
+      }));
+    }
+    if (!activeFile?.content) return [];
+    return parseDocumentOutline(activeFile.content, documentLanguage).map(
+      (item) => ({
+        ...item,
+        filePath: activeFile.relativePath,
+      }),
+    );
+  }, [projectItems, activeFile, documentLanguage]);
+
+  // Find active heading based on cursorPosition (scroll-spy within active file)
   const activeItemId = useMemo<string | null>(() => {
     if (outlineItems.length === 0) return null;
-    let active = outlineItems[0];
-    for (const item of outlineItems) {
+    const activeRel = activeFile?.relativePath;
+    const inActiveFile = activeRel
+      ? outlineItems.filter((item) => item.filePath === activeRel)
+      : outlineItems;
+    if (inActiveFile.length === 0) return null;
+    let active = inActiveFile[0];
+    for (const item of inActiveFile) {
       if (item.pos <= cursorPosition) {
         active = item;
       } else {
@@ -148,18 +232,20 @@ export const OutlinePanel: React.FC<{ className?: string }> = ({
       }
     }
     return active ? active.id : null;
-  }, [outlineItems, cursorPosition]);
+  }, [outlineItems, cursorPosition, activeFile?.relativePath]);
 
   // Filter items if search is active
-  const filteredTree = useMemo<OutlineNode[]>(() => {
+  const filteredTree = useMemo<MultiFileOutlineNode[]>(() => {
     if (!search.trim()) {
-      return buildOutlineTree(outlineItems);
+      return buildOutlineTree(outlineItems) as MultiFileOutlineNode[];
     }
     const q = search.toLowerCase();
-    const matching = outlineItems.filter((item) =>
-      item.title.toLowerCase().includes(q),
+    const matching = outlineItems.filter(
+      (item) =>
+        item.title.toLowerCase().includes(q) ||
+        (item.filePath?.toLowerCase().includes(q) ?? false),
     );
-    return buildOutlineTree(matching);
+    return buildOutlineTree(matching) as MultiFileOutlineNode[];
   }, [outlineItems, search]);
 
   const toggleCollapse = (id: string) => {
@@ -192,7 +278,11 @@ export const OutlinePanel: React.FC<{ className?: string }> = ({
     setCollapsedIds(allIdsWithChildren);
   };
 
-  const handleSelectNode = (node: OutlineNode) => {
+  const handleSelectNode = (node: MultiFileOutlineNode) => {
+    if (node.filePath && node.filePath !== activeFile?.relativePath) {
+      jumpToFileLine(node.filePath, node.line, 1);
+      return;
+    }
     useDocumentStore.getState().requestJumpToPosition(node.pos);
   };
 
@@ -284,6 +374,7 @@ export const OutlinePanel: React.FC<{ className?: string }> = ({
                 key={node.id}
                 node={node}
                 activeId={activeItemId}
+                activeFilePath={activeFile?.relativePath ?? null}
                 collapsedIds={collapsedIds}
                 onToggleCollapse={toggleCollapse}
                 onSelect={handleSelectNode}

@@ -26,6 +26,8 @@ import {
 import { ClaudeChatDrawer } from "@/components/claude-chat/claude-chat-drawer";
 import { EditorTabStrip } from "./editor-tab-strip";
 import { ProblemsDock } from "./problems-dock";
+import { ReplacePreviewDrawer } from "./replace-preview-drawer";
+import { useProjectSearchStore } from "@/stores/project-search-store";
 import { useCommentsStore } from "@/stores/comments-store";
 import { useDocumentStore } from "@/stores/document-store";
 import { useEditorViewModeStore } from "@/stores/editor-view-mode-store";
@@ -362,7 +364,7 @@ export function WorkspaceLayout() {
   useEffect(() => {
     const handler = (event: Event) => {
       const detail = (event as CustomEvent).detail as
-        | { section?: string }
+        | { section?: string; focus?: "search" | "replace" }
         | undefined;
       const nextSection = detail?.section;
       if (
@@ -374,12 +376,42 @@ export function WorkspaceLayout() {
         if (sidebarCollapsedRef.current) {
           setSidebarPaneCollapsed(false);
         }
+        if (nextSection === "search") {
+          const searchStore = useProjectSearchStore.getState();
+          if (detail?.focus === "replace") {
+            searchStore.requestFocusReplace();
+          } else {
+            searchStore.requestFocusSearch();
+          }
+        }
       }
     };
     window.addEventListener(OPEN_SIDEBAR_SECTION_EVENT, handler);
     return () =>
       window.removeEventListener(OPEN_SIDEBAR_SECTION_EVENT, handler);
   }, [isResumeSpace, setSidebarPaneCollapsed]);
+
+  // Cmd/Ctrl+Shift+F (Find in Project) and Cmd/Ctrl+Shift+H (Replace in Project).
+  useEffect(() => {
+    const handler = (e: KeyboardEvent) => {
+      if (!(e.metaKey || e.ctrlKey) || !e.shiftKey || e.altKey) return;
+      const key = e.key.toLowerCase();
+      if (key !== "f" && key !== "h") return;
+      e.preventDefault();
+      setActiveSection("search");
+      if (sidebarCollapsedRef.current) {
+        setSidebarPaneCollapsed(false);
+      }
+      const searchStore = useProjectSearchStore.getState();
+      if (key === "h") {
+        searchStore.requestFocusReplace();
+      } else {
+        searchStore.requestFocusSearch();
+      }
+    };
+    window.addEventListener("keydown", handler);
+    return () => window.removeEventListener("keydown", handler);
+  }, [setSidebarPaneCollapsed]);
 
   const setSidebarVisible = useCallback(
     (visible: boolean) => {

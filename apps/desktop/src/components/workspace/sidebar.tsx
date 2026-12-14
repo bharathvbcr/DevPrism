@@ -86,6 +86,7 @@ import {
 } from "@/components/workspace/bibliography-panel";
 import { SpaceFeaturesBar } from "@/components/workspace/space-features-bar";
 import { OutlinePanel } from "./outline-panel";
+import { ProjectSearchPanel } from "./project-search-panel";
 import { ResumeOrganizerPanel } from "./resume-organizer";
 import {
   CommentsPanel,
@@ -151,6 +152,7 @@ const FILES_REFRESH_MIN_SPIN_MS = 400;
 
 export type SidebarSection =
   | "files"
+  | "search"
   | "outline"
   | "resume-organizer"
   | "bibliography"
@@ -164,6 +166,7 @@ export const SIDEBAR_SECTIONS: {
   icon: LucideIcon;
 }[] = [
   { id: "files", label: "Files", icon: FolderIcon },
+  { id: "search", label: "Search", icon: SearchIcon },
   { id: "outline", label: "Outline", icon: ListTreeIcon },
   { id: "resume-organizer", label: "Resume Organizer", icon: BriefcaseIcon },
   { id: "bibliography", label: "BibTeX", icon: BookOpenIcon },
@@ -1828,6 +1831,19 @@ export function Sidebar({
                   )}
                 </DragOverlay>
               </DndContext>
+            </div>
+
+            {/* Project Search */}
+            <div
+              id="sidebar-panel-search"
+              role="tabpanel"
+              aria-labelledby="sidebar-tab-search"
+              className={cn(
+                "flex min-h-0 flex-1 flex-col",
+                activeSection !== "search" && "hidden",
+              )}
+            >
+              <ProjectSearchPanel />
             </div>
 
             {/* Outline */}

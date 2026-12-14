@@ -19,7 +19,7 @@ use std::time::{Duration, Instant};
 
 use notify::{Config, Event, EventKind, RecommendedWatcher, RecursiveMode, Watcher};
 use serde::Serialize;
-use tauri::{AppHandle, Emitter};
+use tauri::{AppHandle, Emitter, Manager};
 
 /// Event name emitted to the frontend when watched project files change.
 pub const PROJECT_FS_CHANGED_EVENT: &str = "project-fs-changed";
@@ -393,6 +393,11 @@ pub fn start_project_watcher(
         root_path,
         Duration::from_millis(DEFAULT_DEBOUNCE_MS),
         move |event| {
+            if let Some(outline_state) =
+                app_handle.try_state::<crate::project_search::ProjectOutlineIndexState>()
+            {
+                outline_state.invalidate_event(&event);
+            }
             let _ = app_handle.emit(PROJECT_FS_CHANGED_EVENT, event);
         },
     )?;

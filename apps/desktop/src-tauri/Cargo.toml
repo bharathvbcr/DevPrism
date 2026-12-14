@@ -69,6 +69,10 @@ sqlite-vec = "0.1.6"
 # Cross-platform native filesystem watcher for project sync.
 # notify 5.2.0 is already in Cargo.lock via the existing dependency graph.
 notify = "5"
+# Parallel project text search, atomic replace, and cached outline indexing.
+# Both rayon and regex are already in Cargo.lock via the existing dependency graph.
+rayon = "1"
+regex = "1"
 
 [lints.clippy]
 unwrap_used = "deny"

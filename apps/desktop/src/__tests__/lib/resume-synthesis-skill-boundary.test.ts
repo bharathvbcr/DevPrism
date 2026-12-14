@@ -29,5 +29,18 @@ describe("textCoversSkill boundary fixes", () => {
     expect(textCoversSkill("golang services", "Go")).toBe(true);
     expect(textCoversSkill("k8s clusters", "kubernetes")).toBe(true);
     expect(textCoversSkill("machine learning pipelines", "ML")).toBe(true);
+    expect(
+      textCoversSkill("Familiarity with Google Cloud services", "gcp"),
+    ).toBe(true);
+    expect(textCoversSkill("Deployed on Google Cloud Platform", "gcp")).toBe(
+      true,
+    );
+    expect(textCoversSkill("Hosted on Amazon Web Services", "aws")).toBe(true);
+    expect(textCoversSkill("Experience with Microsoft Azure", "azure")).toBe(
+      true,
+    );
+    expect(textCoversSkill("Build and maintain RESTful APIs", "rest")).toBe(
+      true,
+    );
   });
 });

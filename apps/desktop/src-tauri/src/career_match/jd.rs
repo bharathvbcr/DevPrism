@@ -23,7 +23,7 @@
 //! extraction. The old code hardcoded a 20-item skill list and split it
 //! "first four are required, rest are preferred", which is not an analysis.
 
-use super::text::{contains_at_boundary, text_covers_skill};
+use super::text::{any_boundary_match, contains_at_boundary, text_covers_skill};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
@@ -99,8 +99,10 @@ const VOCABULARY: &[&str] = &[
     "java",
     "javascript",
     "typescript",
+    "c",
     "c++",
     "c#",
+    "cuda",
     "scala",
     "swift",
     "kotlin",
@@ -111,6 +113,18 @@ const VOCABULARY: &[&str] = &[
     "shell",
     "perl",
     "julia",
+    "html",
+    "css",
+    // Web / application frameworks
+    "react",
+    "node.js",
+    "next.js",
+    "vue",
+    "angular",
+    "fastapi",
+    "django",
+    "rails",
+    "spring",
     // ML / AI
     "machine learning",
     "deep learning",
@@ -189,6 +203,8 @@ const VOCABULARY: &[&str] = &[
     "mysql",
     "sqlite",
     "mongodb",
+    "nosql",
+    "dynamodb",
     "redis",
     "elasticsearch",
     "pandas",
@@ -205,7 +221,12 @@ const VOCABULARY: &[&str] = &[
     "azure",
     "kubernetes",
     "docker",
+    "helm",
     "terraform",
+    "linux",
+    "git",
+    "prometheus",
+    "grafana",
     "ci/cd",
     "microservices",
     "rest",
@@ -650,14 +671,463 @@ fn detect_role_title(jd_text: &str) -> String {
     String::new()
 }
 
-/// Every controlled-vocabulary skill named in `text`, word-boundary matched.
+/// True when `before` ends with whitespace followed by one of `phrases` at a
+/// leading word boundary (not glued to a preceding alphanumeric).
+fn before_has_phrase(before: &str, phrases: &[&str]) -> bool {
+    if !before.ends_with(|c: char| c.is_ascii_whitespace()) {
+        return false;
+    }
+    let trimmed = before.trim_end();
+    phrases.iter().any(|phrase| {
+        trimmed.strip_suffix(phrase).is_some_and(|prefix| {
+            prefix
+                .chars()
+                .next_back()
+                .is_none_or(|c| !c.is_ascii_alphanumeric())
+        })
+    })
+}
+
+/// True when `before` ends with one of `words` directly followed by `-`
+/// (e.g. `objective-c`, `usb-c`).
+fn before_hyphen_word(before: &str, words: &[&str]) -> bool {
+    let Some(prefix) = before.strip_suffix('-') else {
+        return false;
+    };
+    words.iter().any(|word| {
+        prefix.strip_suffix(word).is_some_and(|head| {
+            head.chars()
+                .next_back()
+                .is_none_or(|c| !c.is_ascii_alphanumeric())
+        })
+    })
+}
+
+/// True when `after` starts with whitespace (or `-` when `allow_hyphen` is
+/// true) followed by one of `phrases` at a trailing word boundary.
+fn after_has_phrase(after: &str, phrases: &[&str], allow_hyphen: bool) -> bool {
+    let trimmed = if after.starts_with(|c: char| c.is_ascii_whitespace()) {
+        after.trim_start()
+    } else if allow_hyphen {
+        match after.strip_prefix('-') {
+            Some(rest) => rest,
+            None => return false,
+        }
+    } else {
+        return false;
+    };
+    phrases.iter().any(|phrase| {
+        trimmed.strip_prefix(phrase).is_some_and(|rest| {
+            rest.chars()
+                .next()
+                .is_none_or(|c| !c.is_ascii_alphanumeric())
+        })
+    })
+}
+
+/// True when `after` starts with `-` followed by one of `words` at a trailing
+/// word boundary (e.g. `go-to`, `go-to-market`).
+fn after_hyphen_word(after: &str, words: &[&str]) -> bool {
+    let Some(rest) = after.strip_prefix('-') else {
+        return false;
+    };
+    words.iter().any(|word| {
+        rest.strip_prefix(word).is_some_and(|tail| {
+            tail.chars()
+                .next()
+                .is_none_or(|c| !c.is_ascii_alphanumeric())
+        })
+    })
+}
+
+/// True when `after` reads like `" to [the ]<reaction-target>"` (e.g. "react
+/// to customer feedback", "react to the changing market") rather than
+/// `"React to build UIs"`.
+fn react_to_prose(after: &str) -> bool {
+    if !after.starts_with(|c: char| c.is_ascii_whitespace()) {
+        return false;
+    }
+    let Some(rest) = after.trim_start().strip_prefix("to") else {
+        return false;
+    };
+    if !rest.starts_with(|c: char| c.is_ascii_whitespace()) {
+        return false;
+    }
+    let rest = rest.trim_start();
+    let target = rest
+        .strip_prefix("the")
+        .filter(|r| r.starts_with(|c: char| c.is_ascii_whitespace()))
+        .map_or(rest, str::trim_start);
+    const TARGETS: &[&str] = &[
+        "change",
+        "changes",
+        "changing",
+        "customer",
+        "customers",
+        "feedback",
+        "incident",
+        "incidents",
+        "event",
+        "events",
+        "market",
+        "new",
+        "unexpected",
+        "emerging",
+        "evolving",
+        "shifting",
+        "pressure",
+        "alert",
+        "alerts",
+        "request",
+        "requests",
+        "user",
+        "users",
+        "issues",
+        "problems",
+        "challenges",
+    ];
+    TARGETS.iter().any(|word| {
+        target.strip_prefix(word).is_some_and(|tail| {
+            tail.chars()
+                .next()
+                .is_none_or(|c| !c.is_ascii_alphanumeric())
+        })
+    })
+}
+
+/// Lightweight slice-based prose vetoes for ambiguous skill words, modeled on
+/// `SKILL_VETOES` in Vani (`extension/src/relevance.ts`). Keyed by the matched
+/// lowercased variant so unambiguous aliases (`golang`, `restful`, `reactjs`)
+/// pass directly while ambiguous forms (`go`, `rest`, `react`, `c`, `r`, etc.)
+/// check their surrounding words.
+fn is_prose_vetoed(hay: &str, variant: &str, start: usize, end: usize) -> bool {
+    let before = &hay[..start];
+    let after = &hay[end..];
+    match variant {
+        "go" => {
+            before_has_phrase(
+                before,
+                &[
+                    "will",
+                    "would",
+                    "can",
+                    "could",
+                    "should",
+                    "must",
+                    "may",
+                    "let's",
+                    "let\u{2019}s",
+                    "we",
+                    "you",
+                    "they",
+                    "we'll",
+                    "you'll",
+                    "they'll",
+                    "we\u{2019}ll",
+                    "you\u{2019}ll",
+                    "they\u{2019}ll",
+                ],
+            ) || after_hyphen_word(after, &["to"])
+                || after_has_phrase(
+                    after,
+                    &[
+                        "from",
+                        "above",
+                        "beyond",
+                        "further",
+                        "ahead",
+                        "forward",
+                        "live",
+                        "out",
+                        "through",
+                        "into",
+                        "to market",
+                        "to the",
+                        "to a",
+                        "to an",
+                        "to our",
+                        "to your",
+                        "to their",
+                        "to his",
+                        "to her",
+                        "to my",
+                        "to each",
+                        "to every",
+                        "to all",
+                        "to any",
+                        "to production",
+                        "the extra",
+                        "the distance",
+                        "the mile",
+                        "the way",
+                        "the whole",
+                    ],
+                    false,
+                )
+        }
+        "rest" => {
+            before_has_phrase(
+                before,
+                &[
+                    "will", "would", "can", "could", "should", "must", "may", "you", "we", "they",
+                    "at",
+                ],
+            ) || after_has_phrase(
+                after,
+                &[
+                    "of", "assured", "day", "days", "period", "periods", "stop", "room", "easy",
+                ],
+                false,
+            )
+        }
+        "spark" => {
+            before_has_phrase(
+                before,
+                &[
+                    "will", "would", "can", "could", "should", "must", "may", "to help",
+                ],
+            ) || after_has_phrase(
+                after,
+                &[
+                    "joy",
+                    "innovation",
+                    "curiosity",
+                    "interest",
+                    "creativity",
+                    "idea",
+                    "ideas",
+                    "conversation",
+                    "conversations",
+                    "change",
+                    "excitement",
+                    "passion",
+                    "growth",
+                    "imagination",
+                    "debate",
+                    "discussion",
+                    "discussions",
+                    "new",
+                ],
+                false,
+            )
+        }
+        "react" => {
+            before_has_phrase(
+                before,
+                &[
+                    "will", "would", "can", "could", "should", "must", "may", "you", "we", "they",
+                    "who",
+                ],
+            ) || after_has_phrase(
+                after,
+                &[
+                    "quickly",
+                    "fast",
+                    "rapidly",
+                    "promptly",
+                    "swiftly",
+                    "calmly",
+                    "decisively",
+                    "appropriately",
+                    "accordingly",
+                    "positively",
+                    "negatively",
+                    "effectively",
+                ],
+                false,
+            ) || react_to_prose(after)
+        }
+        "swift" => after_has_phrase(
+            after,
+            &[
+                "response",
+                "responses",
+                "reply",
+                "action",
+                "actions",
+                "decision",
+                "decisions",
+                "decisive",
+                "resolution",
+                "turnaround",
+                "delivery",
+                "progress",
+                "growth",
+                "pace",
+                "execution",
+                "moving",
+                "justice",
+            ],
+            true,
+        ),
+        "rust" => after_has_phrase(
+            after,
+            &[
+                "belt",
+                "proof",
+                "resistant",
+                "removal",
+                "inhibitor",
+                "inhibitors",
+                "prevention",
+                "stain",
+                "stains",
+                "colored",
+                "coloured",
+                "free",
+            ],
+            true,
+        ),
+        "git" => after_has_phrase(after, &["it", "r"], false),
+        "r" => {
+            (before.trim_end().ends_with('(') && after.trim_start().starts_with(')'))
+                || after.trim_start().strip_prefix("& d").is_some_and(|rest| {
+                    rest.chars()
+                        .next()
+                        .is_none_or(|c| !c.is_ascii_alphanumeric())
+                })
+                || after_has_phrase(after, &["and d"], false)
+        }
+        "c" => {
+            after.starts_with('#')
+                || (before.trim_end().ends_with('(') && after.trim_start().starts_with(')'))
+                || (before.ends_with('.') && after.starts_with('.'))
+                || after_has_phrase(after, &["suite", "level"], true)
+                || after.strip_prefix("/o").is_some_and(|rest| {
+                    rest.chars()
+                        .next()
+                        .is_none_or(|c| !c.is_ascii_alphanumeric())
+                })
+                || before_hyphen_word(before, &["objective", "usb"])
+                || before_has_phrase(
+                    before,
+                    &[
+                        "series", "class", "grade", "plan", "option", "section", "part",
+                        "appendix", "schedule", "tier", "type", "usb", "vitamin",
+                    ],
+                )
+        }
+        "shell" => {
+            before_has_phrase(
+                before,
+                &[
+                    "out of your",
+                    "out of their",
+                    "out of my",
+                    "out of our",
+                    "out of his",
+                    "out of her",
+                    "egg",
+                    "sea",
+                    "nut",
+                ],
+            ) || after_has_phrase(
+                after,
+                &[
+                    "company",
+                    "companies",
+                    "corporation",
+                    "corporations",
+                    "out",
+                    "game",
+                    "games",
+                    "shock",
+                    "shocked",
+                ],
+                true,
+            )
+        }
+        "guidelines" => before_has_phrase(
+            before,
+            &[
+                "company",
+                "corporate",
+                "hr",
+                "legal",
+                "travel",
+                "hiring",
+                "interview",
+                "application",
+                "submission",
+                "community",
+                "rto",
+                "return-to-office",
+                "return to office",
+                "federal",
+                "state",
+                "local",
+                "government",
+                "eeo",
+                "compensation",
+                "pay",
+                "salary",
+                "benefits",
+            ],
+        ),
+        "roadmap" => before_has_phrase(
+            before,
+            &[
+                "career",
+                "onboarding",
+                "learning",
+                "training",
+                "hiring",
+                "personal",
+                "marketing",
+                "sales",
+                "event",
+                "travel",
+            ],
+        ),
+        "spring" => {
+            before_has_phrase(before, &["in the", "this", "next", "last"])
+                || after_has_phrase(
+                    after,
+                    &[
+                        "2024",
+                        "2025",
+                        "2026",
+                        "2027",
+                        "2028",
+                        "2029",
+                        "2030",
+                        "semester",
+                        "quarter",
+                        "term",
+                        "break",
+                        "internship",
+                        "intern",
+                        "cohort",
+                        "season",
+                    ],
+                    false,
+                )
+        }
+        _ => false,
+    }
+}
+
+/// True when `variant` occurs in lowercased `hay` at a word boundary in at
+/// least one span not vetoed as English prose.
+fn contains_unvetoed_skill(hay: &str, variant: &str) -> bool {
+    any_boundary_match(hay, variant, |start, end| {
+        !is_prose_vetoed(hay, variant, start, end)
+    })
+}
+
+/// Every controlled-vocabulary skill named in `text`, word-boundary matched
+/// with prose vetoes applied.
 ///
 /// Shared with fact distillation so a fact's skills and a JD's requirements are
 /// drawn from the same vocabulary and compare directly.
 pub fn skills_in_text(text: &str) -> Vec<String> {
+    let lower = text.trim().to_lowercase();
+    if lower.is_empty() {
+        return Vec::new();
+    }
     let mut out: Vec<String> = Vec::new();
-    for skill in VOCABULARY {
-        if text_covers_skill(text, skill) {
+    for (skill, variants) in vocabulary_variants() {
+        if variants.iter().any(|v| contains_unvetoed_skill(&lower, v)) {
             push_unique(&mut out, skill);
         }
     }
@@ -741,7 +1211,7 @@ pub fn extract_profile_with_role_title(jd_text: &str, role_title: Option<&str>) 
             }
             if variants
                 .iter()
-                .any(|v| super::text::contains_at_boundary(&lower_line, v))
+                .any(|v| contains_unvetoed_skill(&lower_line, v))
             {
                 push_unique(target, skill);
             }
@@ -1650,5 +2120,143 @@ Please see here for our Privacy Statement.
             extract_profile_with_role_title(jd, Some("Staff Infrastructure Engineer")).profile;
         assert_eq!(explicit.role_title, "Staff Infrastructure Engineer");
         assert_eq!(explicit.seniority, "lead");
+    }
+
+    // --- Prose vetoes and expanded vocabulary regressions. ---
+
+    #[test]
+    fn prose_vetoes_reject_ambiguous_english_phrases() {
+        let jd = format!(
+            "Staff Engineer\n\n\
+             Minimum Qualifications\n\
+             * Ability to go from 0 to 1 and drive go-to-market execution\n\
+             * Collaborate with the rest of the team on encryption at rest\n\
+             * Spark innovation and react quickly to customer feedback\n\
+             * Take swift action with a rust-proof process and git it done\n\
+             * Partner with C-suite leaders at our Series C startup in Washington, D.C.\n\
+             * Acme(R) and Copyright (C) 2026; fluent in C# and R&D\n\
+             * Follow company guidelines and your career roadmap; avoid shell companies\n\
+             * Join our Spring 2026 cohort\n\
+             * Strong Python experience\n{}",
+            "Filler line, more.\n".repeat(20)
+        );
+        let p = extract_profile(&jd).profile;
+        assert!(
+            has(&p.must_have_skills, "python"),
+            "{:?}",
+            p.must_have_skills
+        );
+        assert!(has(&p.must_have_skills, "c#"), "{:?}", p.must_have_skills);
+        for phantom in [
+            "go",
+            "golang",
+            "rest",
+            "spark",
+            "react",
+            "swift",
+            "rust",
+            "git",
+            "r",
+            "c",
+            "guidelines",
+            "roadmap",
+            "shell",
+            "spring",
+        ] {
+            assert!(
+                !has(&p.must_have_skills, phantom),
+                "phantom skill {phantom:?} leaked into must_have_skills: {:?}",
+                p.must_have_skills
+            );
+        }
+    }
+
+    #[test]
+    fn multi_occurrence_line_accepts_valid_second_match() {
+        let jd = format!(
+            "Backend Engineer\n\n\
+             Minimum Qualifications\n\
+             * Ability to go from 0 to 1 using Go\n\
+             * Collaborate with the rest of the team on REST APIs\n\
+             * Spark innovation using Apache Spark\n\
+             * React quickly while building UIs with React\n{}",
+            "Filler line, more.\n".repeat(20)
+        );
+        let p = extract_profile(&jd).profile;
+        for expected in ["go", "rest", "spark", "react"] {
+            assert!(
+                has(&p.must_have_skills, expected),
+                "valid second occurrence of {expected:?} dropped: {:?}",
+                p.must_have_skills
+            );
+        }
+    }
+
+    #[test]
+    fn skills_in_text_applies_prose_vetoes_and_new_vocabulary() {
+        assert!(skills_in_text("Helped the team go from 0 to 1 on go-to-market").is_empty());
+        assert!(
+            skills_in_text("Collaborated with the rest of the team to spark innovation").is_empty()
+        );
+        assert!(skills_in_text("Registered (R) and Copyright (C) 2026").is_empty());
+
+        let s = skills_in_text(
+            "Built React and Next.js frontends with Node.js, FastAPI, Linux, Git, CUDA, DynamoDB, Prometheus, Grafana, and Helm on Google Cloud",
+        );
+        for expected in [
+            "react",
+            "next.js",
+            "node.js",
+            "fastapi",
+            "linux",
+            "git",
+            "cuda",
+            "dynamodb",
+            "prometheus",
+            "grafana",
+            "helm",
+            "gcp",
+        ] {
+            assert!(
+                has(&s, expected),
+                "expected {expected:?} in skills_in_text output: {s:?}"
+            );
+        }
+    }
+
+    #[test]
+    fn elastic_jd_extracts_expanded_vocabulary_and_aliases() {
+        let p = extract_profile(ELASTIC_JD).profile;
+        for expected in ["react", "node.js", "python", "go", "typescript", "ci/cd"] {
+            assert!(
+                has(&p.must_have_skills, expected),
+                "ELASTIC_JD must-have {expected:?} missing from {:?}",
+                p.must_have_skills
+            );
+        }
+        for expected in ["gcp", "nosql", "bigquery", "elasticsearch"] {
+            assert!(
+                has(&p.nice_to_have_skills, expected),
+                "ELASTIC_JD nice-to-have {expected:?} missing from {:?}",
+                p.nice_to_have_skills
+            );
+        }
+        assert!(
+            has(&p.ats_keywords, "rest"),
+            "ELASTIC_JD ats_keywords missing \"rest\": {:?}",
+            p.ats_keywords
+        );
+    }
+
+    #[test]
+    fn quadric_jd_extracts_c_alongside_cpp_and_python() {
+        let p = extract_profile(QUADRIC_JD).profile;
+        for expected in ["c", "c++", "python"] {
+            assert!(
+                has(&p.must_have_skills, expected),
+                "QUADRIC_JD must-have {expected:?} missing from {:?}",
+                p.must_have_skills
+            );
+        }
     }
 }

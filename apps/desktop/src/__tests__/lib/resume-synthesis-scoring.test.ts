@@ -108,6 +108,14 @@ describe("skillsMatch / textCoversSkill", () => {
     expect(textCoversSkill("Used Java for backends", "Java")).toBe(true);
     expect(textCoversSkill("Used JavaScript for UI", "Java")).toBe(false);
   });
+
+  it("matches cloud provider and RESTful aliases bidirectionally", () => {
+    expect(skillsMatch("Google Cloud", "GCP")).toBe(true);
+    expect(skillsMatch("Google Cloud Platform", "GCP")).toBe(true);
+    expect(skillsMatch("Amazon Web Services", "AWS")).toBe(true);
+    expect(skillsMatch("Microsoft Azure", "Azure")).toBe(true);
+    expect(skillsMatch("RESTful", "REST")).toBe(true);
+  });
 });
 
 describe("personaAffinity / seniorityFit / recencyDecay", () => {

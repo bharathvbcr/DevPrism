@@ -538,7 +538,7 @@ export function PersonalizationSettings({
               variant="ghost"
               size="sm"
               onClick={() => setConfirmClear(true)}
-              className="text-destructive hover:bg-destructive/10 hover:text-destructive"
+              className="text-destructive-text hover:bg-destructive/10 hover:text-destructive-text"
             >
               <RefreshCwIcon className="size-3.5" /> Clear Profile
             </Button>
@@ -568,7 +568,7 @@ export function PersonalizationSettings({
                     resetProfile();
                     setConfirmClear(false);
                   }}
-                  className="text-destructive hover:bg-destructive/10 hover:text-destructive"
+                  className="text-destructive-text hover:bg-destructive/10 hover:text-destructive-text"
                 >
                   <RefreshCwIcon className="size-3.5" /> Clear Profile
                 </Button>

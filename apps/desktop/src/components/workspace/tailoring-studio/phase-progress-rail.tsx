@@ -62,7 +62,7 @@ export function PhaseProgressRail({
             <Button
               variant="outline"
               size="sm"
-              className="h-7 text-destructive text-xs hover:bg-destructive/10 hover:text-destructive"
+              className="h-7 text-destructive-text text-xs hover:bg-destructive/10 hover:text-destructive-text"
               onClick={onCancel}
               disabled={cancelling}
             >

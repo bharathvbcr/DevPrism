@@ -298,7 +298,7 @@ export function SearchPanel({
         {regexError ? (
           <span
             role="alert"
-            className="max-w-56 truncate text-destructive text-xs"
+            className="max-w-56 truncate text-destructive-text text-xs"
             title={regexError}
           >
             {regexError}

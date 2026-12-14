@@ -446,7 +446,7 @@ function StepRow({ step }: { step: StepInfo }) {
   return (
     <div className="flex items-center gap-2.5 py-1">
       {step.status === "complete" && (
-        <CheckIcon className="size-3.5 text-success" />
+        <CheckIcon className="size-3.5 text-success-text" />
       )}
       {step.status === "active" && (
         <LoaderIcon className="size-3.5 animate-spin text-foreground" />
@@ -455,15 +455,15 @@ function StepRow({ step }: { step: StepInfo }) {
         <CircleIcon className="size-3.5 text-muted-foreground" />
       )}
       {step.status === "error" && (
-        <AlertCircleIcon className="size-3.5 text-destructive" />
+        <AlertCircleIcon className="size-3.5 text-destructive-text" />
       )}
       <span
         className={cn(
           "text-sm",
-          step.status === "complete" && "text-success",
+          step.status === "complete" && "text-success-text",
           step.status === "active" && "font-medium text-foreground",
           step.status === "pending" && "text-muted-foreground",
-          step.status === "error" && "text-destructive",
+          step.status === "error" && "text-destructive-text",
         )}
       >
         {step.label}
@@ -1009,7 +1009,7 @@ export function ClaudeSetup({
               )}
               {modelFetchError && (
                 <div className="flex flex-wrap items-center gap-2">
-                  <p className="max-w-full whitespace-pre-wrap break-all text-[11px] text-destructive">
+                  <p className="max-w-full whitespace-pre-wrap break-all text-[11px] text-destructive-text">
                     {activeCardId === "ollama" &&
                     !modelFetchError.includes("ollama")
                       ? `Couldn't reach Ollama. Is it running? Start it, then retry. (${modelFetchError})`
@@ -1033,7 +1033,7 @@ export function ClaudeSetup({
                 !isFetchingModels &&
                 !modelFetchError &&
                 modelOptions.length === 0 && (
-                  <p className="text-[11px] text-warning">
+                  <p className="text-[11px] text-warning-text">
                     Connected to Ollama, but no models are installed yet. Run{" "}
                     <code className="rounded bg-muted px-1 text-[11px] text-foreground">
                       ollama pull llama3
@@ -1059,7 +1059,7 @@ export function ClaudeSetup({
           )}
 
           {error && (
-            <p className="max-w-full whitespace-pre-wrap break-all text-destructive text-xs">
+            <p className="max-w-full whitespace-pre-wrap break-all text-destructive-text text-xs">
               {error}
             </p>
           )}
@@ -1146,7 +1146,7 @@ export function ClaudeSetup({
     return (
       <div className={setupSurfaceClass("warning")}>
         <div className="flex items-center gap-2">
-          <GitBranchIcon className="size-5 shrink-0 text-warning" />
+          <GitBranchIcon className="size-5 shrink-0 text-warning-text" />
           <div>
             <p className="font-medium text-sm">Install Git first</p>
             <p className="text-muted-foreground text-xs">
@@ -1243,7 +1243,7 @@ export function ClaudeSetup({
       return (
         <div className={setupSurfaceClass()}>
           <div className="flex items-center gap-3">
-            <CheckCircle2Icon className="size-5 shrink-0 text-success" />
+            <CheckCircle2Icon className="size-5 shrink-0 text-success-text" />
             <div className="min-w-0 flex-1">
               <p className="font-medium text-sm">
                 {isDirectProvider ? "Update AI Provider" : "Update Claude Code"}
@@ -1272,7 +1272,7 @@ export function ClaudeSetup({
               type="button"
               size="sm"
               variant="outline"
-              className="gap-2 text-destructive hover:text-destructive"
+              className="gap-2 text-destructive-text hover:text-destructive-text"
               onClick={handleClearApiKey}
               disabled={isSavingApiKey || isClearingApiKey}
             >
@@ -1296,7 +1296,7 @@ export function ClaudeSetup({
         )}
       >
         <div className="flex min-w-0 items-center gap-3 px-4 py-3.5">
-          <div className="flex size-8 shrink-0 items-center justify-center rounded-lg border border-success/20 bg-success/10 text-success">
+          <div className="flex size-8 shrink-0 items-center justify-center rounded-lg border border-success/20 bg-success/10 text-success-text">
             <CheckCircle2Icon className="size-4" />
           </div>
           <div className="min-w-0 flex-1">
@@ -1326,7 +1326,7 @@ export function ClaudeSetup({
             type="button"
             size="sm"
             variant="ghost"
-            className="h-8 shrink-0 gap-1.5 rounded-md px-2.5 text-destructive text-xs hover:text-destructive"
+            className="h-8 shrink-0 gap-1.5 rounded-md px-2.5 text-destructive-text text-xs hover:text-destructive-text"
             onClick={handleClearApiKey}
             disabled={isClearingApiKey}
           >
@@ -1464,7 +1464,7 @@ export function ClaudeSetup({
     return (
       <div className={setupSurfaceClass("error")}>
         <div className="flex items-center gap-2">
-          <AlertCircleIcon className="size-5 shrink-0 text-destructive" />
+          <AlertCircleIcon className="size-5 shrink-0 text-destructive-text" />
           <p className="font-medium text-sm">
             {hasInstallSteps ? "Installation Failed" : "Setup Error"}
           </p>
@@ -1518,7 +1518,7 @@ export function ClaudeSetup({
     return (
       <div className={setupSurfaceClass("warning")}>
         <div className="flex items-center gap-2">
-          <GitBranchIcon className="size-5 shrink-0 text-warning" />
+          <GitBranchIcon className="size-5 shrink-0 text-warning-text" />
           <div>
             <p className="font-medium text-sm">Install Git first</p>
             <p className="text-muted-foreground text-xs">

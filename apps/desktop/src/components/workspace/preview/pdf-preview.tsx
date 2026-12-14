@@ -329,7 +329,7 @@ function CompilePreviewTargetTrigger({
       </div>
       {hasError && (
         <AlertCircleIcon
-          className="size-3.5 shrink-0 text-destructive"
+          className="size-3.5 shrink-0 text-destructive-text"
           aria-label="Compile error on this target"
         />
       )}
@@ -354,7 +354,7 @@ function CompilePreviewTargetItem({
             {presentation.title}
           </span>
           {hasError && (
-            <span className="shrink-0 rounded-full bg-destructive/10 px-1.5 py-0.5 font-medium text-[10px] text-destructive-tint-foreground">
+            <span className="shrink-0 rounded-full bg-destructive/10 px-1.5 py-0.5 font-medium text-[10px] text-destructive-text">
               Error
             </span>
           )}
@@ -1625,7 +1625,7 @@ export function PdfPreview() {
       return (
         <div className="flex flex-1 flex-col items-center justify-center bg-muted/30 p-6">
           <div className="w-full max-w-lg">
-            <div className="mb-4 flex items-center gap-2 text-destructive">
+            <div className="mb-4 flex items-center gap-2 text-destructive-text">
               <AlertCircleIcon className="size-5" />
               <h2 className="font-semibold text-base">Compilation Failed</h2>
               <span className="ml-auto rounded-full bg-destructive/15 px-2 py-0.5 font-medium text-xs">
@@ -1763,8 +1763,8 @@ export function PdfPreview() {
     if (pdfError) {
       return (
         <div className="flex flex-1 flex-col items-center justify-center bg-muted/30 p-8">
-          <AlertCircleIcon className="mb-4 size-12 text-destructive" />
-          <h2 className="mb-2 font-medium text-destructive text-lg">
+          <AlertCircleIcon className="mb-4 size-12 text-destructive-text" />
+          <h2 className="mb-2 font-medium text-destructive-text text-lg">
             PDF Load Error
           </h2>
           <p className="max-w-md text-center text-muted-foreground text-sm">
@@ -1784,12 +1784,12 @@ export function PdfPreview() {
             data-testid="stale-pdf-compile-error-overlay"
             className="pointer-events-auto absolute top-3 right-3 left-3 z-30 mx-auto max-w-xl rounded-lg border border-destructive/40 bg-background/95 p-3 shadow-lg backdrop-blur transition-all supports-[backdrop-filter]:bg-background/85"
           >
-            <div className="flex items-center gap-2 text-destructive">
+            <div className="flex items-center gap-2 text-destructive-text">
               <AlertCircleIcon className="size-4 shrink-0" />
               <span className="font-semibold text-xs tracking-tight">
                 Compilation Failed (Showing Previous PDF)
               </span>
-              <span className="ml-auto rounded-full bg-destructive/15 px-2 py-0.5 font-medium text-[11px] text-destructive-tint-foreground">
+              <span className="ml-auto rounded-full bg-destructive/15 px-2 py-0.5 font-medium text-[11px] text-destructive-text">
                 {parsedErrors.length}{" "}
                 {parsedErrors.length === 1 ? "error" : "errors"}
               </span>
@@ -1938,7 +1938,7 @@ export function PdfPreview() {
               key={rootId}
               fallback={
                 <div className="flex h-full flex-col items-center justify-center gap-3 bg-muted/30 p-8">
-                  <AlertCircleIcon className="size-10 text-destructive" />
+                  <AlertCircleIcon className="size-10 text-destructive-text" />
                   <p className="text-muted-foreground text-sm">
                     PDF viewer crashed. Try recompiling.
                   </p>
@@ -2179,7 +2179,8 @@ export function PdfPreview() {
                 size="sm"
                 className={cn(
                   "h-7 shrink-0 gap-1 @[34rem]/pv:px-2 px-1.5 text-xs",
-                  hasError && "text-destructive hover:text-destructive",
+                  hasError &&
+                    "text-destructive-text hover:text-destructive-text",
                 )}
                 onClick={() => handleCompile(true)}
                 disabled={busy || !isTexActive}
@@ -2303,7 +2304,7 @@ export function PdfPreview() {
                           <button
                             type="button"
                             onClick={() => clearHighlights(currentRootFileId)}
-                            className="mt-2 flex w-full items-center gap-1.5 rounded-md px-2 py-1.5 text-destructive text-xs transition-colors hover:bg-destructive/10"
+                            className="mt-2 flex w-full items-center gap-1.5 rounded-md px-2 py-1.5 text-destructive-text text-xs transition-colors hover:bg-destructive/10"
                           >
                             <Trash2Icon className="size-3.5" />
                             Clear {highlightCount}{" "}

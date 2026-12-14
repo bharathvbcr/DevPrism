@@ -525,7 +525,7 @@ export function CareerKnowledgeTab() {
           </Button>
         </div>
         {missingBySource == null && sources.length > 0 && !loading && (
-          <p className="text-[11px] text-warning">
+          <p className="text-[11px] text-warning-text">
             Couldn't verify embed coverage — refresh to retry.
           </p>
         )}

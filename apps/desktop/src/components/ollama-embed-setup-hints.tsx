@@ -50,7 +50,7 @@ export const OllamaEmbedSetupHints: FC<{
       )}
     >
       <div className="flex items-start gap-2">
-        <TerminalIcon className="mt-0.5 size-3.5 shrink-0 text-warning" />
+        <TerminalIcon className="mt-0.5 size-3.5 shrink-0 text-warning-text" />
         <div className="min-w-0 flex-1">
           <p className="font-medium text-foreground text-xs">
             Install an embedding model

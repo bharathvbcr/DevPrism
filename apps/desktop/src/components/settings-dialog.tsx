@@ -1051,7 +1051,7 @@ function StatusRow({
         className={cn(
           "flex size-7 shrink-0 items-center justify-center rounded-md border",
           ok
-            ? "border-success/20 bg-success/10 text-success"
+            ? "border-success/20 bg-success/10 text-success-text"
             : "border-border/70 bg-muted/30 text-muted-foreground",
         )}
       >

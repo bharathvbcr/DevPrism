@@ -770,7 +770,8 @@ function SetupItem({
       <div
         className={cn(
           "flex size-9 shrink-0 items-center justify-center rounded-lg border",
-          state === "ready" && "border-success/20 bg-success/10 text-success",
+          state === "ready" &&
+            "border-success/20 bg-success/10 text-success-text",
           state === "loading" &&
             "border-border/70 bg-background/80 text-muted-foreground",
           state === "blocked" &&
@@ -778,7 +779,7 @@ function SetupItem({
           state === "optional" &&
             "border-border/60 bg-background/80 text-muted-foreground",
           state === "error" &&
-            "border-destructive/25 bg-destructive/10 text-destructive-tint-foreground",
+            "border-destructive/25 bg-destructive/10 text-destructive-text",
         )}
       >
         {state === "ready" ? (
@@ -797,7 +798,9 @@ function SetupItem({
         <p
           className={cn(
             "mt-0.5 break-words text-xs leading-relaxed",
-            state === "error" ? "text-destructive" : "text-muted-foreground",
+            state === "error"
+              ? "text-destructive-text"
+              : "text-muted-foreground",
           )}
         >
           {detail}

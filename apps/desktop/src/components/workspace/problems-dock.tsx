@@ -188,7 +188,7 @@ export const ProblemsDock: React.FC<ProblemsDockProps> = ({
       <div className="flex h-8 shrink-0 items-center justify-between border-border border-b bg-muted/40 px-3 text-xs">
         <div className="flex items-center gap-3">
           <div className="flex items-center gap-1.5 font-medium text-foreground">
-            <AlertCircleIcon className="size-3.5 text-destructive" />
+            <AlertCircleIcon className="size-3.5 text-destructive-text" />
             <span>Problems</span>
             <span className="rounded-full bg-muted px-1.5 py-0.2 text-[10px] text-muted-foreground">
               {allDiagnostics.length}
@@ -271,7 +271,7 @@ export const ProblemsDock: React.FC<ProblemsDockProps> = ({
               className="h-6 gap-1 px-2 text-[11px] text-muted-foreground hover:text-foreground"
               title="Fix problems with AI assistant"
             >
-              <SparklesIcon className="size-3 text-warning" />
+              <SparklesIcon className="size-3 text-warning-text" />
               <span>Fix with AI</span>
             </Button>
           )}
@@ -306,9 +306,9 @@ export const ProblemsDock: React.FC<ProblemsDockProps> = ({
               >
                 <span className="mt-0.5 shrink-0">
                   {diag.severity === "error" ? (
-                    <AlertCircleIcon className="size-3.5 text-destructive" />
+                    <AlertCircleIcon className="size-3.5 text-destructive-text" />
                   ) : diag.severity === "warning" ? (
-                    <AlertTriangleIcon className="size-3.5 text-warning" />
+                    <AlertTriangleIcon className="size-3.5 text-warning-text" />
                   ) : (
                     <InfoIcon className="size-3.5 text-info" />
                   )}

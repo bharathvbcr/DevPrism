@@ -364,7 +364,7 @@ export function CareerDatabaseTab() {
                 <Button
                   size="sm"
                   variant="ghost"
-                  className="gap-1 text-destructive hover:text-destructive"
+                  className="gap-1 text-destructive-text hover:text-destructive-text"
                   onClick={() =>
                     setPendingDeleteBlock({
                       id: selectedBlock.id,
@@ -409,7 +409,7 @@ export function CareerDatabaseTab() {
                 <Button
                   size="sm"
                   variant="ghost"
-                  className="gap-1 text-destructive hover:text-destructive"
+                  className="gap-1 text-destructive-text hover:text-destructive-text"
                   onClick={() =>
                     setPendingDeletePersona({
                       id: selectedPersona.id,
@@ -564,7 +564,7 @@ function FirstRunGuide({
                 className={cn(
                   "flex size-7 shrink-0 items-center justify-center rounded-full font-medium text-xs",
                   step.done
-                    ? "bg-success/15 text-success"
+                    ? "bg-success/15 text-success-text"
                     : "bg-muted text-foreground",
                 )}
               >

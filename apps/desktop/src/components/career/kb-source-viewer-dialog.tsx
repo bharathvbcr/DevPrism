@@ -126,7 +126,7 @@ export function KbSourceViewerDialog({
 
             {error != null && (
               <div className="flex flex-col items-center gap-3 py-8 text-center">
-                <p className="text-destructive text-sm">{error}</p>
+                <p className="text-destructive-text text-sm">{error}</p>
                 <Button
                   size="sm"
                   variant="outline"

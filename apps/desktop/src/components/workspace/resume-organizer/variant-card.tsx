@@ -14,6 +14,7 @@ import {
   GitCompareIcon,
   FileTextIcon,
 } from "lucide-react";
+import { Badge, badgeVariants } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { ConfirmDialog } from "@/components/ui/confirm-dialog";
 import {
@@ -51,29 +52,38 @@ export function VariantCard({
   const getStatusBadgeClass = (status: string) => {
     switch (status.toLowerCase()) {
       case "applied":
-        return "bg-info/10 text-info border-info/20";
+        return "border-info/20 bg-info/10 text-info";
       case "interview":
       case "interviewing":
-        return "bg-ai/10 text-ai border-ai/20";
+        return "border-ai/20 bg-ai/10 text-ai";
       case "offer":
-        return "bg-success/10 text-success border-success/20";
+        return badgeVariants({ variant: "success-tint" });
       case "rejected":
-        return "bg-destructive/10 text-destructive-tint-foreground border-destructive/20";
+        return badgeVariants({ variant: "destructive-tint" });
       case "archived":
-        return "bg-muted/10 text-muted-foreground border-border/20";
+        return "border-border/20 bg-muted/10 text-muted-foreground";
       default:
-        return "bg-warning/10 text-warning border-warning/20";
+        return badgeVariants({ variant: "warning-tint" });
     }
   };
 
   const getAtsBadgeClass = (score: number) => {
     if (score >= 80) {
-      return "bg-success/10 text-success border-success/30";
+      return cn(
+        badgeVariants({ variant: "success-tint" }),
+        "border-success/30",
+      );
     }
     if (score >= 60) {
-      return "bg-warning/10 text-warning border-warning/30";
+      return cn(
+        badgeVariants({ variant: "warning-tint" }),
+        "border-warning/30",
+      );
     }
-    return "bg-destructive/10 text-destructive-tint-foreground border-destructive/30";
+    return cn(
+      badgeVariants({ variant: "destructive-tint" }),
+      "border-destructive/30",
+    );
   };
 
   const formattedDate = new Date(
@@ -126,14 +136,15 @@ export function VariantCard({
             <span className="font-semibold text-xs leading-none tracking-tight">
               {variant.name}
             </span>
-            <span
+            <Badge
+              variant="outline"
               className={cn(
-                "rounded border px-1.5 py-0.5 font-medium text-[10px] uppercase tracking-wider",
                 getStatusBadgeClass(variant.status),
+                "rounded px-1.5 py-0.5 font-medium text-[10px] uppercase tracking-wider",
               )}
             >
               {variant.status}
-            </span>
+            </Badge>
             {variant.seniority && (
               <span className="rounded bg-muted px-1.5 py-0.5 font-mono text-[10px] text-muted-foreground uppercase">
                 {variant.seniority}
@@ -220,7 +231,7 @@ export function VariantCard({
                   e.stopPropagation();
                   setConfirmDeleteOpen(true);
                 }}
-                className="text-destructive focus:text-destructive"
+                className="text-destructive-text focus:text-destructive-text"
               >
                 <Trash2Icon className="mr-2 size-3.5" />
                 Delete Variant
@@ -252,14 +263,15 @@ export function VariantCard({
       <div className="flex items-center justify-between border-border/50 border-t pt-2 text-xs">
         <div className="flex items-center gap-2">
           {variant.atsScore !== undefined && variant.atsScore !== null ? (
-            <span
+            <Badge
+              variant="outline"
               className={cn(
-                "rounded border px-1.5 py-0.5 font-semibold text-[10px]",
                 getAtsBadgeClass(variant.atsScore),
+                "rounded px-1.5 py-0.5 font-semibold text-[10px]",
               )}
             >
               {variant.atsScore}% ATS
-            </span>
+            </Badge>
           ) : (
             <span className="text-[10px] text-muted-foreground">Unscored</span>
           )}

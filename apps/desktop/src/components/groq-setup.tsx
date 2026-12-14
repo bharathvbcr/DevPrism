@@ -25,7 +25,7 @@ function StepRow({ step }: { step: StepInfo }) {
   return (
     <div className="flex items-center gap-2.5 py-1">
       {step.status === "complete" && (
-        <CheckIcon className="size-3.5 text-success" />
+        <CheckIcon className="size-3.5 text-success-text" />
       )}
       {step.status === "active" && (
         <LoaderIcon className="size-3.5 animate-spin text-foreground" />
@@ -34,15 +34,15 @@ function StepRow({ step }: { step: StepInfo }) {
         <CircleIcon className="size-3.5 text-muted-foreground" />
       )}
       {step.status === "error" && (
-        <AlertCircleIcon className="size-3.5 text-destructive" />
+        <AlertCircleIcon className="size-3.5 text-destructive-text" />
       )}
       <span
         className={cn(
           "text-sm",
-          step.status === "complete" && "text-success",
+          step.status === "complete" && "text-success-text",
           step.status === "active" && "font-medium text-foreground",
           step.status === "pending" && "text-muted-foreground",
-          step.status === "error" && "text-destructive",
+          step.status === "error" && "text-destructive-text",
         )}
       >
         {step.label}
@@ -180,7 +180,7 @@ export function GroqSetup({ variant = "default" }: GroqSetupProps = {}) {
         )}
       >
         <div className="flex min-w-0 items-center gap-3 px-4 py-3.5">
-          <div className="flex size-8 shrink-0 items-center justify-center rounded-lg border border-success/20 bg-success/10 text-success">
+          <div className="flex size-8 shrink-0 items-center justify-center rounded-lg border border-success/20 bg-success/10 text-success-text">
             <CheckCircle2Icon className="size-4" />
           </div>
           <div className="min-w-0 flex-1">
@@ -199,7 +199,7 @@ export function GroqSetup({ variant = "default" }: GroqSetupProps = {}) {
     return (
       <div className={setupSurfaceClass("error")}>
         <div className="flex items-center gap-2">
-          <AlertCircleIcon className="size-5 shrink-0 text-destructive" />
+          <AlertCircleIcon className="size-5 shrink-0 text-destructive-text" />
           <p className="font-medium text-sm">Groq setup error</p>
         </div>
         {error && (
@@ -248,7 +248,7 @@ export function GroqSetup({ variant = "default" }: GroqSetupProps = {}) {
               autoComplete="off"
             />
           </div>
-          {error && <p className="text-destructive text-xs">{error}</p>}
+          {error && <p className="text-destructive-text text-xs">{error}</p>}
           <Button
             type="submit"
             size="sm"
@@ -313,7 +313,7 @@ export function GroqSetup({ variant = "default" }: GroqSetupProps = {}) {
             autoComplete="off"
           />
         </div>
-        {error && <p className="text-destructive text-xs">{error}</p>}
+        {error && <p className="text-destructive-text text-xs">{error}</p>}
         <Button
           type="submit"
           size="sm"

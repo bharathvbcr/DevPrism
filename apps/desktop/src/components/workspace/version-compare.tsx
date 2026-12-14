@@ -231,7 +231,7 @@ export function VersionCompare({
                   </button>
                 )}
                 {summaryError && (
-                  <p className="mt-2 rounded-md border border-destructive/30 bg-destructive/10 px-2.5 py-1.5 text-destructive-tint-foreground text-xs">
+                  <p className="mt-2 rounded-md border border-destructive/30 bg-destructive/10 px-2.5 py-1.5 text-destructive-text text-xs">
                     {summaryError}
                   </p>
                 )}
@@ -271,10 +271,12 @@ export function VersionCompare({
                       </span>
                       <span className="shrink-0 text-[10px] text-muted-foreground">
                         {stats.added > 0 && (
-                          <span className="text-success">+{stats.added}</span>
+                          <span className="text-success-text">
+                            +{stats.added}
+                          </span>
                         )}{" "}
                         {stats.removed > 0 && (
-                          <span className="text-destructive">
+                          <span className="text-destructive-text">
                             −{stats.removed}
                           </span>
                         )}

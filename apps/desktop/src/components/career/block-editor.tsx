@@ -436,7 +436,7 @@ export function BlockEditor({
                       ? `Remove skill ${skill.name}`
                       : `Remove skill ${index + 1}`
                   }
-                  className="mb-0.5 size-8 text-destructive"
+                  className="mb-0.5 size-8 text-destructive-text"
                   onClick={() =>
                     update(
                       "skills",
@@ -525,7 +525,7 @@ export function BlockEditor({
                     size="icon"
                     variant="ghost"
                     aria-label={`Remove bullet ${index + 1}`}
-                    className="size-7 text-destructive"
+                    className="size-7 text-destructive-text"
                     disabled={draft.bullets.length <= 1}
                     onClick={() =>
                       update(
@@ -747,7 +747,7 @@ export function BlockEditor({
                     size="icon"
                     variant="ghost"
                     aria-label={`Remove fact ${index + 1}`}
-                    className="size-7 text-destructive"
+                    className="size-7 text-destructive-text"
                     onClick={() =>
                       update(
                         "facts",
@@ -874,7 +874,7 @@ function EvidenceRefsEditor({
               className="mb-2 h-8"
             />
             {loadFailed ? (
-              <p className="px-1 py-3 text-warning text-xs">
+              <p className="px-1 py-3 text-warning-text text-xs">
                 Chunk list unavailable — reopen this block to retry.
               </p>
             ) : chunks.length === 0 ? (
@@ -915,7 +915,7 @@ function EvidenceRefsEditor({
         </Popover>
       </div>
       {loadFailed && (
-        <p className="text-[11px] text-warning">
+        <p className="text-[11px] text-warning-text">
           Couldn't load the knowledge-base chunk list — reopen this block to
           retry.
         </p>

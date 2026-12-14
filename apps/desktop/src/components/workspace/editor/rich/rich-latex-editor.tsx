@@ -896,7 +896,7 @@ export function RichLatexEditor() {
               "h-7 shrink-0 gap-1.5 px-2.5 text-xs",
               compileError &&
                 !isCompiling &&
-                "text-destructive hover:text-destructive",
+                "text-destructive-text hover:text-destructive-text",
             )}
             onClick={() => requestCompile()}
             disabled={isCompiling}

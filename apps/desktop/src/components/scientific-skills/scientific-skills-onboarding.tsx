@@ -328,7 +328,7 @@ export function ScientificSkillsOnboarding({
               {isComplete ? (
                 <CheckCircle2Icon className="size-5 text-foreground" />
               ) : error ? (
-                <AlertCircleIcon className="size-5 text-destructive" />
+                <AlertCircleIcon className="size-5 text-destructive-text" />
               ) : (
                 <FlaskConicalIcon className="size-5 text-muted-foreground" />
               )}
@@ -355,7 +355,7 @@ export function ScientificSkillsOnboarding({
 
           {error && (
             <div className="flex items-start gap-2 rounded-lg border border-destructive/30 bg-destructive/5 p-3">
-              <AlertCircleIcon className="mt-0.5 size-4 shrink-0 text-destructive" />
+              <AlertCircleIcon className="mt-0.5 size-4 shrink-0 text-destructive-text" />
               <p className="text-muted-foreground text-xs leading-relaxed">
                 {error}
               </p>
@@ -439,7 +439,7 @@ export function ScientificSkillsOnboarding({
                       size="sm"
                       onClick={() => setConfirmUninstallAllOpen(true)}
                       disabled={isUninstalling}
-                      className="gap-1.5 text-destructive hover:text-destructive"
+                      className="gap-1.5 text-destructive-text hover:text-destructive-text"
                     >
                       {isUninstalling ? (
                         <Loader2Icon className="size-3.5 animate-spin" />
@@ -603,7 +603,7 @@ export function ScientificSkillsOnboarding({
               imported local skills. This cannot be undone.
             </DialogDescription>
           </DialogHeader>
-          <div className="rounded-lg border border-destructive/30 bg-destructive/5 px-3 py-2 text-destructive-tint-foreground text-xs">
+          <div className="rounded-lg border border-destructive/30 bg-destructive/5 px-3 py-2 text-destructive-text text-xs">
             {status?.skill_count ?? 0} installed skills will be removed.
           </div>
           <div className="flex justify-end gap-2">
@@ -727,7 +727,7 @@ function CategoryDetail({
               variant="ghost"
               size="icon"
               aria-label="Delete skill"
-              className="size-8 shrink-0 text-muted-foreground hover:bg-destructive/10 hover:text-destructive"
+              className="size-8 shrink-0 text-muted-foreground hover:bg-destructive/10 hover:text-destructive-text"
               disabled={deletingSkillFolder === selectedSkill.folder}
               onClick={() => onDeleteSkill(selectedSkill)}
               title="Delete skill"
@@ -750,7 +750,7 @@ function CategoryDetail({
           </div>
         ) : fetchError ? (
           <div className="flex items-start gap-2 rounded-lg border border-destructive/30 bg-destructive/5 p-3">
-            <AlertCircleIcon className="mt-0.5 size-4 shrink-0 text-destructive" />
+            <AlertCircleIcon className="mt-0.5 size-4 shrink-0 text-destructive-text" />
             <p className="text-muted-foreground text-xs leading-relaxed">
               {fetchError}
             </p>
@@ -821,7 +821,7 @@ function CategoryDetail({
                       event.stopPropagation();
                       onDeleteSkill(skill);
                     }}
-                    className="mr-1 flex size-8 shrink-0 items-center justify-center rounded-md text-muted-foreground opacity-60 transition-colors hover:bg-destructive/10 hover:text-destructive disabled:opacity-50"
+                    className="mr-1 flex size-8 shrink-0 items-center justify-center rounded-md text-muted-foreground opacity-60 transition-colors hover:bg-destructive/10 hover:text-destructive-text disabled:opacity-50"
                   >
                     {isDeleting ? (
                       <Loader2Icon className="size-3.5 animate-spin" />

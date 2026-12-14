@@ -379,6 +379,55 @@ describe("status color tokens WCAG 2.1 contrast", () => {
     }
   });
 
+  it("meets WCAG AA (>= 4.5:1) for --warning-text, --success-text, and --destructive-text on --background, --card, --muted, 10% tints, and 15% tints in both themes", () => {
+    const statuses = ["warning", "success", "destructive"] as const;
+    const surfaces = ["--background", "--card", "--muted"] as const;
+    const tintAlphas = [0, 0.1, 0.15] as const;
+
+    for (const [theme, tokens] of [
+      ["light", lightTokens],
+      ["dark", darkTokens],
+    ] as const) {
+      for (const status of statuses) {
+        const textToken = `--${status}-text`;
+        const tintToken = `--${status}`;
+        const textColor = parseOklchToSrgb(tokens[textToken]);
+        const tintColor = parseOklchToSrgb(tokens[tintToken]);
+
+        for (const surfaceToken of surfaces) {
+          const backdrop = parseOklchToSrgb(tokens[surfaceToken]);
+          for (const alpha of tintAlphas) {
+            const surface =
+              alpha === 0
+                ? backdrop
+                : compositeOver(tintColor, alpha, backdrop);
+            const ratio = contrastRatio(textColor, surface);
+            const surfaceLabel =
+              alpha === 0
+                ? surfaceToken
+                : `${tintToken}/${Math.round(alpha * 100)} over ${surfaceToken}`;
+
+            expect(
+              ratio,
+              `${theme} ${textToken} on ${surfaceLabel} (${ratio.toFixed(2)}:1)`,
+            ).toBeGreaterThanOrEqual(4.5);
+          }
+        }
+      }
+    }
+  });
+
+  it("consolidates duplicate --*-tint-foreground aliases onto --*-text tokens", () => {
+    for (const removed of [
+      "--destructive-tint-foreground",
+      "--warning-tint-foreground",
+    ]) {
+      expect(lightTokens[removed]).toBeUndefined();
+      expect(darkTokens[removed]).toBeUndefined();
+      expect(themeInline[`--color-${removed.slice(2)}`]).toBeUndefined();
+    }
+  });
+
   it("meets WCAG AA (>= 4.5:1) for --muted-foreground across all Light and Dark surfaces", () => {
     const surfaces = [
       "--background",

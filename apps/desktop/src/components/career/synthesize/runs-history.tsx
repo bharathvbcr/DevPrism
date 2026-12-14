@@ -52,7 +52,7 @@ export function RunsHistory({
           )}
         </Button>
       </div>
-      {error && <p className="text-warning text-xs">{error}</p>}
+      {error && <p className="text-warning-text text-xs">{error}</p>}
       {runs.length === 0 && !loading && !error && (
         <p className="text-muted-foreground text-xs">No saved runs yet.</p>
       )}

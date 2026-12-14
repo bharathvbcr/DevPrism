@@ -287,7 +287,7 @@ export const ProposedChangesPanel: FC<ProposedChangesPanelProps> = ({
                       setConfirmUndoAll(false);
                       onUndoAllFiles();
                     }}
-                    className="rounded-md px-2 py-1 font-medium text-destructive text-xs transition-colors hover:bg-destructive/10"
+                    className="rounded-md px-2 py-1 font-medium text-destructive-text text-xs transition-colors hover:bg-destructive/10"
                     aria-label={`Confirm undo all ${totalChanges} files`}
                   >
                     Undo all {totalChanges}?

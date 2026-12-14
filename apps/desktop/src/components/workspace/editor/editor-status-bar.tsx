@@ -334,8 +334,8 @@ export function EditorStatusBar({ content }: { content: string }) {
         <span
           aria-live="polite"
           className={cn(
-            limitStatus.over && "font-medium text-destructive",
-            limitStatus.warn && !limitStatus.over && "text-warning",
+            limitStatus.over && "font-medium text-destructive-text",
+            limitStatus.warn && !limitStatus.over && "text-warning-text",
           )}
           title={effectiveGoal?.label}
         >
@@ -350,7 +350,7 @@ export function EditorStatusBar({ content }: { content: string }) {
           type="button"
           onClick={() => void handleTightenWithAi()}
           disabled={tightening}
-          className="flex items-center gap-1 rounded-full border border-destructive/30 px-2 py-0.5 text-[10px] text-destructive transition-colors hover:bg-destructive/10"
+          className="flex items-center gap-1 rounded-full border border-destructive/30 px-2 py-0.5 text-[10px] text-destructive-text transition-colors hover:bg-destructive/10"
           title="Shorten with AI to fit the limit"
         >
           {tightening ? (
@@ -364,7 +364,7 @@ export function EditorStatusBar({ content }: { content: string }) {
       {!selectionStats &&
         cursorBulletBlock &&
         cursorBulletBlock.itemCount > 0 && (
-          <span className="hidden text-warning sm:inline">
+          <span className="hidden text-warning-text sm:inline">
             {cursorBulletBlock.itemCount}{" "}
             {cursorBulletBlock.itemCount === 1 ? "bullet" : "bullets"} in role
             {cursorBulletInsights.score != null && (

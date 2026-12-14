@@ -598,7 +598,7 @@ export function TemplatePreview({
                     className="text-sm"
                   />
                   {projectNameError && (
-                    <p className="text-destructive text-xs">
+                    <p className="text-destructive-text text-xs">
                       {projectNameError}
                     </p>
                   )}
@@ -676,7 +676,7 @@ export function TemplatePreview({
                                 <button
                                   onClick={() => handleRemoveAttachment(path)}
                                   aria-label={`Remove ${path.split(/[/\\]/).pop()}`}
-                                  className="flex size-6 shrink-0 items-center justify-center rounded-md text-muted-foreground transition-colors hover:bg-destructive/10 hover:text-destructive"
+                                  className="flex size-6 shrink-0 items-center justify-center rounded-md text-muted-foreground transition-colors hover:bg-destructive/10 hover:text-destructive-text"
                                 >
                                   <XIcon className="size-3" />
                                 </button>

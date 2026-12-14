@@ -295,7 +295,7 @@ function RunBlockedExplainer({
   return (
     <div className="rounded-lg border border-warning/30 bg-warning/5 px-3 py-3">
       <div className="mb-2 flex items-start gap-2">
-        <AlertTriangleIcon className="mt-0.5 size-3.5 shrink-0 text-warning" />
+        <AlertTriangleIcon className="mt-0.5 size-3.5 shrink-0 text-warning-text" />
         <div>
           <p className="font-medium text-sm">Run blocked</p>
           <p className="text-[11px] text-muted-foreground">
@@ -318,11 +318,11 @@ function RunBlockedExplainer({
             )}
           >
             {row.ok && !row.warn ? (
-              <CheckCircle2Icon className="size-3.5 shrink-0 text-success" />
+              <CheckCircle2Icon className="size-3.5 shrink-0 text-success-text" />
             ) : row.warn ? (
-              <AlertTriangleIcon className="size-3.5 shrink-0 text-warning" />
+              <AlertTriangleIcon className="size-3.5 shrink-0 text-warning-text" />
             ) : (
-              <XCircleIcon className="size-3.5 shrink-0 text-destructive" />
+              <XCircleIcon className="size-3.5 shrink-0 text-destructive-text" />
             )}
             <span className="min-w-[7rem] font-medium">{row.label}</span>
             <span className="min-w-0 flex-1 text-muted-foreground">

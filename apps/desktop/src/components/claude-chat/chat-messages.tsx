@@ -387,11 +387,11 @@ const SummaryErrorCallout: FC<{ message: string; onDismiss: () => void }> = ({
 }) => (
   <div className="fade-in slide-in-from-top-1 mx-2 mb-2 animate-in rounded-lg border border-destructive/30 bg-destructive/10 px-3 py-2 duration-150">
     <div className="flex items-center justify-between gap-2">
-      <p className="text-destructive text-xs">{message}</p>
+      <p className="text-destructive-text text-xs">{message}</p>
       <button
         type="button"
         onClick={onDismiss}
-        className="rounded text-destructive/70 hover:text-destructive"
+        className="rounded text-destructive-text hover:opacity-80"
         aria-label="Dismiss error"
       >
         <XIcon className="size-3.5" />
@@ -707,13 +707,13 @@ const UserMessage: FC<{
       <div className="relative col-start-2 min-w-0">
         <div className="wrap-break-word rounded-xl bg-muted px-4 py-2 text-foreground text-sm empty:hidden">
           <div className="mb-2 rounded-lg border border-destructive/20 bg-destructive/10 px-2.5 py-2">
-            <div className="mb-1.5 font-medium text-destructive text-xs">
+            <div className="mb-1.5 font-medium text-destructive-text text-xs">
               {title}
             </div>
             <div className="space-y-1">
               {errors.map((e, i) => (
                 <div key={i} className="flex items-start gap-1.5">
-                  <AlertCircleIcon className="mt-0.5 size-3 shrink-0 text-destructive/80" />
+                  <AlertCircleIcon className="mt-0.5 size-3 shrink-0 text-destructive-text" />
                   <span className="flex-1 text-foreground/80 text-xs">
                     {e.message}
                   </span>
@@ -1017,7 +1017,7 @@ const ResultMessage: FC<{
     <div className="fade-in slide-in-from-bottom-1 relative mx-auto w-full animate-in py-3 duration-150">
       <div className="wrap-break-word px-2 text-foreground text-sm leading-relaxed">
         {isError ? (
-          <div className="rounded-lg border border-destructive/30 bg-destructive/10 px-3 py-2 text-destructive-tint-foreground text-sm">
+          <div className="rounded-lg border border-destructive/30 bg-destructive/10 px-3 py-2 text-destructive-text text-sm">
             {resultText}
           </div>
         ) : (

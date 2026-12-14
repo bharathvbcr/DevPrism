@@ -88,7 +88,7 @@ export function ZoteroPanel() {
           <div className="py-0.5">
             {/* Error */}
             {error && (
-              <div className="mx-2 mb-1 rounded bg-destructive/10 px-2 py-1 text-destructive-tint-foreground text-xs">
+              <div className="mx-2 mb-1 rounded bg-destructive/10 px-2 py-1 text-destructive-text text-xs">
                 {error}
               </div>
             )}
@@ -282,7 +282,7 @@ function NotConnectedView({
           </button>
         </div>
       )}
-      {error && <p className="text-[10px] text-destructive">{error}</p>}
+      {error && <p className="text-[10px] text-destructive-text">{error}</p>}
     </div>
   );
 }
@@ -364,7 +364,7 @@ function CollectionRow({
                 disabled={disabled}
                 aria-label="Confirm remove collection"
                 title="Click again to confirm removal"
-                className="text-destructive hover:text-destructive"
+                className="text-destructive-text hover:text-destructive-text"
               >
                 <CheckIcon className="size-3" />
               </Button>
@@ -506,7 +506,7 @@ function SuggestCollection({ collectionNames }: { collectionNames: string[] }) {
             </Button>
           </div>
           {suggestError && (
-            <p className="rounded bg-destructive/10 px-2 py-1 text-[11px] text-destructive-tint-foreground">
+            <p className="rounded bg-destructive/10 px-2 py-1 text-[11px] text-destructive-text">
               {suggestError}
             </p>
           )}
@@ -572,7 +572,7 @@ function ZoteroApiKeyDialog({
             }}
             autoFocus
           />
-          {error && <p className="text-destructive text-xs">{error}</p>}
+          {error && <p className="text-destructive-text text-xs">{error}</p>}
           <p className="text-muted-foreground text-xs">
             Create a key at{" "}
             <a

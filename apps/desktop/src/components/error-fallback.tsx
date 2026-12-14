@@ -6,7 +6,7 @@ export function ErrorFallback({ error, resetErrorBoundary }: FallbackProps) {
   return (
     <div className="flex h-screen w-screen items-center justify-center bg-background p-8">
       <div className="w-full max-w-2xl space-y-4">
-        <h1 className="font-bold text-2xl text-destructive">
+        <h1 className="font-bold text-2xl text-destructive-text">
           Something went wrong
         </h1>
         <p className="text-muted-foreground text-sm">

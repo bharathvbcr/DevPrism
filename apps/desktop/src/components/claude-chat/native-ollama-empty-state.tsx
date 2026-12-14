@@ -83,8 +83,8 @@ export const NativeOllamaEmptyState: FC = () => {
               loading
                 ? "text-muted-foreground"
                 : connected
-                  ? "text-success"
-                  : "text-destructive",
+                  ? "text-success-text"
+                  : "text-destructive-text",
             )}
           >
             {loading ? (
@@ -94,12 +94,12 @@ export const NativeOllamaEmptyState: FC = () => {
               </>
             ) : connected ? (
               <>
-                <CheckIcon className="size-3 text-success" />
+                <CheckIcon className="size-3 text-success-text" />
                 {chatModels} chat model{chatModels === 1 ? "" : "s"}
               </>
             ) : (
               <>
-                <AlertTriangleIcon className="size-3 text-destructive" />
+                <AlertTriangleIcon className="size-3 text-destructive-text" />
                 Unreachable
               </>
             )}

@@ -32,6 +32,7 @@ export const useGroqSetupStore = createCliSetupStore<
   GroqCliStatus,
   GroqExtraState
 >({
+  toolName: "Groq",
   checkCommand: "check_groq_cli_status",
   installCommand: "install_groq_cli",
   installSteps: INSTALL_STEPS,

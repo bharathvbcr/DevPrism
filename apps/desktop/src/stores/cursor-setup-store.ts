@@ -30,6 +30,7 @@ export const useCursorSetupStore = createCliSetupStore<
   CursorCliStatus,
   CursorExtraState
 >({
+  toolName: "Cursor CLI",
   checkCommand: "check_cursor_cli_status",
   installCommand: "install_cursor_cli",
   installSteps: INSTALL_STEPS,

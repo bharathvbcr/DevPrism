@@ -1,4 +1,4 @@
-import { useEffect, useId, useState } from "react";
+import { useEffect, useId, useRef, useState } from "react";
 import { listen, type UnlistenFn } from "@tauri-apps/api/event";
 import {
   DownloadIcon,
@@ -38,6 +38,8 @@ import {
   getProviderIconSrc,
 } from "@/lib/provider-icons";
 import { ModelCapabilityBadges } from "@/components/model-capability-badges";
+import { SetupErrorCallout } from "@/components/setup-error-callout";
+import { listenSetup } from "@/lib/runtime/setup-client";
 import { cn } from "@/lib/utils";
 
 type OpenAICompatiblePreset = {
@@ -346,30 +348,36 @@ function useInstallEvents() {
     }, 3000);
 
     (async () => {
-      const unlistenOutput = await listen<string>("install-output", (event) => {
-        if (cancelled) return;
-        const store = useClaudeSetupStore.getState();
-        const line = event.payload;
-        store._appendInstallLog(line);
+      const unlistenOutput = await listenSetup<string>(
+        "install-output",
+        (event) => {
+          if (cancelled) return;
+          const store = useClaudeSetupStore.getState();
+          const line = event.payload;
+          store._appendInstallLog(line);
 
-        // Parse output for step advancement
-        const lower = line.toLowerCase();
-        if (lower.includes("setting up") || lower.includes("installing")) {
-          store._advanceInstallStep("installing");
-        }
-        if (
-          lower.includes("complete") ||
-          lower.includes("successfully") ||
-          line.includes("✅")
-        ) {
-          store._advanceInstallStep("verifying");
-        }
-      });
+          // Parse output for step advancement
+          const lower = line.toLowerCase();
+          if (lower.includes("setting up") || lower.includes("installing")) {
+            store._advanceInstallStep("installing");
+          }
+          if (
+            lower.includes("complete") ||
+            lower.includes("successfully") ||
+            line.includes("✅")
+          ) {
+            store._advanceInstallStep("verifying");
+          }
+        },
+      );
 
-      const unlistenError = await listen<string>("install-error", (event) => {
-        if (cancelled) return;
-        useClaudeSetupStore.getState()._appendInstallLog(event.payload);
-      });
+      const unlistenError = await listenSetup<string>(
+        "install-error",
+        (event) => {
+          if (cancelled) return;
+          useClaudeSetupStore.getState()._appendInstallLog(event.payload);
+        },
+      );
 
       if (cancelled) {
         unlistenOutput();
@@ -404,17 +412,20 @@ function useLoginEvents() {
     }, 1500);
 
     (async () => {
-      const unlistenOutput = await listen<string>("login-output", (_event) => {
-        if (cancelled) return;
-        // Any output means browser is open, advance to waiting
-        useClaudeSetupStore.getState()._advanceLoginStep("waiting-auth");
-      });
+      const unlistenOutput = await listenSetup<string>(
+        "login-output",
+        (_event) => {
+          if (cancelled) return;
+          // Any output means browser is open, advance to waiting
+          useClaudeSetupStore.getState()._advanceLoginStep("waiting-auth");
+        },
+      );
 
-      const unlistenError = await listen<string>("login-error", () => {
+      const unlistenError = await listenSetup<string>("login-error", () => {
         // ignore stderr for login
       });
 
-      const unlistenComplete = await listen<boolean>(
+      const unlistenComplete = await listenSetup<boolean>(
         "login-complete",
         (event) => {
           if (cancelled) return;
@@ -477,6 +488,7 @@ export function ClaudeSetup({
   const isSavingApiKey = useClaudeSetupStore((s) => s.isSavingApiKey);
   const isClearingApiKey = useClaudeSetupStore((s) => s.isClearingApiKey);
   const error = useClaudeSetupStore((s) => s.error);
+  const setupError = useClaudeSetupStore((s) => s.setupError);
   const version = useClaudeSetupStore((s) => s.version);
   const providerKind = useClaudeSetupStore((s) => s.providerKind);
   const accountEmail = useClaudeSetupStore((s) => s.accountEmail);
@@ -963,10 +975,8 @@ export function ClaudeSetup({
             </div>
           )}
 
-          {error && (
-            <p className="max-w-full whitespace-pre-wrap break-all text-destructive-text text-xs">
-              {error}
-            </p>
+          {(setupError || error) && (
+            <SetupErrorCallout error={setupError ?? error ?? ""} />
           )}
           {selectedProvider === "openai-compatible" &&
             !!baseUrl.trim() &&
@@ -1387,11 +1397,16 @@ export function ClaudeSetup({
           </div>
         )}
 
-        {error && (
-          <p className="text-muted-foreground text-xs leading-relaxed">
-            {error}
-          </p>
-        )}
+        <SetupErrorCallout
+          error={
+            setupError ??
+            error ??
+            "Couldn't check Claude Code — click Install or retry."
+          }
+          onRetry={hasInstallSteps ? install : checkStatus}
+          retryLabel={hasInstallSteps ? "Retry Installation" : "Retry"}
+          onInstall={!hasInstallSteps ? install : undefined}
+        />
 
         {hasInstallSteps && (
           <InstallLogOutput
@@ -1401,17 +1416,8 @@ export function ClaudeSetup({
           />
         )}
 
-        <div className="flex items-center gap-2">
-          <Button
-            variant="outline"
-            size="sm"
-            className="gap-2"
-            onClick={hasInstallSteps ? install : checkStatus}
-          >
-            <RefreshCwIcon className="size-3.5" />
-            {hasInstallSteps ? "Retry Installation" : "Retry"}
-          </Button>
-          {!hasInstallSteps && (
+        {!hasInstallSteps && (
+          <div className="flex items-center gap-2">
             <Button
               variant="ghost"
               size="sm"
@@ -1423,8 +1429,8 @@ export function ClaudeSetup({
               <ExternalLinkIcon className="size-3.5" />
               Setup Guide
             </Button>
-          )}
-        </div>
+          </div>
+        )}
       </div>
     );
   }

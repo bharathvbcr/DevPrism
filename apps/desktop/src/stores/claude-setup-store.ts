@@ -1,7 +1,7 @@
 import { create } from "zustand";
 import { invoke } from "@tauri-apps/api/core";
 import { createLogger } from "@/lib/debug/logger";
-import { formatSetupError } from "@/lib/setup-error";
+import { createSetupError, type SetupError } from "@/lib/setup-error";
 import {
   isChatModelOption,
   modelInfoId,
@@ -58,6 +58,7 @@ interface ClaudeSetupState {
   isSavingApiKey: boolean;
   isClearingApiKey: boolean;
   error: string | null;
+  setupError: SetupError | null;
   version: string | null;
   providerKind: "claude-code" | "openai-compatible" | null;
   accountEmail: string | null;
@@ -188,6 +189,7 @@ export const useClaudeSetupStore = create<ClaudeSetupState>((set, get) => ({
   isSavingApiKey: false,
   isClearingApiKey: false,
   error: null,
+  setupError: null,
   version: null,
   providerKind: null,
   accountEmail: null,
@@ -282,13 +284,16 @@ export const useClaudeSetupStore = create<ClaudeSetupState>((set, get) => ({
         activeOpenAiCredentialId,
       });
     } catch (err: unknown) {
+      const setupError = createSetupError(err, {
+        toolName: "Claude Code",
+        action: "check",
+        logger: log,
+        command: "check_claude_status",
+      });
       set({
         status: "error",
-        error: formatSetupError(err, {
-          toolName: "Claude Code",
-          action: "check",
-          logger: log,
-        }),
+        error: setupError.summary,
+        setupError,
       });
     }
   },
@@ -302,6 +307,7 @@ export const useClaudeSetupStore = create<ClaudeSetupState>((set, get) => ({
     set({
       isInstalling: true,
       error: null,
+      setupError: null,
       installSteps: initialSteps,
       installLogs: [],
       installLogsVisible: false,
@@ -314,14 +320,17 @@ export const useClaudeSetupStore = create<ClaudeSetupState>((set, get) => ({
         get()._finishInstall(success);
       }
     } catch (err: unknown) {
+      const setupError = createSetupError(err, {
+        toolName: "Claude Code",
+        action: "install",
+        logger: log,
+        command: "install_claude_cli",
+      });
       set({
         isInstalling: false,
         status: "error",
-        error: formatSetupError(err, {
-          toolName: "Claude Code",
-          action: "install",
-          logger: log,
-        }),
+        error: setupError.summary,
+        setupError,
       });
     }
   },
@@ -335,20 +344,24 @@ export const useClaudeSetupStore = create<ClaudeSetupState>((set, get) => ({
     set({
       isLoggingIn: true,
       error: null,
+      setupError: null,
       loginSteps: initialSteps,
     });
 
     try {
       await invoke("login_claude");
     } catch (err: unknown) {
+      const setupError = createSetupError(err, {
+        toolName: "Claude Code",
+        action: "login",
+        logger: log,
+        command: "login_claude",
+      });
       set({
         isLoggingIn: false,
         status: "error",
-        error: formatSetupError(err, {
-          toolName: "Claude Code",
-          action: "login",
-          logger: log,
-        }),
+        error: setupError.summary,
+        setupError,
       });
     }
   },

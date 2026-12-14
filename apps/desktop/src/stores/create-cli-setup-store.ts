@@ -1,6 +1,14 @@
 import { create, type StoreApi, type UseBoundStore } from "zustand";
-import { invoke } from "@tauri-apps/api/core";
-import { listen, type UnlistenFn } from "@tauri-apps/api/event";
+import type { UnlistenFn } from "@tauri-apps/api/event";
+import { createLogger } from "@/lib/debug/logger";
+import {
+  invokeSetup,
+  listenSetup,
+  type SetupError,
+} from "@/lib/runtime/setup-client";
+import { createSetupError } from "@/lib/setup-error";
+
+const log = createLogger("cli-setup-store");
 
 export type SetupStatus =
   | "checking"
@@ -56,6 +64,8 @@ export interface CliSetupBaseState {
   status: SetupStatus;
   isInstalling: boolean;
   error: string | null;
+  /** Normalized error with summary, technical detail and recovery actions. */
+  setupError: SetupError | null;
   version: string | null;
   installSteps: StepInfo[];
   installLogs: string[];
@@ -65,7 +75,7 @@ export interface CliSetupBaseState {
   toggleInstallLogs: () => void;
   _appendInstallLog: (line: string) => void;
   _advanceInstallStep: (stepId: string) => void;
-  _failCurrentStep: (error: string) => void;
+  _failCurrentStep: (error: SetupError) => void;
   _finishInstall: (success: boolean) => void;
 }
 
@@ -73,6 +83,8 @@ export interface CliSetupStoreConfig<
   TCheckResult,
   TExtra extends object = Record<string, never>,
 > {
+  /** Human-readable tool name used in normalized setup errors. */
+  toolName: string;
   checkCommand: string;
   installCommand: string;
   installSteps: readonly StepInfo[];
@@ -99,28 +111,56 @@ export function createCliSetupStore<
       status: "checking",
       isInstalling: false,
       error: null,
+      setupError: null,
       version: null,
       installSteps: config.installSteps.map((step) => ({ ...step })),
       installLogs: [],
       installLogsVisible: false,
 
       checkStatus: async () => {
-        set({ status: "checking", error: null } as Partial<FullState>);
-        try {
-          const result = await invoke<TCheckResult>(config.checkCommand);
-          set(config.mapCheckResult(result) as Partial<FullState>);
-        } catch (err: unknown) {
+        set({
+          status: "checking",
+          error: null,
+          setupError: null,
+        } as Partial<FullState>);
+        const res = await invokeSetup<TCheckResult>(
+          config.checkCommand,
+          undefined,
+          { toolName: config.toolName, action: "check", logger: log },
+        );
+        if (!res.ok) {
           set({
             status: "error",
-            error: err instanceof Error ? err.message : String(err),
+            error: res.error.summary,
+            setupError: res.error,
           } as Partial<FullState>);
+          return;
         }
+        if (!res.data || typeof res.data !== "object") {
+          const setupError = createSetupError(
+            new TypeError(`Invalid ${config.toolName} status response`),
+            {
+              toolName: config.toolName,
+              action: "check",
+              logger: log,
+              command: config.checkCommand,
+            },
+          );
+          set({
+            status: "error",
+            error: setupError.summary,
+            setupError,
+          } as Partial<FullState>);
+          return;
+        }
+        set(config.mapCheckResult(res.data) as Partial<FullState>);
       },
 
       install: async () => {
         set({
           isInstalling: true,
           error: null,
+          setupError: null,
           installLogs: [],
           installSteps: config.installSteps.map((step) => ({ ...step })),
         } as Partial<FullState>);
@@ -130,19 +170,32 @@ export function createCliSetupStore<
 
         let unlisten: UnlistenFn | undefined;
         try {
-          unlisten = await listen<string>("install-output", (event) => {
-            get()._appendInstallLog(event.payload);
-          });
-          await invoke(config.installCommand);
+          unlisten = await listenSetup<string>(
+            "install-output",
+            (event) => {
+              get()._appendInstallLog(event.payload);
+            },
+            { logger: log },
+          );
+          const res = await invokeSetup<void>(
+            config.installCommand,
+            undefined,
+            {
+              toolName: config.toolName,
+              action: "install",
+              logger: log,
+            },
+          );
+          if (!res.ok) {
+            get()._failCurrentStep(res.error);
+            get()._finishInstall(false);
+            return;
+          }
           if (stepOrder[1]) {
             get()._advanceInstallStep(stepOrder[1]);
           }
           await get().checkStatus();
           get()._finishInstall(true);
-        } catch (err: unknown) {
-          const message = err instanceof Error ? err.message : String(err);
-          get()._failCurrentStep(message);
-          get()._finishInstall(false);
         } finally {
           unlisten?.();
         }
@@ -176,7 +229,8 @@ export function createCliSetupStore<
         set(
           (state) =>
             ({
-              error,
+              error: error.summary,
+              setupError: error,
               installSteps: failActiveStep(state.installSteps),
             }) as Partial<FullState>,
         ),

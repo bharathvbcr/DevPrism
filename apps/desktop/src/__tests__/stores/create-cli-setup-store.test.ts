@@ -113,6 +113,7 @@ describe("createCliSetupStore", () => {
 
   const makeStore = () =>
     createCliSetupStore<DemoStatus, DemoExtra>({
+      toolName: "Demo CLI",
       checkCommand: "check_demo_cli",
       installCommand: "install_demo_cli",
       installSteps: STEPS_TEMPLATE,

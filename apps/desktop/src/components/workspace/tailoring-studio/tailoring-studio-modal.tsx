@@ -624,9 +624,12 @@ export function TailoringStudioModal({
               )}
 
               {status === "error" && (
-                <div className="rounded-xl border border-destructive/20 bg-destructive/5 p-6 text-center">
-                  <p className="font-medium text-destructive-text text-xs">
-                    An error occurred while executing the tailoring pipeline.
+                <div
+                  role="alert"
+                  className="rounded-xl border border-destructive/30 bg-destructive/10 p-6 text-center"
+                >
+                  <p className="font-semibold text-destructive-text text-xs">
+                    Resume tailoring failed
                   </p>
                   {runError && (
                     <p className="mt-1.5 break-words font-mono text-destructive-text text-xs">

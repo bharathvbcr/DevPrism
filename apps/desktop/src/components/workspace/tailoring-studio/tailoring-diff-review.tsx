@@ -66,8 +66,8 @@ export function TailoringDiffReview({
             className={cn(
               "flex items-center gap-1.5 rounded-lg border px-3 py-1.5 font-medium text-xs",
               metricsPreserved
-                ? "border-success/30 bg-success/10 text-success-text"
-                : "border-warning/30 bg-warning/10 text-warning-text",
+                ? "border-success-border bg-success/10 text-success-text"
+                : "border-warning-border bg-warning/10 text-warning-text",
             )}
           >
             {metricsPreserved ? (
@@ -141,9 +141,9 @@ export function TailoringDiffReview({
                     return (
                       <tr
                         key={idx}
-                        className="bg-diff-word-bg hover:bg-warning/10"
+                        className="bg-diff-word-bg hover:bg-warning/15"
                       >
-                        <td className="w-10 select-none border-border/50 border-r px-2 py-0.5 text-right text-[10px] text-warning-text">
+                        <td className="w-10 select-none border-border/50 border-r px-2 py-0.5 text-right text-[10px] text-diff-word-text">
                           {idx + 1}
                         </td>
                         <td className="px-3 py-0.5">
@@ -163,8 +163,8 @@ export function TailoringDiffReview({
                       key={idx}
                       className={
                         isAdd
-                          ? "bg-diff-add-bg text-diff-add-text hover:bg-success/15"
-                          : "bg-diff-del-bg text-diff-del-text line-through hover:bg-destructive/15"
+                          ? "bg-diff-add-bg text-diff-add-text hover:bg-success/20"
+                          : "bg-diff-del-bg text-diff-del-text line-through hover:bg-destructive/20"
                       }
                     >
                       <td className="w-10 select-none border-border/50 border-r px-2 py-0.5 text-right text-[10px] text-muted-foreground">

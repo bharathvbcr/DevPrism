@@ -245,17 +245,31 @@ export function ApprovalModal({
           </div>
         </div>
 
-        <DialogFooter className="gap-2 sm:gap-0">
-          <Button
-            variant="outline"
-            size="sm"
-            onClick={handleReject}
-            disabled={submitting}
-            className="text-destructive-text hover:bg-destructive/10 hover:text-destructive-text"
-          >
-            <XCircleIcon className="mr-1.5 size-3.5" />
-            Reject / Fallback
-          </Button>
+        <DialogFooter className="gap-2 sm:justify-between">
+          {onCancelRun ? (
+            <Button
+              type="button"
+              variant="ghost"
+              size="sm"
+              onClick={handleCancelRun}
+              disabled={submitting || cancelling}
+              className="text-destructive-text hover:bg-destructive/10 hover:text-destructive-text"
+            >
+              {cancelling ? (
+                <>
+                  <Loader2Icon className="mr-1.5 size-3.5 animate-spin" />
+                  Cancelling...
+                </>
+              ) : (
+                <>
+                  <BanIcon className="mr-1.5 size-3.5" />
+                  Cancel Run
+                </>
+              )}
+            </Button>
+          ) : (
+            <span />
+          )}
 
           <div className="flex items-center gap-2">
             <Button
@@ -264,7 +278,7 @@ export function ApprovalModal({
               size="sm"
               onClick={handleReject}
               disabled={submitting || cancelling}
-              className="text-destructive hover:bg-destructive/10 hover:text-destructive"
+              className="text-destructive-text hover:bg-destructive/10 hover:text-destructive-text"
             >
               <XCircleIcon className="mr-1.5 size-3.5" />
               Skip Suggestion

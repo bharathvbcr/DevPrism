@@ -71,7 +71,12 @@ describe("triggerForwardSync", () => {
     const ok = await triggerForwardSync();
 
     expect(ok).toBe(true);
-    expect(invoke).toHaveBeenCalledTimes(1);
+    // The document store also mirrors dirty/conflict counts to Rust
+    // (set_unsaved_state); only the sync request itself is counted here.
+    const syncCalls = vi
+      .mocked(invoke)
+      .mock.calls.filter(([cmd]) => String(cmd).includes("sync"));
+    expect(syncCalls).toHaveLength(1);
     expect(invoke).toHaveBeenCalledWith("typst_sync_forward", {
       projectDir: "/proj",
       mainFile: "main.typ",

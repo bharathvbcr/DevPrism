@@ -19,6 +19,7 @@ export interface FsProjectFile {
   absolutePath: string;
   type: ProjectFileType;
   fileSize: number;
+  mtimeMs?: number;
 }
 
 /** Files larger than this (1 MB) are not auto-loaded into memory during project open. */

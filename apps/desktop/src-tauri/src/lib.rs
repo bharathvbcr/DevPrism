@@ -7,6 +7,7 @@ mod agent_process;
 mod anthropic_proxy;
 #[cfg(target_os = "macos")]
 pub mod app_nap;
+pub mod atomic_write;
 mod career_db;
 pub mod career_match;
 pub mod career_typst;
@@ -416,6 +417,7 @@ mod project_scan {
         pub absolute_path: String,
         pub r#type: &'static str,
         pub file_size: u64,
+        pub mtime_ms: u64,
     }
 
     #[derive(serde::Serialize)]
@@ -520,11 +522,13 @@ mod project_scan {
                 } else {
                     0
                 };
+                let mtime_ms = super::modified_ms(&entry_path);
                 files.push(ScannedFile {
                     relative_path,
                     absolute_path: entry_path.to_string_lossy().into_owned(),
                     r#type,
                     file_size,
+                    mtime_ms,
                 });
             }
         }
@@ -614,9 +618,92 @@ mod project_scan {
             // Depth-first walk with per-directory name sorting.
             assert_eq!(paths, ["chapters/intro.tex", "main.tex"]);
             assert_eq!(folders, ["chapters"]);
+            assert!(files.iter().all(|f| f.mtime_ms > 0));
 
             std::fs::remove_dir_all(&tmp).ok();
         }
+    }
+}
+
+pub mod close_guard {
+    #[derive(Debug, Default, Clone, Copy, PartialEq, Eq, serde::Serialize)]
+    #[serde(rename_all = "camelCase")]
+    pub struct UnsavedCounts {
+        pub dirty_count: usize,
+        pub conflict_count: usize,
+    }
+
+    #[derive(Debug, Default)]
+    struct UnsavedInner {
+        dirty_count: usize,
+        conflict_count: usize,
+        allow_close: bool,
+    }
+
+    /// Tracks unsaved and conflicted buffer counts reported by the frontend so
+    /// `WindowEvent::CloseRequested` can intercept native OS closes without racing
+    /// the webview.
+    #[derive(Default)]
+    pub struct UnsavedState {
+        inner: std::sync::Mutex<UnsavedInner>,
+    }
+
+    impl UnsavedState {
+        pub fn set_counts(&self, dirty_count: usize, conflict_count: usize) {
+            if let Ok(mut guard) = self.inner.lock() {
+                guard.dirty_count = dirty_count;
+                guard.conflict_count = conflict_count;
+                if dirty_count > 0 || conflict_count > 0 {
+                    guard.allow_close = false;
+                }
+            }
+        }
+
+        pub fn snapshot(&self) -> UnsavedCounts {
+            self.inner
+                .lock()
+                .map(|guard| UnsavedCounts {
+                    dirty_count: guard.dirty_count,
+                    conflict_count: guard.conflict_count,
+                })
+                .unwrap_or_default()
+        }
+
+        pub fn should_prevent_close(&self) -> bool {
+            self.inner
+                .lock()
+                .map(|guard| {
+                    !guard.allow_close && (guard.dirty_count > 0 || guard.conflict_count > 0)
+                })
+                .unwrap_or(false)
+        }
+
+        pub fn mark_allow_close(&self) {
+            if let Ok(mut guard) = self.inner.lock() {
+                guard.allow_close = true;
+            }
+        }
+    }
+
+    #[tauri::command]
+    pub fn set_unsaved_state(
+        state: tauri::State<'_, UnsavedState>,
+        dirty_count: usize,
+        conflict_count: usize,
+    ) -> Result<(), String> {
+        state.set_counts(dirty_count, conflict_count);
+        Ok(())
+    }
+
+    #[tauri::command]
+    pub fn confirm_window_close(
+        window: tauri::WebviewWindow,
+        state: tauri::State<'_, UnsavedState>,
+    ) -> Result<(), String> {
+        state.mark_allow_close();
+        window
+            .close()
+            .map_err(|e| format!("Failed to close window: {e}"))
     }
 }
 
@@ -645,7 +732,7 @@ struct ProjectCandidate {
     has_main_tex: bool,
 }
 
-fn modified_ms(path: &Path) -> u64 {
+pub(crate) fn modified_ms(path: &Path) -> u64 {
     std::fs::metadata(path)
         .and_then(|metadata| metadata.modified())
         .ok()
@@ -1043,6 +1130,9 @@ pub fn command_handler() -> impl Fn(tauri::ipc::Invoke<tauri::Wry>) -> bool + Se
         comments::comments_stop_watcher,
         get_system_info,
         open_debug_window,
+        atomic_write::write_file_if_unmodified,
+        close_guard::set_unsaved_state,
+        close_guard::confirm_window_close,
     ]
 }
 
@@ -1065,6 +1155,7 @@ pub fn run() {
         .manage(comments::CommentsWatcherState::default())
         .manage(project_watcher::ProjectWatcherState::default())
         .manage(project_search::ProjectOutlineIndexState::default())
+        .manage(close_guard::UnsavedState::default())
         .manage(career_db::CareerDbState::default())
         .manage(mcp::McpServerState::new(career_db::CareerDbState::default()))
         .setup(|app| {
@@ -1152,6 +1243,20 @@ pub fn run() {
                 }
             }
             tauri::RunEvent::WindowEvent {
+                ref label,
+                event: tauri::WindowEvent::CloseRequested { api, .. },
+                ..
+            } => {
+                let unsaved = app_handle.state::<close_guard::UnsavedState>();
+                if unsaved.should_prevent_close() {
+                    api.prevent_close();
+                    if let Some(window) = app_handle.get_webview_window(label) {
+                        let counts = unsaved.snapshot();
+                        let _ = window.emit("window-close-requested", counts);
+                    }
+                }
+            }
+            tauri::RunEvent::WindowEvent {
                 label,
                 event: tauri::WindowEvent::Destroyed,
                 ..
@@ -1170,7 +1275,17 @@ pub fn run() {
                     app_handle.exit(0);
                 }
             }
-            tauri::RunEvent::ExitRequested { .. } => {
+            tauri::RunEvent::ExitRequested { api, code, .. } => {
+                let unsaved = app_handle.state::<close_guard::UnsavedState>();
+                if code.is_none() && unsaved.should_prevent_close() {
+                    api.prevent_exit();
+                    if let Some(window) = app_handle.get_webview_window("main") {
+                        let counts = unsaved.snapshot();
+                        let _ = window.emit("window-close-requested", counts);
+                    }
+                    return;
+                }
+
                 // Stop active project filesystem watcher
                 let watcher_state = app_handle.state::<project_watcher::ProjectWatcherState>();
                 watcher_state.stop();
@@ -1209,5 +1324,32 @@ mod editor_target_tests {
                 "'{bad}' must be refused at the seam, got: {err}"
             );
         }
+    }
+
+    #[test]
+    fn unsaved_state_guards_close_until_confirmed_or_clean() {
+        let state = close_guard::UnsavedState::default();
+        assert!(!state.should_prevent_close());
+
+        state.set_counts(2, 0);
+        assert!(state.should_prevent_close());
+        assert_eq!(
+            state.snapshot(),
+            close_guard::UnsavedCounts {
+                dirty_count: 2,
+                conflict_count: 0,
+            }
+        );
+
+        state.mark_allow_close();
+        assert!(!state.should_prevent_close());
+
+        // New edits re-arm the close guard.
+        state.set_counts(0, 1);
+        assert!(state.should_prevent_close());
+
+        // Clearing both counts disarms the guard.
+        state.set_counts(0, 0);
+        assert!(!state.should_prevent_close());
     }
 }

@@ -50,11 +50,9 @@ export const TAILWIND_COLOR_TOKENS = [
   "destructive",
   "destructive-foreground",
   "destructive-text",
-  "destructive-tint-foreground",
   "warning",
   "warning-foreground",
   "warning-text",
-  "warning-tint-foreground",
   "success",
   "success-foreground",
   "success-text",
@@ -202,11 +200,9 @@ export const LIGHT_TOKENS: TokenMap = {
   destructive: "oklch(0.52 0.21 25)",
   "destructive-foreground": "oklch(0.99 0.01 25)",
   "destructive-text": "oklch(0.48 0.21 27)",
-  "destructive-tint-foreground": "oklch(0.48 0.21 27)",
   warning: "oklch(0.68 0.15 70)",
   "warning-foreground": "oklch(0.2 0.04 70)",
   "warning-text": "oklch(0.44 0.13 68)",
-  "warning-tint-foreground": "oklch(0.44 0.13 68)",
   success: "oklch(0.47 0.14 155)",
   "success-foreground": "oklch(0.99 0.01 155)",
   "success-text": "oklch(0.44 0.12 160)",
@@ -348,11 +344,9 @@ export const DARK_TOKENS: TokenMap = {
   destructive: "oklch(0.71 0.18 22)",
   "destructive-foreground": "oklch(0.18 0.04 22)",
   "destructive-text": "oklch(0.75 0.17 22)",
-  "destructive-tint-foreground": "oklch(0.75 0.17 22)",
   warning: "oklch(0.82 0.15 82)",
   "warning-foreground": "oklch(0.2 0.04 80)",
   "warning-text": "oklch(0.85 0.14 82)",
-  "warning-tint-foreground": "oklch(0.85 0.14 82)",
   success: "oklch(0.76 0.15 160)",
   "success-foreground": "oklch(0.18 0.04 160)",
   "success-text": "oklch(0.78 0.14 162)",
@@ -770,6 +764,14 @@ export const HIGH_CONTRAST_LIGHT_OVERRIDES: Partial<TokenMap> = {
   "diff-remove-highlight": "oklch(0.84 0.095 22)",
   "diff-remove-foreground": "oklch(0.3 0.16 22)",
   "diff-change-bg": "oklch(0.93 0.05 80)",
+  // Status and diff borders (ported from main's high-contrast block)
+  "info-border": "oklch(0.42 0.18 255 / 75%)",
+  "success-border": "oklch(0.44 0.14 160 / 75%)",
+  "warning-border": "oklch(0.48 0.14 68 / 75%)",
+  "destructive-border": "oklch(0.48 0.21 27 / 75%)",
+  "diff-add-border": "oklch(0.39 0.12 155 / 75%)",
+  "diff-del-border": "oklch(0.44 0.18 25 / 75%)",
+  "diff-word-border": "oklch(0.44 0.13 68 / 75%)",
 };
 
 export const HIGH_CONTRAST_DARK_OVERRIDES: Partial<TokenMap> = {
@@ -782,6 +784,14 @@ export const HIGH_CONTRAST_DARK_OVERRIDES: Partial<TokenMap> = {
   "diff-remove-highlight": "oklch(0.36 0.11 22)",
   "diff-remove-foreground": "oklch(0.94 0.09 22)",
   "diff-change-bg": "oklch(0.29 0.06 80)",
+  // Status and diff borders (ported from main's high-contrast block)
+  "info-border": "oklch(0.78 0.14 250 / 75%)",
+  "success-border": "oklch(0.78 0.14 162 / 75%)",
+  "warning-border": "oklch(0.85 0.14 82 / 75%)",
+  "destructive-border": "oklch(0.75 0.17 22 / 75%)",
+  "diff-add-border": "oklch(0.82 0.13 162 / 75%)",
+  "diff-del-border": "oklch(0.8 0.14 22 / 75%)",
+  "diff-word-border": "oklch(0.85 0.14 82 / 75%)",
 };
 
 export const THEME_CSS_START_MARKER =

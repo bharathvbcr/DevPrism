@@ -46,6 +46,12 @@ function parseOklchToSrgb(raw: string): Srgb {
   };
 }
 
+function parseOklchAlpha(raw: string): number {
+  const match = raw.trim().match(/\/\s*([0-9.]+)(%?)\s*\)$/);
+  if (!match) return 1;
+  return match[2] === "%" ? Number(match[1]) / 100 : Number(match[1]);
+}
+
 function clamp01(value: number): number {
   return Math.min(1, Math.max(0, value));
 }
@@ -123,6 +129,15 @@ describe("status color tokens WCAG 2.1 contrast", () => {
       "--color-success": "var(--success)",
       "--color-success-foreground": "var(--success-foreground)",
       "--color-success-text": "var(--success-text)",
+      "--color-info": "var(--info)",
+      "--color-info-foreground": "var(--info-foreground)",
+      "--color-info-text": "var(--info-text)",
+      "--color-diff-word-bg": "var(--diff-word-bg)",
+      "--color-diff-word-text": "var(--diff-word-text)",
+      "--color-diff-add-bg": "var(--diff-add-bg)",
+      "--color-diff-add-text": "var(--diff-add-text)",
+      "--color-diff-del-bg": "var(--diff-del-bg)",
+      "--color-diff-del-text": "var(--diff-del-text)",
     };
 
     for (const [themeVar, expectedValue] of Object.entries(requiredMappings)) {
@@ -145,6 +160,15 @@ describe("status color tokens WCAG 2.1 contrast", () => {
       "--success",
       "--success-foreground",
       "--success-text",
+      "--info",
+      "--info-foreground",
+      "--info-text",
+      "--diff-word-bg",
+      "--diff-word-text",
+      "--diff-add-bg",
+      "--diff-add-text",
+      "--diff-del-bg",
+      "--diff-del-text",
     ];
 
     for (const token of statusVars) {
@@ -153,7 +177,7 @@ describe("status color tokens WCAG 2.1 contrast", () => {
     }
   });
 
-  it("meets WCAG AA (>= 4.5:1) for solid destructive and warning --*-foreground pairs", () => {
+  it("meets WCAG AA (>= 4.5:1) for solid destructive, warning, success, and info --*-foreground pairs", () => {
     const solidPairs: Array<{
       theme: "light" | "dark";
       tokens: Record<string, string>;
@@ -176,6 +200,20 @@ describe("status color tokens WCAG 2.1 contrast", () => {
         minRatio: 4.5,
       },
       {
+        theme: "light",
+        tokens: lightTokens,
+        bg: "--success",
+        fg: "--success-foreground",
+        minRatio: 4.5,
+      },
+      {
+        theme: "light",
+        tokens: lightTokens,
+        bg: "--info",
+        fg: "--info-foreground",
+        minRatio: 4.5,
+      },
+      {
         theme: "dark",
         tokens: darkTokens,
         bg: "--warning",
@@ -194,6 +232,13 @@ describe("status color tokens WCAG 2.1 contrast", () => {
         tokens: darkTokens,
         bg: "--success",
         fg: "--success-foreground",
+        minRatio: 4.5,
+      },
+      {
+        theme: "dark",
+        tokens: darkTokens,
+        bg: "--info",
+        fg: "--info-foreground",
         minRatio: 4.5,
       },
     ];
@@ -278,6 +323,24 @@ describe("status color tokens WCAG 2.1 contrast", () => {
         backdropToken: "--background",
         minRatio: 5.5,
       },
+      {
+        theme: "light",
+        tokens: lightTokens,
+        tintToken: "--info",
+        tintAlpha: 0.1,
+        textToken: "--info-text",
+        backdropToken: "--background",
+        minRatio: 5.5,
+      },
+      {
+        theme: "light",
+        tokens: lightTokens,
+        tintToken: "--info",
+        tintAlpha: 0.15,
+        textToken: "--info-text",
+        backdropToken: "--card",
+        minRatio: 5.5,
+      },
       // Dark mode over --card (higher luminance than --background, stricter test)
       {
         theme: "dark",
@@ -342,6 +405,24 @@ describe("status color tokens WCAG 2.1 contrast", () => {
         tintToken: "--success",
         tintAlpha: 0.15,
         textToken: "--success-text",
+        backdropToken: "--card",
+        minRatio: 5.5,
+      },
+      {
+        theme: "dark",
+        tokens: darkTokens,
+        tintToken: "--info",
+        tintAlpha: 0.1,
+        textToken: "--info-text",
+        backdropToken: "--card",
+        minRatio: 5.5,
+      },
+      {
+        theme: "dark",
+        tokens: darkTokens,
+        tintToken: "--info",
+        tintAlpha: 0.15,
+        textToken: "--info-text",
         backdropToken: "--card",
         minRatio: 5.5,
       },
@@ -462,6 +543,55 @@ describe("status color tokens WCAG 2.1 contrast", () => {
         warningRatio,
         `${theme} --muted-foreground on --warning/10 over --background (${warningRatio.toFixed(2)}:1)`,
       ).toBeGreaterThanOrEqual(4.5);
+    }
+  });
+
+  it("meets WCAG AA (>= 4.5:1) for --diff-* text and background pairs in Light and Dark modes", () => {
+    const diffPairs = [
+      { bg: "--diff-add-bg", fg: "--diff-add-text" },
+      { bg: "--diff-del-bg", fg: "--diff-del-text" },
+      { bg: "--diff-word-bg", fg: "--diff-word-text" },
+    ] as const;
+
+    for (const [theme, tokens, backdropToken] of [
+      ["light", lightTokens, "--background"],
+      ["light", lightTokens, "--card"],
+      ["dark", darkTokens, "--card"],
+    ] as const) {
+      const backdrop = parseOklchToSrgb(tokens[backdropToken]);
+      for (const { bg, fg } of diffPairs) {
+        const bgAlpha = parseOklchAlpha(tokens[bg]);
+        const surface = compositeOver(
+          parseOklchToSrgb(tokens[bg]),
+          bgAlpha,
+          backdrop,
+        );
+        const textColor = parseOklchToSrgb(tokens[fg]);
+        const ratio = contrastRatio(textColor, surface);
+        expect(
+          ratio,
+          `${theme} ${fg} on ${bg} over ${backdropToken} (${ratio.toFixed(2)}:1)`,
+        ).toBeGreaterThanOrEqual(4.5);
+      }
+    }
+  });
+
+  it("defines prefers-contrast: more overrides for diff and status borders", () => {
+    const mediaMatch = globalsCss.match(
+      /@media\s*\(\s*prefers-contrast\s*:\s*more\s*\)\s*\{([\s\S]*?)\n\}/,
+    );
+    expect(mediaMatch).not.toBeNull();
+    const block = mediaMatch?.[1] ?? "";
+    for (const token of [
+      "--info-border",
+      "--success-border",
+      "--warning-border",
+      "--destructive-border",
+      "--diff-add-border",
+      "--diff-del-border",
+      "--diff-word-border",
+    ]) {
+      expect(block).toContain(token);
     }
   });
 });

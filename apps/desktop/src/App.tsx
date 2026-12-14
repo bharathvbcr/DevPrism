@@ -42,6 +42,7 @@ import { getCurrentWindow } from "@tauri-apps/api/window";
 import { TooltipProvider } from "@/components/ui/tooltip";
 import { useUvSetupStore } from "@/stores/uv-setup-store";
 import { ErrorFallback } from "@/components/error-fallback";
+import { ScopedErrorBoundary } from "@/components/scoped-error-boundary";
 import { createLogger } from "@/lib/debug/logger";
 import { EnvironmentOnboarding } from "@/components/environment-onboarding";
 import {
@@ -325,9 +326,24 @@ function WorkspaceWithClaude() {
   }, [initialized]);
 
   return (
-    <Suspense fallback={<div className="h-full w-full bg-background" />}>
-      <WorkspaceLayout />
-    </Suspense>
+    <ScopedErrorBoundary
+      scope="workspace-route"
+      variant="route"
+      title="Workspace couldn't load"
+      description="Something went wrong while loading this workspace. Your saved files are unaffected."
+      resetKeys={[projectRoot]}
+      secondaryAction={{
+        label: "Back to projects",
+        onClick: (reset) => {
+          useDocumentStore.getState().closeProject();
+          reset();
+        },
+      }}
+    >
+      <Suspense fallback={<div className="h-full w-full bg-background" />}>
+        <WorkspaceLayout />
+      </Suspense>
+    </ScopedErrorBoundary>
   );
 }
 
@@ -486,7 +502,16 @@ export function App({ onReady }: { onReady?: () => void }) {
   }, []);
 
   return (
-    <ErrorBoundary FallbackComponent={ErrorFallback}>
+    <ErrorBoundary
+      FallbackComponent={ErrorFallback}
+      onError={(error, info) => {
+        log.error("Unhandled root render error", {
+          message: error instanceof Error ? error.message : String(error),
+          stack: error instanceof Error ? error.stack : undefined,
+          componentStack: info.componentStack ?? undefined,
+        });
+      }}
+    >
       <ThemeProvider
         attribute="class"
         defaultTheme="system"
@@ -506,11 +531,26 @@ export function App({ onReady }: { onReady?: () => void }) {
             />
             <div className="min-h-0 flex-1">
               {careerOpen ? (
-                <Suspense
-                  fallback={<div className="h-full w-full bg-background" />}
+                <ScopedErrorBoundary
+                  scope="career-route"
+                  variant="route"
+                  title="Career view couldn't load"
+                  description="Something went wrong while opening Career. You can try again or return to your projects."
+                  resetKeys={[careerOpen]}
+                  secondaryAction={{
+                    label: "Back to projects",
+                    onClick: (reset) => {
+                      useCareerStore.getState().closeCareer();
+                      reset();
+                    },
+                  }}
                 >
-                  <CareerView />
-                </Suspense>
+                  <Suspense
+                    fallback={<div className="h-full w-full bg-background" />}
+                  >
+                    <CareerView />
+                  </Suspense>
+                </ScopedErrorBoundary>
               ) : projectRoot ? (
                 <WorkspaceWithClaude />
               ) : (

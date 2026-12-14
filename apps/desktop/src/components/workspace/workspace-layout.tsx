@@ -24,6 +24,7 @@ import {
   OPEN_SIDEBAR_SECTION_EVENT,
 } from "@/components/command-palette";
 import { ClaudeChatDrawer } from "@/components/claude-chat/claude-chat-drawer";
+import { ScopedErrorBoundary } from "@/components/scoped-error-boundary";
 import { EditorTabStrip } from "./editor-tab-strip";
 import { ProblemsDock } from "./problems-dock";
 import { ReplacePreviewDrawer } from "./replace-preview-drawer";
@@ -95,12 +96,14 @@ export function WorkspaceLayout() {
     const source = (ownerRoot ?? projectRoot)?.replace(/[\\/]+$/, "");
     return source?.split(/[/\\]/).pop() || "Workspace";
   }, [ownerRoot, projectRoot]);
+  const activeFileId = useDocumentStore((s) => s.activeFileId);
   // Rich (Word-like) editing applies to .tex files only.
   const activeIsTex = useDocumentStore((s) => {
     const f = s.files.find((file) => file.id === s.activeFileId);
     return f?.type === "tex";
   });
   const editorViewMode = useEditorViewModeStore((s) => s.mode);
+  const setEditorViewMode = useEditorViewModeStore((s) => s.setMode);
   const compileError = useDocumentStore((s) => s.compileError);
   const aiCompileAssist = useSettingsStore((s) => s.aiCompileAssist);
   const agentBackend = useSettingsStore((s) => s.agentBackend);
@@ -718,13 +721,22 @@ export function WorkspaceLayout() {
                 data-workspace-pane="sidebar"
                 className="h-full min-h-0 overflow-hidden"
               >
-                <Sidebar
-                  collapsed={sidebarCollapsed}
-                  onToggleCollapsed={toggleSidebarCollapsed}
-                  section={effectiveActiveSection}
-                  onSectionChange={handleSectionChange}
-                  layoutControls={layoutControls}
-                />
+                <ScopedErrorBoundary
+                  scope="workspace-sidebar"
+                  variant="pane"
+                  title="Sidebar couldn't load"
+                  description="The sidebar ran into an unexpected problem. Your other panes remain active."
+                  retryLabel="Retry pane"
+                  resetKeys={[effectiveActiveSection]}
+                >
+                  <Sidebar
+                    collapsed={sidebarCollapsed}
+                    onToggleCollapsed={toggleSidebarCollapsed}
+                    section={effectiveActiveSection}
+                    onSectionChange={handleSectionChange}
+                    layoutControls={layoutControls}
+                  />
+                </ScopedErrorBoundary>
               </aside>
             </Panel>
 
@@ -760,19 +772,39 @@ export function WorkspaceLayout() {
                         data-workspace-pane="editor"
                         className="flex h-full min-h-0 flex-col overflow-hidden"
                       >
-                        <EditorTabStrip />
-                        <div className="relative min-h-0 flex-1 overflow-hidden">
-                          {editorViewMode === "rich" && activeIsTex ? (
-                            <RichLatexEditor />
-                          ) : (
-                            <LatexEditor />
-                          )}
-                        </div>
-                        <ReplacePreviewDrawer />
-                        <ProblemsDock
-                          isOpen={problemsDockOpen}
-                          onToggle={() => setProblemsDockOpen(false)}
-                        />
+                        <ScopedErrorBoundary
+                          scope="workspace-editor"
+                          variant="pane"
+                          title="Editor couldn't load"
+                          description="The editor ran into an unexpected problem. Your other panes remain active."
+                          retryLabel="Retry pane"
+                          resetKeys={[activeFileId, editorViewMode]}
+                          secondaryAction={
+                            editorViewMode === "rich"
+                              ? {
+                                  label: "Switch to source editor",
+                                  onClick: (reset) => {
+                                    setEditorViewMode("source");
+                                    reset();
+                                  },
+                                }
+                              : undefined
+                          }
+                        >
+                          <EditorTabStrip />
+                          <div className="relative min-h-0 flex-1 overflow-hidden">
+                            {editorViewMode === "rich" && activeIsTex ? (
+                              <RichLatexEditor />
+                            ) : (
+                              <LatexEditor />
+                            )}
+                          </div>
+                          <ReplacePreviewDrawer />
+                          <ProblemsDock
+                            isOpen={problemsDockOpen}
+                            onToggle={() => setProblemsDockOpen(false)}
+                          />
+                        </ScopedErrorBoundary>
                       </div>
                     </Panel>
                   )}
@@ -792,7 +824,25 @@ export function WorkspaceLayout() {
                           data-workspace-pane="assistant"
                           className="h-full min-h-0"
                         >
-                          <ClaudeChatDrawer isDocked onClose={closeAssistant} />
+                          <ScopedErrorBoundary
+                            scope="workspace-assistant"
+                            variant="pane"
+                            title="Assistant couldn't load"
+                            description="The assistant pane ran into an unexpected problem. You can retry or close it."
+                            retryLabel="Retry pane"
+                            secondaryAction={{
+                              label: "Close assistant",
+                              onClick: (reset) => {
+                                closeAssistant();
+                                reset();
+                              },
+                            }}
+                          >
+                            <ClaudeChatDrawer
+                              isDocked
+                              onClose={closeAssistant}
+                            />
+                          </ScopedErrorBoundary>
                         </div>
                       </Panel>
                     </>
@@ -824,7 +874,16 @@ export function WorkspaceLayout() {
                         data-workspace-pane="preview"
                         className="h-full min-h-0"
                       >
-                        <ArtifactPreview />
+                        <ScopedErrorBoundary
+                          scope="workspace-preview"
+                          variant="pane"
+                          title="Preview couldn't load"
+                          description="The document preview ran into an unexpected problem. Your editor remains active."
+                          retryLabel="Retry pane"
+                          resetKeys={[activeFileId]}
+                        >
+                          <ArtifactPreview />
+                        </ScopedErrorBoundary>
                       </div>
                     </Panel>
                   )}

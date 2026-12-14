@@ -160,6 +160,7 @@ import {
   type AutoCompileScheduler,
 } from "@/lib/auto-compile";
 import { ErrorBoundary } from "react-error-boundary";
+import { ErrorTechnicalDetails } from "@/components/error-technical-details";
 import {
   SelectionToolbar,
   type ToolbarAction,
@@ -1803,14 +1804,50 @@ export function PdfPreview() {
     }
     if (pdfError) {
       return (
-        <div className="flex flex-1 flex-col items-center justify-center bg-muted/30 p-8">
-          <AlertCircleIcon className="mb-4 size-12 text-destructive-text" />
-          <h2 className="mb-2 font-medium text-destructive-text text-lg">
-            PDF Load Error
-          </h2>
-          <p className="max-w-md text-center text-muted-foreground text-sm">
-            {pdfError}
-          </p>
+        <div
+          role="alert"
+          className="flex flex-1 flex-col items-center justify-center bg-muted/30 p-8"
+        >
+          <div className="flex w-full max-w-md flex-col items-center gap-4 rounded-lg border border-border bg-card p-6 text-center text-card-foreground shadow-sm">
+            <AlertCircleIcon className="size-10 text-destructive-text" />
+            <div className="space-y-1">
+              <h2 className="font-semibold text-base text-foreground">
+                PDF Load Error
+              </h2>
+              <p className="text-muted-foreground text-xs leading-relaxed">
+                We couldn&apos;t display the compiled PDF. You can retry
+                compiling or dismiss this message to keep working.
+              </p>
+            </div>
+            <div className="flex flex-wrap items-center justify-center gap-2">
+              <Button
+                type="button"
+                size="sm"
+                className="gap-1.5"
+                onClick={() => {
+                  setPdfError(null);
+                  void handleCompile(true);
+                }}
+              >
+                <RefreshCwIcon className="size-3.5" />
+                Retry compile
+              </Button>
+              <Button
+                type="button"
+                variant="outline"
+                size="sm"
+                onClick={() => setPdfError(null)}
+              >
+                Dismiss
+              </Button>
+            </div>
+            <ErrorTechnicalDetails
+              error={pdfError}
+              scope="pdf-load"
+              compact
+              className="border-border/60 border-t pt-3 text-left"
+            />
+          </div>
         </div>
       );
     }
@@ -1977,23 +2014,58 @@ export function PdfPreview() {
           return (
             <ErrorBoundary
               key={rootId}
-              fallback={
-                <div className="flex h-full flex-col items-center justify-center gap-3 bg-muted/30 p-8">
-                  <AlertCircleIcon className="size-10 text-destructive-text" />
-                  <p className="text-muted-foreground text-sm">
-                    PDF viewer crashed. Try recompiling.
-                  </p>
-                  <Button
-                    variant="outline"
-                    size="sm"
-                    className="gap-1.5"
-                    onClick={() => handleCompile(true)}
-                  >
-                    <RefreshCwIcon className="size-3.5" />
-                    Recompile
-                  </Button>
+              resetKeys={[rootId, pdfRevision]}
+              onError={(error, info) => {
+                log.error("PDF viewer crashed", {
+                  rootId,
+                  message:
+                    error instanceof Error ? error.message : String(error),
+                  stack: error instanceof Error ? error.stack : undefined,
+                  componentStack: info.componentStack ?? undefined,
+                });
+              }}
+              fallbackRender={({ error, resetErrorBoundary }) => (
+                <div
+                  role="alert"
+                  className={
+                    isActive
+                      ? "absolute inset-0 flex flex-col items-center justify-center bg-muted/30 p-8"
+                      : "pointer-events-none invisible absolute inset-0 flex flex-col items-center justify-center bg-muted/30 p-8"
+                  }
+                >
+                  <div className="flex w-full max-w-md flex-col items-center gap-4 rounded-lg border border-border bg-card p-6 text-center text-card-foreground shadow-sm">
+                    <AlertCircleIcon className="size-10 text-destructive-text" />
+                    <div className="space-y-1">
+                      <h2 className="font-semibold text-base text-foreground">
+                        PDF viewer ran into a problem
+                      </h2>
+                      <p className="text-muted-foreground text-xs leading-relaxed">
+                        The PDF viewer crashed while rendering this document.
+                        Try recompiling to recover.
+                      </p>
+                    </div>
+                    <Button
+                      type="button"
+                      variant="outline"
+                      size="sm"
+                      className="gap-1.5"
+                      onClick={() => {
+                        resetErrorBoundary();
+                        void handleCompile(true);
+                      }}
+                    >
+                      <RefreshCwIcon className="size-3.5" />
+                      Recompile
+                    </Button>
+                    <ErrorTechnicalDetails
+                      error={error}
+                      scope={`pdf-viewer:${rootId}`}
+                      compact
+                      className="border-border/60 border-t pt-3 text-left"
+                    />
+                  </div>
                 </div>
-              }
+              )}
             >
               <div
                 className={

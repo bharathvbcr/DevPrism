@@ -1,30 +1,48 @@
 import type { FallbackProps } from "react-error-boundary";
+import { AlertCircleIcon, RefreshCwIcon } from "lucide-react";
 
+import { ErrorTechnicalDetails } from "@/components/error-technical-details";
 import { Button } from "@/components/ui/button";
 
 export function ErrorFallback({ error, resetErrorBoundary }: FallbackProps) {
   return (
-    <div className="flex h-screen w-screen items-center justify-center bg-background p-8">
-      <div className="w-full max-w-2xl space-y-4">
-        <h1 className="font-bold text-2xl text-destructive-text">
-          Something went wrong
-        </h1>
-        <p className="text-muted-foreground text-sm">
-          An unexpected error occurred. You can try again or reload the app.
-        </p>
+    <div
+      role="alert"
+      className="flex h-screen w-screen items-center justify-center bg-background p-8"
+    >
+      <div className="w-full max-w-xl space-y-5 rounded-lg border border-border bg-card p-6 text-card-foreground shadow-sm">
+        <div className="flex items-start gap-3">
+          <AlertCircleIcon className="mt-0.5 size-6 shrink-0 text-destructive-text" />
+          <div className="space-y-1">
+            <h1 className="font-semibold text-foreground text-xl">
+              Something went wrong
+            </h1>
+            <p className="text-muted-foreground text-sm">
+              DevPrism hit an unexpected problem. Your saved files are safe. You
+              can try recovering or reload the app.
+            </p>
+          </div>
+        </div>
 
-        <pre className="max-h-64 overflow-auto whitespace-pre-wrap rounded-md border bg-muted p-4 text-xs">
-          {error instanceof Error
-            ? `${error.message}${error.stack ? `\n\n${error.stack}` : ""}`
-            : String(error)}
-        </pre>
-
-        <div className="flex gap-2">
-          <Button onClick={resetErrorBoundary}>Try again</Button>
-          <Button variant="outline" onClick={() => window.location.reload()}>
+        <div className="flex flex-wrap gap-2">
+          <Button type="button" onClick={resetErrorBoundary}>
+            <RefreshCwIcon className="size-4" />
+            Try again
+          </Button>
+          <Button
+            type="button"
+            variant="outline"
+            onClick={() => window.location.reload()}
+          >
             Reload
           </Button>
         </div>
+
+        <ErrorTechnicalDetails
+          error={error}
+          scope="app-root"
+          className="border-border/60 border-t pt-3"
+        />
       </div>
     </div>
   );

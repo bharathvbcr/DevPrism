@@ -1524,8 +1524,8 @@ export function ProjectPicker() {
           if (!open) setSpaceDialog(null);
         }}
       >
-        <DialogContent className="sm:max-w-sm">
-          <DialogHeader>
+        <DialogContent className="w-[min(28rem,calc(100vw-2rem))] sm:max-w-none min-[769px]:w-[min(51.25rem,calc(100vw-2rem))]">
+          <DialogHeader className="border-border/60 border-b pb-4">
             <DialogTitle>
               {spaceDialog?.editingId ? "Edit space" : "New space"}
             </DialogTitle>
@@ -1561,215 +1561,230 @@ export function ProjectPicker() {
               }
               setSpaceDialog(null);
             }}
-            className="space-y-4"
+            className="space-y-5"
           >
-            {/* Name */}
-            <div className="space-y-1.5">
-              <div className="flex items-center justify-between">
-                <label
-                  htmlFor="space-name"
-                  className="font-medium text-muted-foreground text-xs"
-                >
-                  Name
-                </label>
-                {canSuggestSpaceMeta && (
-                  <button
-                    type="button"
-                    onClick={handleSuggestSpaceMeta}
-                    disabled={spaceMetaPending}
-                    title={`Suggest a name and description from the ${dialogAssignedProjectNames.length} project${
-                      dialogAssignedProjectNames.length === 1 ? "" : "s"
-                    } in this space`}
-                    className="flex items-center gap-1 rounded-md px-1.5 py-0.5 font-medium text-[11px] text-muted-foreground transition-colors hover:bg-muted/60 hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:opacity-60"
-                  >
-                    {spaceMetaPending ? (
-                      <Loader2Icon className="size-3 animate-spin" />
-                    ) : (
-                      <WandSparklesIcon className="size-3" />
-                    )}
-                    Suggest with AI
-                  </button>
-                )}
-              </div>
-              <input
-                id="space-name"
-                autoFocus
-                value={spaceDialog?.name ?? ""}
-                onChange={(event) => {
-                  setSpaceFieldTouched((prev) => ({ ...prev, name: true }));
-                  setSpaceDialog((prev) =>
-                    prev ? { ...prev, name: event.target.value } : prev,
-                  );
-                }}
-                placeholder="e.g. PhD Papers, Job Applications"
-                className="h-9 w-full rounded-lg border border-input bg-background px-3 text-sm outline-none transition-[color,box-shadow] placeholder:text-muted-foreground focus-visible:border-ring focus-visible:ring-[3px] focus-visible:ring-ring/50"
-              />
-            </div>
-
-            {/* Space type */}
-            <div className="space-y-1.5">
-              <span className="font-medium text-muted-foreground text-xs">
-                Type
-              </span>
-              <div className="grid grid-cols-2 gap-2">
-                {SPACE_KIND_OPTIONS.map((option) => {
-                  const selected = spaceDialog?.kind === option.kind;
-                  return (
-                    <button
-                      key={option.kind}
-                      type="button"
-                      aria-pressed={selected}
-                      onClick={() =>
-                        setSpaceDialog((prev) =>
-                          prev
-                            ? {
-                                ...prev,
-                                kind: option.kind,
-                                icon:
-                                  prev.editingId || prev.icon
-                                    ? prev.icon
-                                    : option.defaultIcon,
-                              }
-                            : prev,
-                        )
-                      }
-                      className={cn(
-                        "rounded-lg border px-3 py-2 text-left transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
-                        selected
-                          ? "border-foreground/40 bg-muted"
-                          : "border-border/60 hover:bg-muted/60",
-                      )}
+            <div className="grid grid-cols-1 gap-5 min-[769px]:grid-cols-2 min-[769px]:gap-7">
+              {/* Left column: Name, Color, Icon, Description */}
+              <div className="space-y-4">
+                {/* Name */}
+                <div className="space-y-1.5">
+                  <div className="flex items-center justify-between">
+                    <label
+                      htmlFor="space-name"
+                      className="font-medium text-muted-foreground text-xs"
                     >
-                      <div className="font-medium text-sm">{option.label}</div>
-                      <p className="mt-0.5 text-[11px] text-muted-foreground leading-snug">
-                        {option.description}
-                      </p>
-                    </button>
-                  );
-                })}
-              </div>
-            </div>
-
-            {/* Color */}
-            <div className="space-y-1.5">
-              <span className="font-medium text-muted-foreground text-xs">
-                Color
-              </span>
-              <div className="flex flex-wrap gap-2">
-                {SPACE_COLORS.map((color) => {
-                  const selected = spaceDialog?.color === color;
-                  return (
-                    <button
-                      key={color}
-                      type="button"
-                      aria-label={`Use color ${color}`}
-                      aria-pressed={selected}
-                      onClick={() =>
-                        setSpaceDialog((prev) =>
-                          prev ? { ...prev, color } : prev,
-                        )
-                      }
-                      style={{ backgroundColor: color }}
-                      className={cn(
-                        "size-6 rounded-full ring-offset-2 ring-offset-background transition-shadow focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
-                        selected && "ring-2 ring-foreground",
-                      )}
-                    />
-                  );
-                })}
-              </div>
-            </div>
-
-            {/* Icon */}
-            <div className="space-y-1.5">
-              <span className="font-medium text-muted-foreground text-xs">
-                Icon
-              </span>
-              <div className="flex flex-wrap gap-1.5">
-                <button
-                  type="button"
-                  aria-label="No icon"
-                  aria-pressed={!spaceDialog?.icon}
-                  title="No icon (colored dot)"
-                  onClick={() =>
-                    setSpaceDialog((prev) =>
-                      prev ? { ...prev, icon: null } : prev,
-                    )
-                  }
-                  className={cn(
-                    "flex size-8 items-center justify-center rounded-md border transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
-                    !spaceDialog?.icon
-                      ? "border-foreground/40 bg-muted"
-                      : "border-border/60 hover:bg-muted/60",
-                  )}
-                >
-                  <span
-                    className="size-2.5 rounded-full"
-                    style={{ backgroundColor: spaceDialog?.color }}
+                      Name
+                    </label>
+                    {canSuggestSpaceMeta && (
+                      <button
+                        type="button"
+                        onClick={handleSuggestSpaceMeta}
+                        disabled={spaceMetaPending}
+                        title={`Suggest a name and description from the ${dialogAssignedProjectNames.length} project${
+                          dialogAssignedProjectNames.length === 1 ? "" : "s"
+                        } in this space`}
+                        className="flex items-center gap-1 rounded-md px-1.5 py-0.5 font-medium text-[11px] text-muted-foreground transition-colors hover:bg-muted/60 hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:opacity-60"
+                      >
+                        {spaceMetaPending ? (
+                          <Loader2Icon className="size-3 animate-spin" />
+                        ) : (
+                          <WandSparklesIcon className="size-3" />
+                        )}
+                        Suggest with AI
+                      </button>
+                    )}
+                  </div>
+                  <input
+                    id="space-name"
+                    autoFocus
+                    value={spaceDialog?.name ?? ""}
+                    onChange={(event) => {
+                      setSpaceFieldTouched((prev) => ({ ...prev, name: true }));
+                      setSpaceDialog((prev) =>
+                        prev ? { ...prev, name: event.target.value } : prev,
+                      );
+                    }}
+                    placeholder="e.g. PhD Papers, Job Applications"
+                    className="h-9 w-full rounded-lg border border-input bg-background px-3 text-sm outline-none transition-[color,box-shadow] placeholder:text-muted-foreground focus-visible:border-ring focus-visible:ring-[3px] focus-visible:ring-ring/50"
                   />
-                </button>
-                {SPACE_ICONS.map(({ key, Icon }) => {
-                  const selected = spaceDialog?.icon === key;
-                  return (
+                </div>
+
+                {/* Color */}
+                <div className="space-y-1.5">
+                  <span className="font-medium text-muted-foreground text-xs">
+                    Color
+                  </span>
+                  <div className="flex flex-wrap gap-2">
+                    {SPACE_COLORS.map((color) => {
+                      const selected = spaceDialog?.color === color;
+                      return (
+                        <button
+                          key={color}
+                          type="button"
+                          aria-label={`Use color ${color}`}
+                          aria-pressed={selected}
+                          onClick={() =>
+                            setSpaceDialog((prev) =>
+                              prev ? { ...prev, color } : prev,
+                            )
+                          }
+                          style={{ backgroundColor: color }}
+                          className={cn(
+                            "size-6 rounded-full ring-offset-2 ring-offset-background transition-shadow focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
+                            selected && "ring-2 ring-foreground",
+                          )}
+                        />
+                      );
+                    })}
+                  </div>
+                </div>
+
+                {/* Icon */}
+                <div className="space-y-1.5">
+                  <span className="font-medium text-muted-foreground text-xs">
+                    Icon
+                  </span>
+                  <div className="grid w-fit grid-cols-6 gap-1.5">
                     <button
-                      key={key}
                       type="button"
-                      aria-label={`Use icon ${key}`}
-                      aria-pressed={selected}
+                      aria-label="No icon"
+                      aria-pressed={!spaceDialog?.icon}
+                      title="No icon (colored dot)"
                       onClick={() =>
                         setSpaceDialog((prev) =>
-                          prev ? { ...prev, icon: key } : prev,
+                          prev ? { ...prev, icon: null } : prev,
                         )
                       }
                       className={cn(
                         "flex size-8 items-center justify-center rounded-md border transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
-                        selected
+                        !spaceDialog?.icon
                           ? "border-foreground/40 bg-muted"
                           : "border-border/60 hover:bg-muted/60",
                       )}
                     >
-                      <Icon
-                        className="size-4"
-                        style={
-                          selected ? { color: spaceDialog?.color } : undefined
-                        }
+                      <span
+                        className="size-2.5 rounded-full"
+                        style={{ backgroundColor: spaceDialog?.color }}
                       />
                     </button>
-                  );
-                })}
+                    {SPACE_ICONS.map(({ key, Icon }) => {
+                      const selected = spaceDialog?.icon === key;
+                      return (
+                        <button
+                          key={key}
+                          type="button"
+                          aria-label={`Use icon ${key}`}
+                          aria-pressed={selected}
+                          onClick={() =>
+                            setSpaceDialog((prev) =>
+                              prev ? { ...prev, icon: key } : prev,
+                            )
+                          }
+                          className={cn(
+                            "flex size-8 items-center justify-center rounded-md border transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
+                            selected
+                              ? "border-foreground/40 bg-muted"
+                              : "border-border/60 hover:bg-muted/60",
+                          )}
+                        >
+                          <Icon
+                            className="size-4"
+                            style={
+                              selected
+                                ? { color: spaceDialog?.color }
+                                : undefined
+                            }
+                          />
+                        </button>
+                      );
+                    })}
+                  </div>
+                </div>
+
+                {/* Description */}
+                <div className="space-y-1.5">
+                  <label
+                    htmlFor="space-description"
+                    className="font-medium text-muted-foreground text-xs"
+                  >
+                    Description{" "}
+                    <span className="font-normal text-muted-foreground">
+                      (optional)
+                    </span>
+                  </label>
+                  <textarea
+                    id="space-description"
+                    rows={3}
+                    value={spaceDialog?.description ?? ""}
+                    onChange={(event) => {
+                      setSpaceFieldTouched((prev) => ({
+                        ...prev,
+                        description: true,
+                      }));
+                      setSpaceDialog((prev) =>
+                        prev
+                          ? { ...prev, description: event.target.value }
+                          : prev,
+                      );
+                    }}
+                    placeholder="What is this space for?"
+                    className="w-full resize-none rounded-lg border border-input bg-background px-3 py-2 text-sm outline-none transition-[color,box-shadow] placeholder:text-muted-foreground focus-visible:border-ring focus-visible:ring-[3px] focus-visible:ring-ring/50"
+                  />
+                </div>
+              </div>
+
+              {/* Right column: Space type */}
+              <div className="space-y-1.5">
+                <span className="font-medium text-muted-foreground text-xs">
+                  Type
+                </span>
+                <div className="grid grid-cols-2 gap-2.5">
+                  {SPACE_KIND_OPTIONS.map((option, index) => {
+                    const selected = spaceDialog?.kind === option.kind;
+                    const spanFullRow =
+                      index === SPACE_KIND_OPTIONS.length - 1 &&
+                      SPACE_KIND_OPTIONS.length % 2 === 1;
+                    return (
+                      <button
+                        key={option.kind}
+                        type="button"
+                        aria-pressed={selected}
+                        onClick={() =>
+                          setSpaceDialog((prev) =>
+                            prev
+                              ? {
+                                  ...prev,
+                                  kind: option.kind,
+                                  icon:
+                                    prev.editingId || prev.icon
+                                      ? prev.icon
+                                      : option.defaultIcon,
+                                }
+                              : prev,
+                          )
+                        }
+                        className={cn(
+                          "rounded-xl border px-3 py-2.5 text-left transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
+                          spanFullRow && "col-span-2",
+                          selected
+                            ? "border-foreground/40 bg-muted"
+                            : "border-border/60 hover:bg-muted/60",
+                        )}
+                      >
+                        <div className="font-medium text-sm">
+                          {option.label}
+                        </div>
+                        <p className="mt-0.5 text-[11px] text-muted-foreground leading-snug">
+                          {option.description}
+                        </p>
+                      </button>
+                    );
+                  })}
+                </div>
               </div>
             </div>
 
-            {/* Description */}
-            <div className="space-y-1.5">
-              <label
-                htmlFor="space-description"
-                className="font-medium text-muted-foreground text-xs"
-              >
-                Description{" "}
-                <span className="font-normal text-muted-foreground">
-                  (optional)
-                </span>
-              </label>
-              <textarea
-                id="space-description"
-                rows={2}
-                value={spaceDialog?.description ?? ""}
-                onChange={(event) => {
-                  setSpaceFieldTouched((prev) => ({
-                    ...prev,
-                    description: true,
-                  }));
-                  setSpaceDialog((prev) =>
-                    prev ? { ...prev, description: event.target.value } : prev,
-                  );
-                }}
-                placeholder="What is this space for?"
-                className="w-full resize-none rounded-lg border border-input bg-background px-3 py-2 text-sm outline-none transition-[color,box-shadow] placeholder:text-muted-foreground focus-visible:border-ring focus-visible:ring-[3px] focus-visible:ring-ring/50"
-              />
-            </div>
-
-            <DialogFooter className="mt-4">
+            <DialogFooter className="border-border/60 border-t pt-4">
               <Button
                 type="button"
                 variant="outline"

@@ -4,6 +4,7 @@ import {
   useCallback,
   useEffect,
   useMemo,
+  useRef,
   useState,
 } from "react";
 import { invoke } from "@tauri-apps/api/core";
@@ -21,6 +22,7 @@ import {
   UserIcon,
   FileTextIcon,
   MonitorIcon,
+  ChevronLeftIcon,
   ChevronRightIcon,
   SunIcon,
   MoonIcon,
@@ -308,6 +310,111 @@ export function SettingsDialog({
     void refreshSettingsOllamaStatus();
   }, [refreshSettingsOllamaStatus, settingsOllamaBaseUrl]);
 
+  const tabsListRef = useRef<HTMLDivElement | null>(null);
+  const tabTriggerRefs = useRef<
+    Partial<Record<SettingsDetailSection, HTMLButtonElement | null>>
+  >({});
+  const [canScrollTabsLeft, setCanScrollTabsLeft] = useState(false);
+  const [canScrollTabsRight, setCanScrollTabsRight] = useState(false);
+
+  const updateTabScrollState = useCallback(() => {
+    const list = tabsListRef.current;
+    if (!list) {
+      setCanScrollTabsLeft(false);
+      setCanScrollTabsRight(false);
+      return;
+    }
+    const maxScrollLeft = Math.max(0, list.scrollWidth - list.clientWidth);
+    setCanScrollTabsLeft(list.scrollLeft > 2);
+    setCanScrollTabsRight(maxScrollLeft - list.scrollLeft > 2);
+  }, []);
+
+  const scrollActiveTabIntoView = useCallback(() => {
+    const list = tabsListRef.current;
+    const activeTab = tabTriggerRefs.current[settingsDetailSection];
+    if (!list || !activeTab) {
+      updateTabScrollState();
+      return;
+    }
+
+    const listRect = list.getBoundingClientRect();
+    const tabRect = activeTab.getBoundingClientRect();
+    const maxScrollLeft = Math.max(0, list.scrollWidth - list.clientWidth);
+
+    if (listRect.width > 0 && tabRect.width > 0 && maxScrollLeft > 0) {
+      const clearance = 36;
+      const visibleLeft = listRect.left + clearance;
+      const visibleRight = listRect.right - clearance;
+      if (tabRect.left < visibleLeft) {
+        const delta = tabRect.left - visibleLeft;
+        list.scrollLeft = Math.max(0, list.scrollLeft + delta);
+      } else if (tabRect.right > visibleRight) {
+        const delta = tabRect.right - visibleRight;
+        list.scrollLeft = Math.min(maxScrollLeft, list.scrollLeft + delta);
+      }
+    } else if (typeof activeTab.scrollIntoView === "function") {
+      activeTab.scrollIntoView({ inline: "nearest", block: "nearest" });
+    }
+
+    updateTabScrollState();
+  }, [settingsDetailSection, updateTabScrollState]);
+
+  const scrollTabsByDirection = useCallback(
+    (direction: -1 | 1) => {
+      const list = tabsListRef.current;
+      if (!list) return;
+      const step = Math.max(160, Math.round(list.clientWidth * 0.6));
+      const delta = direction * step;
+      if (typeof list.scrollBy === "function") {
+        list.scrollBy({ left: delta, behavior: "smooth" });
+      } else {
+        list.scrollLeft = Math.max(
+          0,
+          Math.min(
+            list.scrollWidth - list.clientWidth,
+            list.scrollLeft + delta,
+          ),
+        );
+      }
+      updateTabScrollState();
+    },
+    [updateTabScrollState],
+  );
+
+  useEffect(() => {
+    if (!open || filteredSettingsNav.length === 0) {
+      setCanScrollTabsLeft(false);
+      setCanScrollTabsRight(false);
+      return;
+    }
+
+    const frameId = requestAnimationFrame(() => {
+      scrollActiveTabIntoView();
+    });
+
+    const handleResize = () => {
+      scrollActiveTabIntoView();
+    };
+    window.addEventListener("resize", handleResize);
+
+    const list = tabsListRef.current;
+    const resizeObserver =
+      typeof ResizeObserver !== "undefined" && list
+        ? new ResizeObserver(() => {
+            scrollActiveTabIntoView();
+          })
+        : null;
+    if (resizeObserver && list) {
+      resizeObserver.observe(list);
+    }
+
+    return () => {
+      cancelAnimationFrame(frameId);
+      window.removeEventListener("resize", handleResize);
+      resizeObserver?.disconnect();
+    };
+  }, [open, filteredSettingsNav.length, scrollActiveTabIntoView]);
+
   if (!open) return null;
 
   const selectedOllamaModelMissing =
@@ -332,21 +439,60 @@ export function SettingsDialog({
       >
         <div className="flex flex-col gap-3 border-border/60 border-b pb-4 lg:flex-row lg:items-center lg:justify-between">
           {filteredSettingsNav.length > 0 ? (
-            <TabsList
-              aria-label="Settings sections"
-              className="h-auto max-w-full justify-start gap-0.5 overflow-x-auto rounded-lg border border-border/60 bg-muted/40 p-1"
-            >
-              {filteredSettingsNav.map((item) => (
-                <TabsTrigger
-                  key={item.id}
-                  value={item.id}
-                  className="shrink-0 gap-1.5 px-2.5 py-1.5 text-xs data-[state=active]:border-border/70 data-[state=active]:bg-background"
+            <div className="relative flex min-w-0 max-w-full items-center lg:flex-1">
+              {canScrollTabsLeft && (
+                <div
+                  data-slot="settings-tabs-fade-left"
+                  className="pointer-events-none absolute inset-y-px left-px z-10 flex items-center rounded-l-[7px] bg-gradient-to-r from-background via-background/95 to-transparent pr-4 pl-1"
                 >
-                  <item.icon className="size-3.5 shrink-0" />
-                  <span>{item.label}</span>
-                </TabsTrigger>
-              ))}
-            </TabsList>
+                  <button
+                    type="button"
+                    tabIndex={-1}
+                    aria-label="Scroll settings tabs left"
+                    onClick={() => scrollTabsByDirection(-1)}
+                    className="pointer-events-auto flex size-6 items-center justify-center rounded-md border border-border/70 bg-background text-muted-foreground shadow-xs transition-colors hover:bg-muted hover:text-foreground"
+                  >
+                    <ChevronLeftIcon className="size-3.5" aria-hidden="true" />
+                  </button>
+                </div>
+              )}
+              <TabsList
+                ref={tabsListRef}
+                aria-label="Settings sections"
+                onScroll={updateTabScrollState}
+                className="h-9 max-w-full flex-nowrap justify-start gap-0.5 overflow-x-auto rounded-lg border border-border/60 bg-muted/40 p-1 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden"
+              >
+                {filteredSettingsNav.map((item) => (
+                  <TabsTrigger
+                    key={item.id}
+                    ref={(node) => {
+                      tabTriggerRefs.current[item.id] = node;
+                    }}
+                    value={item.id}
+                    className="shrink-0 gap-1.5 px-2.5 py-1 text-xs data-[state=active]:border-border/70 data-[state=active]:bg-background"
+                  >
+                    <item.icon className="size-3.5 shrink-0" />
+                    <span>{item.label}</span>
+                  </TabsTrigger>
+                ))}
+              </TabsList>
+              {canScrollTabsRight && (
+                <div
+                  data-slot="settings-tabs-fade-right"
+                  className="pointer-events-none absolute inset-y-px right-px z-10 flex items-center rounded-r-[7px] bg-gradient-to-l from-background via-background/95 to-transparent pr-1 pl-4"
+                >
+                  <button
+                    type="button"
+                    tabIndex={-1}
+                    aria-label="Scroll settings tabs right"
+                    onClick={() => scrollTabsByDirection(1)}
+                    className="pointer-events-auto flex size-6 items-center justify-center rounded-md border border-border/70 bg-background text-muted-foreground shadow-xs transition-colors hover:bg-muted hover:text-foreground"
+                  >
+                    <ChevronRightIcon className="size-3.5" aria-hidden="true" />
+                  </button>
+                </div>
+              )}
+            </div>
           ) : (
             <div />
           )}

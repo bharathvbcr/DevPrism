@@ -506,9 +506,12 @@ export function BlockEditor({
               className="space-y-3 rounded-md border border-border/50 bg-muted/20 p-3"
             >
               <div className="flex items-center justify-between gap-2">
-                <span className="text-muted-foreground text-xs">
+                <Label
+                  htmlFor={`${bulletsLabelId}-${bullet.id}-canonical`}
+                  className="font-normal text-muted-foreground text-xs"
+                >
                   Bullet {index + 1}
-                </span>
+                </Label>
                 <div className="flex items-center gap-2">
                   <label className="flex items-center gap-1.5 text-xs">
                     <Checkbox
@@ -539,6 +542,7 @@ export function BlockEditor({
                 </div>
               </div>
               <Textarea
+                id={`${bulletsLabelId}-${bullet.id}-canonical`}
                 value={bullet.canonical}
                 onChange={(e) => {
                   updateBullet(bullet.id, { canonical: e.target.value });
@@ -547,6 +551,7 @@ export function BlockEditor({
                 rows={2}
               />
               <Input
+                aria-label={`Bullet ${index + 1} metrics`}
                 value={bullet.metrics.map((m) => m.value).join(", ")}
                 onChange={(e) => {
                   const metrics = parseCommaList(e.target.value).map(
@@ -738,10 +743,13 @@ export function BlockEditor({
                 className="space-y-2 rounded-md border border-border/40 bg-background/60 p-2.5"
               >
                 <div className="flex items-center justify-between gap-2">
-                  <span className="text-[11px] text-muted-foreground">
+                  <Label
+                    htmlFor={`${factsLabelId}-${fact.id}-text`}
+                    className="font-normal text-[11px] text-muted-foreground"
+                  >
                     Fact {index + 1}
                     {fact.source !== "manual" ? ` · ${fact.source}` : ""}
-                  </span>
+                  </Label>
                   <Button
                     type="button"
                     size="icon"
@@ -759,6 +767,7 @@ export function BlockEditor({
                   </Button>
                 </div>
                 <Textarea
+                  id={`${factsLabelId}-${fact.id}-text`}
                   value={fact.text}
                   onChange={(e) =>
                     updateFact(fact.id, { text: e.target.value })
@@ -768,6 +777,7 @@ export function BlockEditor({
                 />
                 <div className="grid gap-2 sm:grid-cols-2">
                   <Input
+                    aria-label={`Fact ${index + 1} skills`}
                     value={formatCommaList(fact.skills)}
                     onChange={(e) =>
                       updateFact(fact.id, {
@@ -777,6 +787,7 @@ export function BlockEditor({
                     placeholder="Skills (e.g. python, k8s)"
                   />
                   <Input
+                    aria-label={`Fact ${index + 1} metrics`}
                     value={fact.metrics.map((m) => m.value).join(", ")}
                     onChange={(e) =>
                       updateFact(fact.id, {
@@ -868,6 +879,7 @@ function EvidenceRefsEditor({
           </PopoverTrigger>
           <PopoverContent align="end" className="w-80 p-2">
             <Input
+              aria-label="Search knowledge-base chunks"
               value={query}
               onChange={(e) => setQuery(e.target.value)}
               placeholder="Search chunks…"

@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useId, useRef, useState } from "react";
 import {
   SettingsIcon,
   DownloadIcon,
@@ -23,6 +23,7 @@ import { cn } from "@/lib/utils";
 import { Button } from "@/components/ui/button";
 import { Skeleton } from "@/components/ui/skeleton";
 import { Input } from "@/components/ui/input";
+import { Label } from "@/components/ui/label";
 import {
   Dialog,
   DialogContent,
@@ -482,6 +483,7 @@ function SuggestCollection({ collectionNames }: { collectionNames: string[] }) {
         <div className="flex flex-col gap-1 py-0.5">
           <div className="flex items-center gap-1">
             <Input
+              aria-label="Topic or paper title"
               className="h-6 text-xs"
               placeholder="Topic or paper title…"
               value={topic}
@@ -538,6 +540,7 @@ function ZoteroApiKeyDialog({
   onOpenChange: (open: boolean) => void;
 }) {
   const [apiKey, setApiKey] = useState("");
+  const apiKeyId = useId();
   const connect = useZoteroStore((s) => s.connectWithApiKey);
   const isValidating = useZoteroStore((s) => s.isValidating);
   const error = useZoteroStore((s) => s.error);
@@ -559,10 +562,14 @@ function ZoteroApiKeyDialog({
           <DialogTitle>Connect to Zotero</DialogTitle>
         </DialogHeader>
         <div className="space-y-3 py-4">
-          <p className="text-muted-foreground text-sm">
+          <Label
+            htmlFor={apiKeyId}
+            className="font-normal text-muted-foreground text-sm leading-normal"
+          >
             Enter your Zotero API key.
-          </p>
+          </Label>
           <Input
+            id={apiKeyId}
             type="password"
             placeholder="Zotero API Key"
             value={apiKey}

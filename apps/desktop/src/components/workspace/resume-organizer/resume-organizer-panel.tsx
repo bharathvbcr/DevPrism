@@ -132,6 +132,7 @@ export function ResumeOrganizerPanel() {
           <div className="relative min-w-0 flex-1">
             <SearchIcon className="absolute top-1/2 left-2 size-3 -translate-y-1/2 text-muted-foreground" />
             <Input
+              aria-label="Search variants"
               value={searchQuery}
               onChange={(e) => setSearchQuery(e.target.value)}
               placeholder="Search variants..."
@@ -140,7 +141,10 @@ export function ResumeOrganizerPanel() {
           </div>
 
           <Select value={statusFilter} onValueChange={setStatusFilter}>
-            <SelectTrigger className="h-7 w-28 text-[11px]">
+            <SelectTrigger
+              aria-label="Filter variants by status"
+              className="h-7 w-28 text-[11px]"
+            >
               <SelectValue placeholder="Status" />
             </SelectTrigger>
             <SelectContent>

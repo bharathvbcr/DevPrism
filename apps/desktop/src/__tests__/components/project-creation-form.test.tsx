@@ -85,6 +85,31 @@ function makeFormStub(
 }
 
 describe("ProjectCreationForm", () => {
+  it("labels the name and purpose fields and links the name error", () => {
+    const form = makeFormStub({ projectNameError: "Name is required" });
+    render(
+      <ProjectCreationForm
+        form={form}
+        variant="pane"
+        namePlaceholder="e.g., conference-paper"
+        idPrefix="template-preview"
+      />,
+    );
+
+    const nameInput = screen.getByLabelText(/Project name/i);
+    expect(nameInput).toHaveAttribute("placeholder", "e.g., conference-paper");
+    expect(nameInput).toHaveAttribute("aria-invalid", "true");
+    const describedBy = nameInput.getAttribute("aria-describedby");
+    expect(describedBy).toBeTruthy();
+    expect(document.getElementById(describedBy ?? "")).toHaveTextContent(
+      "Name is required",
+    );
+    expect(screen.getByRole("alert")).toHaveTextContent("Name is required");
+    expect(screen.getByLabelText(/What are you writing\?/i).tagName).toBe(
+      "TEXTAREA",
+    );
+  });
+
   it("renders accessible panel attributes and explicit button types in page variant", () => {
     const form = makeFormStub();
     const { container } = render(

@@ -1,4 +1,4 @@
-import { useState, useEffect, useRef } from "react";
+import { useState, useEffect, useId, useRef } from "react";
 import {
   Dialog,
   DialogContent,
@@ -9,6 +9,7 @@ import {
 } from "@/components/ui/dialog";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
+import { Label } from "@/components/ui/label";
 import type { VaniApprovalRequiredPayload } from "./types";
 import {
   ShieldAlertIcon,
@@ -49,6 +50,8 @@ export function ApprovalModal({
     null,
   );
   const submittingRef = useRef<boolean>(false);
+  const writeInId = useId();
+  const reasonId = useId();
 
   useEffect(() => {
     if (approval) {
@@ -220,10 +223,14 @@ export function ApprovalModal({
 
           {/* Optional Write-in override */}
           <div>
-            <span className="block font-medium text-muted-foreground text-xs">
+            <Label
+              htmlFor={writeInId}
+              className="block font-medium text-muted-foreground text-xs leading-normal"
+            >
               Write-in Override (Optional)
-            </span>
+            </Label>
             <Input
+              id={writeInId}
               value={writeIn}
               onChange={(e) => setWriteIn(e.target.value)}
               placeholder="Custom bullet phrasing or modification..."
@@ -233,10 +240,14 @@ export function ApprovalModal({
 
           {/* Reason */}
           <div>
-            <span className="block font-medium text-muted-foreground text-xs">
+            <Label
+              htmlFor={reasonId}
+              className="block font-medium text-muted-foreground text-xs leading-normal"
+            >
               Decision Reason (Optional)
-            </span>
+            </Label>
             <Input
+              id={reasonId}
               value={reason}
               onChange={(e) => setReason(e.target.value)}
               placeholder="e.g. Aligns better with role's primary latency objective"

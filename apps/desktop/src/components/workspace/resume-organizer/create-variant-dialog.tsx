@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useId, useState } from "react";
 import {
   Dialog,
   DialogContent,
@@ -9,6 +9,7 @@ import {
 } from "@/components/ui/dialog";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
+import { Label } from "@/components/ui/label";
 import { Textarea } from "@/components/ui/textarea";
 import {
   Select,
@@ -40,6 +41,12 @@ export function CreateVariantDialog({
   const [status, setStatus] = useState("draft");
   const [jd, setJd] = useState("");
   const [submitting, setSubmitting] = useState(false);
+  const nameId = useId();
+  const companyId = useId();
+  const roleId = useId();
+  const seniorityId = useId();
+  const statusId = useId();
+  const jdId = useId();
 
   const resetForm = () => {
     setName("");
@@ -93,10 +100,14 @@ export function CreateVariantDialog({
 
         <div className="space-y-3 pt-1">
           <div>
-            <span className="block font-medium text-muted-foreground text-xs">
+            <Label
+              htmlFor={nameId}
+              className="block font-medium text-muted-foreground text-xs leading-normal"
+            >
               Variant Name *
-            </span>
+            </Label>
             <Input
+              id={nameId}
               value={name}
               onChange={(e) => setName(e.target.value)}
               placeholder="e.g. Datadog - Staff SRE"
@@ -107,10 +118,14 @@ export function CreateVariantDialog({
 
           <div className="grid grid-cols-2 gap-3">
             <div>
-              <span className="block font-medium text-muted-foreground text-xs">
+              <Label
+                htmlFor={companyId}
+                className="block font-medium text-muted-foreground text-xs leading-normal"
+              >
                 Target Company
-              </span>
+              </Label>
               <Input
+                id={companyId}
                 value={company}
                 onChange={(e) => setCompany(e.target.value)}
                 placeholder="e.g. Datadog"
@@ -118,10 +133,14 @@ export function CreateVariantDialog({
               />
             </div>
             <div>
-              <span className="block font-medium text-muted-foreground text-xs">
+              <Label
+                htmlFor={roleId}
+                className="block font-medium text-muted-foreground text-xs leading-normal"
+              >
                 Target Role
-              </span>
+              </Label>
               <Input
+                id={roleId}
                 value={role}
                 onChange={(e) => setRole(e.target.value)}
                 placeholder="e.g. Staff SRE"
@@ -132,14 +151,17 @@ export function CreateVariantDialog({
 
           <div className="grid grid-cols-2 gap-3">
             <div>
-              <span className="block font-medium text-muted-foreground text-xs">
+              <Label
+                htmlFor={seniorityId}
+                className="block font-medium text-muted-foreground text-xs leading-normal"
+              >
                 Seniority Level
-              </span>
+              </Label>
               <Select
                 value={seniority}
                 onValueChange={(val) => setSeniority(val as SeniorityLevel)}
               >
-                <SelectTrigger className="mt-1 h-8 text-xs">
+                <SelectTrigger id={seniorityId} className="mt-1 h-8 text-xs">
                   <SelectValue placeholder="Select seniority" />
                 </SelectTrigger>
                 <SelectContent>
@@ -152,11 +174,14 @@ export function CreateVariantDialog({
               </Select>
             </div>
             <div>
-              <span className="block font-medium text-muted-foreground text-xs">
+              <Label
+                htmlFor={statusId}
+                className="block font-medium text-muted-foreground text-xs leading-normal"
+              >
                 Initial Status
-              </span>
+              </Label>
               <Select value={status} onValueChange={setStatus}>
-                <SelectTrigger className="mt-1 h-8 text-xs">
+                <SelectTrigger id={statusId} className="mt-1 h-8 text-xs">
                   <SelectValue placeholder="Status" />
                 </SelectTrigger>
                 <SelectContent>
@@ -170,10 +195,14 @@ export function CreateVariantDialog({
           </div>
 
           <div>
-            <span className="block font-medium text-muted-foreground text-xs">
+            <Label
+              htmlFor={jdId}
+              className="block font-medium text-muted-foreground text-xs leading-normal"
+            >
               Target Job Description (Optional)
-            </span>
+            </Label>
             <Textarea
+              id={jdId}
               value={jd}
               onChange={(e) => setJd(e.target.value)}
               placeholder="Paste target job description..."

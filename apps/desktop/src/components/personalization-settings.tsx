@@ -366,6 +366,7 @@ export function PersonalizationSettings({
             <div className="flex gap-2">
               <Input
                 type="text"
+                aria-label="New research interest"
                 className="h-8 flex-1 bg-background/50 text-xs"
                 placeholder="Add new research interest..."
                 value={newInterest}

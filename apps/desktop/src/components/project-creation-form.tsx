@@ -14,6 +14,7 @@ import { Button } from "@/components/ui/button";
 import { InlineBanner } from "@/components/ui/inline-banner";
 import { Textarea } from "@/components/ui/textarea";
 import { Input } from "@/components/ui/input";
+import { Label } from "@/components/ui/label";
 import {
   isStagedBrowserFilePath,
   stagedBrowserFileName,
@@ -47,6 +48,9 @@ export function ProjectCreationForm({
   const isPage = variant === "page";
   const refFilesPanelId = `${idPrefix}-reffiles-panel`;
   const locationPanelId = `${idPrefix}-location-panel`;
+  const projectNameId = `${idPrefix}-project-name`;
+  const projectNameErrorId = `${projectNameId}-error`;
+  const purposeId = `${idPrefix}-purpose`;
 
   const submitSection = (
     <>
@@ -89,20 +93,28 @@ export function ProjectCreationForm({
       {/* Project name */}
       <div className={isPage ? "space-y-2.5" : "space-y-2"}>
         <div>
-          <span className="flex items-center gap-1.5 font-semibold text-sm">
+          <Label
+            htmlFor={projectNameId}
+            className="flex items-center gap-1.5 font-semibold text-sm leading-normal"
+          >
             Project name
             {form.nameSuggesting && (
               <Loader2Icon className="size-3 animate-spin text-muted-foreground" />
             )}
-          </span>
+          </Label>
           <p className="mt-0.5 text-muted-foreground text-xs leading-relaxed">
             This becomes the folder name on disk.
           </p>
         </div>
         <Input
+          id={projectNameId}
           ref={form.projectNameRef}
           placeholder={namePlaceholder}
           value={form.projectName}
+          aria-invalid={form.projectNameError ? true : undefined}
+          aria-describedby={
+            form.projectNameError ? projectNameErrorId : undefined
+          }
           onChange={(e) => form.handleProjectNameChange(e.target.value)}
           onBlur={form.handleProjectNameBlur}
           className={
@@ -112,7 +124,11 @@ export function ProjectCreationForm({
           }
         />
         {form.projectNameError && (
-          <p className="text-destructive-text text-xs">
+          <p
+            id={projectNameErrorId}
+            role="alert"
+            className="text-destructive-text text-xs"
+          >
             {form.projectNameError}
           </p>
         )}
@@ -121,12 +137,18 @@ export function ProjectCreationForm({
       {/* Purpose */}
       <div className={isPage ? "space-y-2.5" : "space-y-2"}>
         <div>
-          <span className="font-semibold text-sm">What are you writing?</span>
+          <Label
+            htmlFor={purposeId}
+            className="block font-semibold text-sm leading-normal"
+          >
+            What are you writing?
+          </Label>
           <p className="mt-0.5 text-muted-foreground text-xs leading-relaxed">
             Describe your document and Claude will generate tailored content.
           </p>
         </div>
         <Textarea
+          id={purposeId}
           ref={form.textareaRef}
           placeholder="e.g., A research paper on transformer architectures for protein structure prediction, targeting NeurIPS 2025..."
           value={form.purpose}

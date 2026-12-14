@@ -38,6 +38,7 @@ import { toast } from "sonner";
 import { InlineBanner } from "@/components/ui/inline-banner";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
+import { Label } from "@/components/ui/label";
 import { Textarea } from "@/components/ui/textarea";
 import {
   Dialog,
@@ -74,6 +75,8 @@ function countTargetWords(text: string): number {
 
 function TargetDescriptionTextarea({
   id,
+  label,
+  labelClassName,
   value,
   onChange,
   placeholder,
@@ -83,6 +86,8 @@ function TargetDescriptionTextarea({
   maxHeightClass = "max-h-[min(28rem,calc(85vh-14rem))]",
 }: {
   id?: string;
+  label: ReactNode;
+  labelClassName?: string;
   value: string;
   onChange: (value: string) => void;
   placeholder: string;
@@ -91,33 +96,43 @@ function TargetDescriptionTextarea({
   onSubmit?: () => void;
   maxHeightClass?: string;
 }) {
+  const generatedId = useId();
+  const textareaId = id ?? generatedId;
   const wordCount = countTargetWords(value);
 
   return (
-    <div className="flex flex-col gap-1">
-      <Textarea
-        id={id}
-        autoFocus={autoFocus}
-        rows={rows}
-        className={cn(
-          "field-sizing-fixed min-h-24 resize-y overflow-y-auto",
-          maxHeightClass,
+    <div className="flex flex-col gap-1.5">
+      <Label
+        htmlFor={textareaId}
+        className={cn("font-medium text-sm leading-normal", labelClassName)}
+      >
+        {label}
+      </Label>
+      <div className="flex flex-col gap-1">
+        <Textarea
+          id={textareaId}
+          autoFocus={autoFocus}
+          rows={rows}
+          className={cn(
+            "field-sizing-fixed min-h-24 resize-y overflow-y-auto",
+            maxHeightClass,
+          )}
+          placeholder={placeholder}
+          value={value}
+          onChange={(e) => onChange(e.target.value)}
+          onKeyDown={(e) => {
+            if (onSubmit && (e.metaKey || e.ctrlKey) && e.key === "Enter") {
+              e.preventDefault();
+              onSubmit();
+            }
+          }}
+        />
+        {wordCount > 0 && (
+          <p className="text-muted-foreground text-xs tabular-nums">
+            {wordCount.toLocaleString()} {wordCount === 1 ? "word" : "words"}
+          </p>
         )}
-        placeholder={placeholder}
-        value={value}
-        onChange={(e) => onChange(e.target.value)}
-        onKeyDown={(e) => {
-          if (onSubmit && (e.metaKey || e.ctrlKey) && e.key === "Enter") {
-            e.preventDefault();
-            onSubmit();
-          }
-        }}
-      />
-      {wordCount > 0 && (
-        <p className="text-muted-foreground text-xs tabular-nums">
-          {wordCount.toLocaleString()} {wordCount === 1 ? "word" : "words"}
-        </p>
-      )}
+      </div>
     </div>
   );
 }
@@ -529,30 +544,30 @@ function TailorDialog({
                   }}
                 />
               </div>
-              <div className="flex flex-col gap-1.5">
-                <label className="font-medium text-sm" htmlFor="variant-jd">
-                  {labels.targetLabel}{" "}
-                  <span className="font-normal text-muted-foreground">
-                    {labels.targetHint}
-                  </span>
-                </label>
-                <TargetDescriptionTextarea
-                  id="variant-jd"
-                  autoFocus
-                  rows={8}
-                  maxHeightClass="max-h-[min(28rem,calc(85vh-18rem))]"
-                  placeholder={labels.targetPlaceholder}
-                  value={jd}
-                  onChange={(next) => {
-                    setJd(next);
-                    // Auto-suggest a name from the target until the user types one.
-                    if (!nameTouched) setName(suggestVersionName(next));
-                  }}
-                  onSubmit={() => {
-                    if (canSubmit) void submit();
-                  }}
-                />
-              </div>
+              <TargetDescriptionTextarea
+                id="variant-jd"
+                label={
+                  <>
+                    {labels.targetLabel}{" "}
+                    <span className="font-normal text-muted-foreground">
+                      {labels.targetHint}
+                    </span>
+                  </>
+                }
+                autoFocus
+                rows={8}
+                maxHeightClass="max-h-[min(28rem,calc(85vh-18rem))]"
+                placeholder={labels.targetPlaceholder}
+                value={jd}
+                onChange={(next) => {
+                  setJd(next);
+                  // Auto-suggest a name from the target until the user types one.
+                  if (!nameTouched) setName(suggestVersionName(next));
+                }}
+                onSubmit={() => {
+                  if (canSubmit) void submit();
+                }}
+              />
               <div className="flex flex-col gap-1.5">
                 <span className="font-medium text-sm" id="variant-status-label">
                   Status
@@ -658,6 +673,7 @@ function RenameDialog({
         </DialogHeader>
         <Input
           autoFocus
+          aria-label="Version name"
           value={name}
           onChange={(e) => setName(e.target.value)}
           onKeyDown={(e) => {
@@ -751,6 +767,8 @@ function JdDialog({
         >
           <div className={SCROLLABLE_DIALOG_BODY}>
             <TargetDescriptionTextarea
+              label={labels.targetLabel}
+              labelClassName="sr-only"
               autoFocus
               rows={12}
               placeholder={labels.targetPlaceholder}

@@ -1,4 +1,4 @@
-import { useState, useEffect } from "react";
+import { useState, useEffect, useId } from "react";
 import {
   Dialog,
   DialogContent,
@@ -9,6 +9,7 @@ import {
 } from "@/components/ui/dialog";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
+import { Label } from "@/components/ui/label";
 import {
   Select,
   SelectContent,
@@ -45,6 +46,12 @@ export function EditVariantDialog({
       : "",
   );
   const [submitting, setSubmitting] = useState(false);
+  const nameId = useId();
+  const companyId = useId();
+  const roleId = useId();
+  const seniorityId = useId();
+  const statusId = useId();
+  const atsScoreId = useId();
 
   useEffect(() => {
     if (variant) {
@@ -112,10 +119,14 @@ export function EditVariantDialog({
 
         <div className="space-y-3 pt-1">
           <div>
-            <span className="block font-medium text-muted-foreground text-xs">
+            <Label
+              htmlFor={nameId}
+              className="block font-medium text-muted-foreground text-xs leading-normal"
+            >
               Variant Name *
-            </span>
+            </Label>
             <Input
+              id={nameId}
               value={name}
               onChange={(e) => setName(e.target.value)}
               className="mt-1 h-8 text-xs"
@@ -124,10 +135,14 @@ export function EditVariantDialog({
 
           <div className="grid grid-cols-2 gap-3">
             <div>
-              <span className="block font-medium text-muted-foreground text-xs">
+              <Label
+                htmlFor={companyId}
+                className="block font-medium text-muted-foreground text-xs leading-normal"
+              >
                 Target Company
-              </span>
+              </Label>
               <Input
+                id={companyId}
                 value={company}
                 onChange={(e) => setCompany(e.target.value)}
                 placeholder="e.g. Google"
@@ -135,10 +150,14 @@ export function EditVariantDialog({
               />
             </div>
             <div>
-              <span className="block font-medium text-muted-foreground text-xs">
+              <Label
+                htmlFor={roleId}
+                className="block font-medium text-muted-foreground text-xs leading-normal"
+              >
                 Target Role
-              </span>
+              </Label>
               <Input
+                id={roleId}
                 value={role}
                 onChange={(e) => setRole(e.target.value)}
                 placeholder="e.g. Staff SRE"
@@ -149,11 +168,14 @@ export function EditVariantDialog({
 
           <div className="grid grid-cols-2 gap-3">
             <div>
-              <span className="block font-medium text-muted-foreground text-xs">
+              <Label
+                htmlFor={seniorityId}
+                className="block font-medium text-muted-foreground text-xs leading-normal"
+              >
                 Seniority Level
-              </span>
+              </Label>
               <Select value={seniority} onValueChange={setSeniority}>
-                <SelectTrigger className="mt-1 h-8 text-xs">
+                <SelectTrigger id={seniorityId} className="mt-1 h-8 text-xs">
                   <SelectValue placeholder="Select seniority" />
                 </SelectTrigger>
                 <SelectContent>
@@ -166,11 +188,14 @@ export function EditVariantDialog({
               </Select>
             </div>
             <div>
-              <span className="block font-medium text-muted-foreground text-xs">
+              <Label
+                htmlFor={statusId}
+                className="block font-medium text-muted-foreground text-xs leading-normal"
+              >
                 Status
-              </span>
+              </Label>
               <Select value={status} onValueChange={setStatus}>
-                <SelectTrigger className="mt-1 h-8 text-xs">
+                <SelectTrigger id={statusId} className="mt-1 h-8 text-xs">
                   <SelectValue placeholder="Select status" />
                 </SelectTrigger>
                 <SelectContent>
@@ -186,10 +211,14 @@ export function EditVariantDialog({
           </div>
 
           <div>
-            <span className="block font-medium text-muted-foreground text-xs">
+            <Label
+              htmlFor={atsScoreId}
+              className="block font-medium text-muted-foreground text-xs leading-normal"
+            >
               ATS Match Score (0–100)
-            </span>
+            </Label>
             <Input
+              id={atsScoreId}
               type="number"
               min="0"
               max="100"

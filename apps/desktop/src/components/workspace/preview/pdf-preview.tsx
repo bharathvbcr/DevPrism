@@ -2098,6 +2098,7 @@ export function PdfPreview() {
                   >
                     <SelectTrigger
                       size="sm"
+                      aria-label="Compile and preview target"
                       className="h-8! w-auto min-w-0 @[30rem]/pv:max-w-[10rem] @[42rem]/pv:max-w-[15rem] max-w-[6rem] border-0 bg-muted/40 px-2 shadow-none hover:bg-accent"
                       title="Compile / preview target"
                     >

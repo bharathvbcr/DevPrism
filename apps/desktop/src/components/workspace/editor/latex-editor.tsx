@@ -2944,6 +2944,7 @@ export function LatexEditor() {
           </DialogHeader>
           <div className="py-4">
             <Input
+              aria-label="Version label"
               placeholder="e.g. Draft v1"
               value={historyLabelValue}
               onChange={(e) => setHistoryLabelValue(e.target.value)}

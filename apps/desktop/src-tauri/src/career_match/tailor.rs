@@ -406,18 +406,37 @@ pub async fn vani_generate_variant<R: tauri::Runtime>(
 
     // Copy or write main.typ if needed
     let mut generated_fallback = false;
-    if !main_typ_path.exists() {
+    if std::fs::symlink_metadata(&main_typ_path).is_err() {
         let master_typ = project_root_path.join("main.typ");
-        if master_typ.exists() {
-            let _ = std::fs::copy(&master_typ, &main_typ_path);
-        } else {
+        let copied_master = match std::fs::symlink_metadata(&master_typ) {
+            Ok(meta) if !meta.file_type().is_symlink() && meta.file_type().is_file() => {
+                match crate::plugins::path_guard::open_read_nofollow(&master_typ) {
+                    Ok(mut src) => {
+                        let mut bytes = Vec::new();
+                        std::io::Read::read_to_end(&mut src, &mut bytes)
+                            .ok()
+                            .and_then(|_| {
+                                crate::plugins::path_guard::write_nofollow(&main_typ_path, &bytes)
+                                    .ok()
+                            })
+                            .is_some()
+                    }
+                    Err(_) => false,
+                }
+            }
+            _ => false,
+        };
+        if !copied_master {
             let sample_content = render_fallback_typst(
                 name,
                 &parsed_jd.role_title,
                 &parsed_jd.seniority,
                 &plan.selected_blocks,
             );
-            let _ = std::fs::write(&main_typ_path, sample_content);
+            let _ = crate::plugins::path_guard::write_nofollow(
+                &main_typ_path,
+                sample_content.as_bytes(),
+            );
             generated_fallback = true;
         }
     }
@@ -712,5 +731,59 @@ mod tests {
         let res = vani_generate_variant(window, req).await.unwrap();
         let pdf_bytes = std::fs::read(&res.pdf_path).unwrap();
         assert!(pdf_bytes.starts_with(b"%PDF-"));
+    }
+
+    #[cfg(unix)]
+    #[tokio::test]
+    async fn test_generate_variant_skips_symlinked_master_typ_and_uses_fallback() {
+        use std::os::unix::fs::symlink;
+
+        let tmp = tempfile::tempdir().unwrap();
+        let project = tmp.path().join("proj");
+        let outside = tmp.path().join("outside");
+        std::fs::create_dir_all(&project).unwrap();
+        std::fs::create_dir_all(&outside).unwrap();
+
+        let outside_main = outside.join("secret.typ");
+        std::fs::write(
+            &outside_main,
+            "= OUTSIDE_SYMLINK_SECRET_849201\nLeaked content.\n",
+        )
+        .unwrap();
+        symlink(&outside_main, project.join("main.typ")).unwrap();
+
+        let app = tauri::test::mock_app();
+        let webview = tauri::WebviewWindowBuilder::new(&app, "main", Default::default())
+            .build()
+            .unwrap();
+        let window = webview.as_ref().window();
+
+        let req = VaniGenerateVariantRequest {
+            project_root: project.to_string_lossy().to_string(),
+            variant_name: "Symlink Test".to_string(),
+            jd_text: "Senior Rust Engineer".to_string(),
+            persona_id: None,
+            page_budget: Some(1),
+            template_id: None,
+            auto_approve_fd3: None,
+        };
+        let res = vani_generate_variant(window, req).await.unwrap();
+        let variant_main =
+            std::fs::read_to_string(project.join(&res.variant_path).join("main.typ")).unwrap();
+        assert!(
+            !variant_main.contains("OUTSIDE_SYMLINK_SECRET_849201"),
+            "symlinked master main.typ must not be copied into variant: {variant_main}"
+        );
+        assert!(
+            variant_main.contains("Tailored for"),
+            "expected fallback typst to be generated when master main.typ is a symlink, got:\n{variant_main}"
+        );
+        let pdf_bytes = std::fs::read(&res.pdf_path).unwrap();
+        assert!(pdf_bytes.starts_with(b"%PDF-"));
+        let secret = b"OUTSIDE_SYMLINK_SECRET_849201";
+        assert!(
+            !pdf_bytes.windows(secret.len()).any(|w| w == secret),
+            "symlinked master content must not appear in compiled PDF"
+        );
     }
 }

@@ -870,7 +870,16 @@ const ChatComposerInner: FC<{ isOpen?: boolean }> = ({ isOpen }) => {
 
   // / slash command state
   const [slashQuery, setSlashQuery] = useState<string | null>(null);
+  const [activeSlashOptionId, setActiveSlashOptionId] = useState<string | null>(
+    null,
+  );
   const slashSelectedRef = useRef(false); // true after user picks a command — suppresses re-open
+
+  useEffect(() => {
+    if (slashQuery === null) {
+      setActiveSlashOptionId(null);
+    }
+  }, [slashQuery]);
 
   // Keep refs to latest input/pinnedContexts so the tab-switch effect can
   // save the draft without depending on these values (which would cause loops).
@@ -1721,12 +1730,7 @@ const ChatComposerInner: FC<{ isOpen?: boolean }> = ({ isOpen }) => {
           setMentionQuery(null);
           return;
         }
-        if (slashQuery !== null) {
-          e.preventDefault();
-          setSlashQuery(null);
-          return;
-        }
-        if (hasInput) {
+        if (hasInput && slashQuery === null) {
           e.preventDefault();
           const clearedDraft = input;
           clearComposerInput();
@@ -1741,13 +1745,12 @@ const ChatComposerInner: FC<{ isOpen?: boolean }> = ({ isOpen }) => {
       }
 
       // Slash command picker is open — let the picker handle keyboard events
-      // (it uses window.addEventListener for ArrowUp/Down, Enter, Tab, Escape)
+      // (it uses window.addEventListener for ArrowUp/Down, Enter, Escape)
       if (slashQuery !== null) {
         if (
           e.key === "Enter" ||
           e.key === "ArrowDown" ||
           e.key === "ArrowUp" ||
-          e.key === "Tab" ||
           e.key === "Escape"
         ) {
           e.preventDefault();
@@ -1987,8 +1990,11 @@ const ChatComposerInner: FC<{ isOpen?: boolean }> = ({ isOpen }) => {
           query={slashQuery}
           anchorRef={composerRef}
           onSelect={selectSlashCommand}
+          onActiveOptionChange={setActiveSlashOptionId}
           onClose={() => {
             setSlashQuery(null);
+            setActiveSlashOptionId(null);
+            textareaRef.current?.focus();
           }}
         />
       )}
@@ -3053,6 +3059,15 @@ const ChatComposerInner: FC<{ isOpen?: boolean }> = ({ isOpen }) => {
                 onPaste={handlePaste}
                 onFocus={() => setComposerFocused(true)}
                 onBlur={() => setComposerFocused(false)}
+                role="combobox"
+                aria-autocomplete="list"
+                aria-expanded={slashQuery !== null}
+                aria-controls="slash-command-listbox"
+                aria-activedescendant={
+                  slashQuery !== null
+                    ? (activeSlashOptionId ?? undefined)
+                    : undefined
+                }
                 aria-label={
                   isStreaming
                     ? "Add guidance for the next turn"

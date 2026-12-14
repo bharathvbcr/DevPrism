@@ -1,4 +1,5 @@
-import { BookOpenIcon, Loader2Icon, SparklesIcon, XIcon } from "lucide-react";
+import type { ReactNode } from "react";
+import { Loader2Icon, SparklesIcon, XIcon } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
@@ -10,6 +11,7 @@ import {
   SelectTrigger,
   SelectValue,
 } from "@/components/ui/select";
+import { CAREER_COPY } from "@/lib/career/copy";
 import { templateDisplayName } from "@/lib/resume-synthesis";
 import type { ResumeMasterOption } from "@/lib/resume-synthesis";
 import type { Persona } from "@/lib/career/types";
@@ -32,28 +34,16 @@ export interface SynthesizeFormProps {
   personas: Persona[];
   templates: ResumeTemplate[];
   masters: ResumeMasterOption[];
-  header: {
-    fullName: string;
-    email: string;
-    phone: string;
-    cityRegion: string;
-    linkedinUrl?: string;
-    githubUrl?: string;
-    portfolioUrl?: string;
-  };
-  onHeaderChange: (patch: Partial<SynthesizeFormProps["header"]>) => void;
-  summary: string;
-  onSummaryChange: (value: string) => void;
   running: boolean;
   canRun: boolean;
-  /** When embeddings are down — button label / degraded affordance. */
-  embeddingsDown?: boolean;
   onRun: () => void;
   onCancel: () => void;
   showClear: boolean;
   onClear: () => void;
-  /** Optional "Add knowledge" quick-add (kb-integration). */
-  onAddKnowledge?: () => void;
+  /** Compact inline note shown below the primary action when `canRun` is false. */
+  blockerNote?: ReactNode;
+  /** Compact inline link shown when required Resume profile contact fields are missing. */
+  profileNote?: ReactNode;
 }
 
 export function SynthesizeForm({
@@ -71,21 +61,17 @@ export function SynthesizeForm({
   personas,
   templates,
   masters,
-  header,
-  onHeaderChange,
-  summary,
-  onSummaryChange,
   running,
   canRun,
-  embeddingsDown = false,
   onRun,
   onCancel,
   showClear,
   onClear,
-  onAddKnowledge,
+  blockerNote,
+  profileNote,
 }: SynthesizeFormProps) {
   return (
-    <>
+    <div className="flex flex-col gap-4 rounded-lg border border-border/60 bg-card/30 p-4">
       <section className="space-y-2">
         <Label htmlFor="synth-jd">Job description</Label>
         <Textarea
@@ -93,7 +79,7 @@ export function SynthesizeForm({
           value={jdText}
           onChange={(e) => onJdTextChange(e.target.value)}
           placeholder="Paste the full job description here…"
-          className="min-h-[160px] resize-y font-mono text-xs leading-relaxed"
+          className="min-h-[180px] resize-y font-mono text-xs leading-relaxed"
           disabled={running}
         />
         <p className="text-[11px] text-muted-foreground">
@@ -103,26 +89,8 @@ export function SynthesizeForm({
         </p>
       </section>
 
-      <ContactHeaderEditor
-        header={header}
-        onChange={onHeaderChange}
-        disabled={running}
-      />
-
-      <section className="space-y-2">
-        <Label htmlFor="synth-summary">Professional summary</Label>
-        <Textarea
-          id="synth-summary"
-          value={summary}
-          onChange={(e) => onSummaryChange(e.target.value)}
-          placeholder="Imported or drafted summary (optional). Used if the summary model fails."
-          className="min-h-[72px] resize-y text-xs leading-relaxed"
-          disabled={running}
-        />
-      </section>
-
-      <div className="grid gap-4 sm:grid-cols-2">
-        <section className="space-y-2">
+      <div className="grid gap-3 sm:grid-cols-2">
+        <section className="space-y-1.5">
           <Label htmlFor="synth-persona">Persona</Label>
           <Select
             value={personaId || undefined}
@@ -147,7 +115,7 @@ export function SynthesizeForm({
           )}
         </section>
 
-        <section className="space-y-2">
+        <section className="space-y-1.5">
           <Label htmlFor="synth-template">Template</Label>
           <Select
             value={templateId}
@@ -168,8 +136,8 @@ export function SynthesizeForm({
         </section>
       </div>
 
-      <div className="grid gap-4 sm:grid-cols-2">
-        <section className="space-y-2">
+      <div className="grid gap-3 sm:grid-cols-2">
+        <section className="space-y-1.5">
           <Label htmlFor="synth-save-as">Save as</Label>
           <Select
             value={masterPath}
@@ -197,7 +165,7 @@ export function SynthesizeForm({
           </p>
         </section>
 
-        <section className="space-y-2">
+        <section className="space-y-1.5">
           <Label htmlFor="synth-version-name">Version name</Label>
           <Input
             id="synth-version-name"
@@ -212,142 +180,38 @@ export function SynthesizeForm({
         </section>
       </div>
 
-      <div className="flex flex-wrap items-center gap-2">
-        <Button onClick={onRun} disabled={!canRun} className="gap-1.5">
-          {running ? (
-            <Loader2Icon className="size-3.5 animate-spin" />
-          ) : (
-            <SparklesIcon className="size-3.5" />
+      <div className="space-y-2 pt-1">
+        <div className="flex flex-wrap items-center gap-2">
+          <Button onClick={onRun} disabled={!canRun} className="gap-1.5">
+            {running ? (
+              <Loader2Icon className="size-3.5 animate-spin" />
+            ) : (
+              <SparklesIcon className="size-3.5" />
+            )}
+            {running
+              ? CAREER_COPY.synthesizingAction
+              : CAREER_COPY.runSynthesisAction}
+          </Button>
+          {running && (
+            <Button
+              variant="outline"
+              size="sm"
+              className="gap-1.5"
+              onClick={onCancel}
+            >
+              <XIcon className="size-3.5" />
+              Cancel
+            </Button>
           )}
-          {running
-            ? "Synthesizing…"
-            : embeddingsDown
-              ? "Run in degraded mode"
-              : "Run synthesis"}
-        </Button>
-        {onAddKnowledge && !running && (
-          <Button
-            type="button"
-            variant="outline"
-            size="sm"
-            className="gap-1.5"
-            onClick={onAddKnowledge}
-          >
-            <BookOpenIcon className="size-3.5" />
-            Add knowledge
-          </Button>
-        )}
-        {running && (
-          <Button
-            variant="outline"
-            size="sm"
-            className="gap-1.5"
-            onClick={onCancel}
-          >
-            <XIcon className="size-3.5" />
-            Cancel
-          </Button>
-        )}
-        {showClear && !running && (
-          <Button variant="ghost" size="sm" onClick={onClear}>
-            Clear result
-          </Button>
-        )}
+          {showClear && !running && (
+            <Button variant="ghost" size="sm" onClick={onClear}>
+              Clear result
+            </Button>
+          )}
+        </div>
+        {blockerNote}
+        {profileNote}
       </div>
-    </>
-  );
-}
-
-function ContactHeaderEditor({
-  header,
-  onChange,
-  disabled,
-}: {
-  header: SynthesizeFormProps["header"];
-  onChange: (patch: Partial<SynthesizeFormProps["header"]>) => void;
-  disabled?: boolean;
-}) {
-  return (
-    <section className="space-y-3 rounded-lg border border-border/60 bg-muted/10 p-3">
-      <div>
-        <h2 className="font-medium text-sm">Contact header</h2>
-        <p className="text-muted-foreground text-xs">
-          Shown at the top of the generated resume. Saved in local settings.
-        </p>
-      </div>
-      <div className="grid gap-3 sm:grid-cols-2">
-        <div className="space-y-1.5 sm:col-span-2">
-          <Label htmlFor="synth-full-name">Full name</Label>
-          <Input
-            id="synth-full-name"
-            value={header.fullName}
-            onChange={(e) => onChange({ fullName: e.target.value })}
-            placeholder="Ada Lovelace"
-            disabled={disabled}
-          />
-        </div>
-        <div className="space-y-1.5">
-          <Label htmlFor="synth-email">Email</Label>
-          <Input
-            id="synth-email"
-            type="email"
-            value={header.email}
-            onChange={(e) => onChange({ email: e.target.value })}
-            placeholder="ada@example.com"
-            disabled={disabled}
-          />
-        </div>
-        <div className="space-y-1.5">
-          <Label htmlFor="synth-phone">Phone</Label>
-          <Input
-            id="synth-phone"
-            value={header.phone}
-            onChange={(e) => onChange({ phone: e.target.value })}
-            placeholder="+1 555 0100"
-            disabled={disabled}
-          />
-        </div>
-        <div className="space-y-1.5 sm:col-span-2">
-          <Label htmlFor="synth-city">City / region</Label>
-          <Input
-            id="synth-city"
-            value={header.cityRegion}
-            onChange={(e) => onChange({ cityRegion: e.target.value })}
-            placeholder="San Francisco, CA"
-            disabled={disabled}
-          />
-        </div>
-        <div className="space-y-1.5">
-          <Label htmlFor="synth-linkedin">LinkedIn URL</Label>
-          <Input
-            id="synth-linkedin"
-            value={header.linkedinUrl ?? ""}
-            onChange={(e) => onChange({ linkedinUrl: e.target.value })}
-            placeholder="https://linkedin.com/in/…"
-            disabled={disabled}
-          />
-        </div>
-        <div className="space-y-1.5">
-          <Label htmlFor="synth-github">GitHub URL</Label>
-          <Input
-            id="synth-github"
-            value={header.githubUrl ?? ""}
-            onChange={(e) => onChange({ githubUrl: e.target.value })}
-            placeholder="https://github.com/…"
-            disabled={disabled}
-          />
-        </div>
-        <div className="space-y-1.5 sm:col-span-2">
-          <Label htmlFor="synth-portfolio">Portfolio URL</Label>
-          <Input
-            id="synth-portfolio"
-            value={header.portfolioUrl ?? ""}
-            onChange={(e) => onChange({ portfolioUrl: e.target.value })}
-            placeholder="https://…"
-            disabled={disabled}
-          />
-        </div>
-      </div>
-    </section>
+    </div>
   );
 }

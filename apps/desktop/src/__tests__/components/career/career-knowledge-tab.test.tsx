@@ -90,10 +90,12 @@ describe("CareerKnowledgeTab source coverage display", () => {
     await waitFor(() => {
       expect(screen.getByText("KB doc")).toBeInTheDocument();
     });
-    expect(screen.getByText(/1 missing embed/i)).toBeInTheDocument();
+    expect(screen.getByText(/1 not indexed/i)).toBeInTheDocument();
+    expect(screen.queryByText(/Backfill embeddings/i)).toBeNull();
+    expect(screen.queryByText(/nomic-embed-text/i)).toBeNull();
   });
 
-  it("flags unknown embed coverage instead of implying chunks are embedded", async () => {
+  it("flags unknown index coverage instead of implying chunks are indexed", async () => {
     listKbSources.mockResolvedValue([source]);
     listKbChunks.mockRejectedValue(new Error("database is locked"));
 
@@ -101,10 +103,10 @@ describe("CareerKnowledgeTab source coverage display", () => {
 
     await waitFor(() => {
       expect(
-        screen.getByText(/Couldn't verify embed coverage/),
+        screen.getByText(/Couldn't verify search index coverage/),
       ).toBeInTheDocument();
     });
-    expect(screen.queryByText(/missing embed/i)).toBeNull();
+    expect(screen.queryByText(/not indexed/i)).toBeNull();
   });
 
   it("refetches sources when an external DB change event arrives", async () => {

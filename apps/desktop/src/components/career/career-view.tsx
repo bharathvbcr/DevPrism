@@ -7,6 +7,7 @@ import {
   FileUpIcon,
   SparklesIcon,
   BookOpenIcon,
+  UserRoundIcon,
 } from "lucide-react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
@@ -14,6 +15,7 @@ import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { InlineBanner } from "@/components/ui/inline-banner";
 import { Skeleton } from "@/components/ui/skeleton";
 import { debounce, onCareerDbChanged } from "@/lib/career/db-events";
+import { CAREER_COPY } from "@/lib/career/copy";
 import {
   isResumeImportFileName,
   readResumeSourceFromFile,
@@ -25,11 +27,17 @@ import {
   hasBrowserFileDrag,
 } from "@/lib/browser-project/drag-drop";
 import { useCareerStore, type CareerTab } from "@/stores/career-store";
+import { useSettingsStore } from "@/stores/settings-store";
 import { useSynthesisStore } from "@/stores/synthesis-store";
 import { isTauri } from "@/lib/runtime/is-tauri";
 import { CareerDatabaseTab } from "./career-database-tab";
+import { CareerHealthPopover } from "./career-health-popover";
 import { CareerKnowledgeTab } from "./career-knowledge-tab";
 import { CareerSynthesizeTab } from "./career-synthesize-tab";
+import {
+  isResumeProfileIncomplete,
+  ResumeProfileDialog,
+} from "./resume-profile-dialog";
 
 function firstImportablePath(paths: string[]): string | null {
   return (
@@ -72,10 +80,13 @@ export function CareerView() {
   const loading = useCareerStore((s) => s.loading);
   const blocks = useCareerStore((s) => s.blocks);
   const error = useCareerStore((s) => s.error);
+  const resumeHeader = useSettingsStore((s) => s.resumeHeader);
+  const [profileOpen, setProfileOpen] = useState(false);
 
   useEffect(() => {
     if (!isTauri()) return;
     void loadAll();
+    void useSynthesisStore.getState().refreshReadiness();
   }, [loadAll]);
 
   // External career.db commits (in-app MCP server, `--mcp-stdio` process)
@@ -217,9 +228,17 @@ export function CareerView() {
     );
   }
 
+  const profileIncomplete = isResumeProfileIncomplete(resumeHeader);
+
   return (
     <div className="flex h-full flex-col bg-background text-foreground">
-      <CareerHeader onBack={closeCareer} />
+      <CareerHeader
+        onBack={closeCareer}
+        showTools
+        profileIncomplete={profileIncomplete}
+        onOpenProfile={() => setProfileOpen(true)}
+      />
+      <ResumeProfileDialog open={profileOpen} onOpenChange={setProfileOpen} />
       {dragging && (
         <div className="pointer-events-none fixed inset-0 z-[9997] flex items-center justify-center bg-background/70 p-6">
           <div className="flex w-full max-w-md flex-col items-center gap-2 rounded-xl border-2 border-primary/60 border-dashed px-6 py-10 text-center">
@@ -286,7 +305,7 @@ export function CareerView() {
             value="synthesize"
             className="mt-0 min-h-0 flex-1 data-[state=inactive]:hidden"
           >
-            <CareerSynthesizeTab />
+            <CareerSynthesizeTab onOpenProfile={() => setProfileOpen(true)} />
           </TabsContent>
         </Tabs>
       </main>
@@ -294,22 +313,60 @@ export function CareerView() {
   );
 }
 
-function CareerHeader({ onBack }: { onBack: () => void }) {
+function CareerHeader({
+  onBack,
+  showTools = false,
+  profileIncomplete = false,
+  onOpenProfile,
+}: {
+  onBack: () => void;
+  showTools?: boolean;
+  profileIncomplete?: boolean;
+  onOpenProfile?: () => void;
+}) {
   return (
-    <header className="flex h-[calc(48px+var(--titlebar-height))] shrink-0 items-center gap-3 border-border/70 border-b px-5 pt-[var(--titlebar-height)]">
-      <Button
-        variant="ghost"
-        size="sm"
-        className="gap-1.5 text-muted-foreground"
-        onClick={onBack}
-      >
-        <ArrowLeftIcon className="size-3.5" />
-        Projects
-      </Button>
-      <h1 className="font-semibold text-lg leading-none">Career</h1>
-      <span className="text-muted-foreground text-xs">
-        Master experience database
-      </span>
+    <header className="flex h-[calc(48px+var(--titlebar-height))] shrink-0 items-center justify-between gap-3 border-border/70 border-b px-5 pt-[var(--titlebar-height)]">
+      <div className="flex min-w-0 items-center gap-3">
+        <Button
+          variant="ghost"
+          size="sm"
+          className="gap-1.5 text-muted-foreground"
+          onClick={onBack}
+        >
+          <ArrowLeftIcon className="size-3.5" />
+          Projects
+        </Button>
+        <h1 className="font-semibold text-lg leading-none">Career</h1>
+        <span className="hidden truncate text-muted-foreground text-xs sm:inline">
+          Master experience database
+        </span>
+      </div>
+      {showTools && (
+        <div className="flex shrink-0 items-center gap-2">
+          <CareerHealthPopover />
+          {onOpenProfile && (
+            <Button
+              type="button"
+              variant="outline"
+              size="sm"
+              className="h-7 gap-1.5 px-2.5 text-xs"
+              onClick={onOpenProfile}
+            >
+              <UserRoundIcon className="size-3.5" />
+              <span>{CAREER_COPY.resumeProfileButton}</span>
+              {profileIncomplete && (
+                <>
+                  <span
+                    aria-hidden="true"
+                    className="size-1.5 rounded-full bg-warning"
+                  />
+                  <span className="sr-only">(incomplete)</span>
+                </>
+              )}
+            </Button>
+          )}
+        </div>
+      )}
     </header>
   );
 }

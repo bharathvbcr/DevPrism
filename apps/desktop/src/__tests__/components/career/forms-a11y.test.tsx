@@ -63,6 +63,7 @@ vi.mock("@/lib/career/db-events", () => ({
 
 import { BlockEditor } from "@/components/career/block-editor";
 import { PersonaEditor } from "@/components/career/persona-editor";
+import { ResumeProfileDialog } from "@/components/career/resume-profile-dialog";
 import { AddKnowledgeDialog } from "@/components/career/synthesize/add-knowledge-dialog";
 import { SynthesizeForm } from "@/components/career/synthesize/synthesize-form";
 import { CareerKnowledgeTab } from "@/components/career/career-knowledge-tab";
@@ -183,24 +184,25 @@ describe("Career Forms & Setup Accessibility", () => {
   });
 
   describe("PersonaEditor", () => {
-    it("binds all Field labels and the Section order group", () => {
+    it("binds structured Field labels, Skill priorities, and Section order groups without raw syntax inputs", () => {
       render(
         <PersonaEditor persona={persona} saving={false} onSave={vi.fn()} />,
       );
 
-      expect(screen.getByLabelText("ID")).toBeInTheDocument();
+      expect(screen.queryByLabelText("ID")).toBeNull();
       expect(screen.getByLabelText("Label")).toBeInTheDocument();
       expect(screen.getByLabelText("Default template")).toBeInTheDocument();
       expect(screen.getByLabelText("Tone directive")).toBeInTheDocument();
       expect(
-        screen.getByLabelText("Skill weights (skill:weight, comma-separated)"),
-      ).toBeInTheDocument();
-      expect(
-        screen.getByLabelText("Reorder (comma-separated section ids)"),
+        screen.getByRole("group", { name: "Skill priorities" }),
       ).toBeInTheDocument();
       expect(
         screen.getByRole("group", { name: "Section order" }),
       ).toBeInTheDocument();
+      expect(screen.queryByLabelText(/skill:weight/i)).toBeNull();
+      expect(
+        screen.queryByLabelText(/comma-separated section ids/i),
+      ).toBeNull();
     });
   });
 
@@ -223,13 +225,11 @@ describe("Career Forms & Setup Accessibility", () => {
   });
 
   describe("SynthesizeForm", () => {
-    it("binds Persona, Template, and Save as select triggers to their labels", () => {
+    it("binds per-job form labels without contact header or summary inputs", () => {
       render(
         <SynthesizeForm
           jdText="Senior ML Engineer"
           onJdTextChange={vi.fn()}
-          summary=""
-          onSummaryChange={vi.fn()}
           personaId="ai"
           onPersonaIdChange={vi.fn()}
           personas={[persona]}
@@ -249,13 +249,6 @@ describe("Career Forms & Setup Accessibility", () => {
           versionName=""
           onVersionNameChange={vi.fn()}
           onVersionNameTouched={vi.fn()}
-          header={{
-            fullName: "Ada Lovelace",
-            email: "ada@example.com",
-            phone: "",
-            cityRegion: "",
-          }}
-          onHeaderChange={vi.fn()}
           running={false}
           canRun={true}
           onRun={vi.fn()}
@@ -265,11 +258,28 @@ describe("Career Forms & Setup Accessibility", () => {
         />,
       );
 
-      expect(screen.getByLabelText("Professional summary")).toBeInTheDocument();
+      expect(screen.getByLabelText("Job description")).toBeInTheDocument();
       expect(screen.getByLabelText("Persona")).toBeInTheDocument();
       expect(screen.getByLabelText("Template")).toBeInTheDocument();
       expect(screen.getByLabelText("Save as")).toBeInTheDocument();
       expect(screen.getByLabelText("Version name")).toBeInTheDocument();
+      expect(screen.queryByLabelText("Professional summary")).toBeNull();
+      expect(screen.queryByLabelText("Full name")).toBeNull();
+    });
+  });
+
+  describe("ResumeProfileDialog", () => {
+    it("binds all contact header and summary labels", () => {
+      render(<ResumeProfileDialog open={true} onOpenChange={vi.fn()} />);
+
+      expect(screen.getByLabelText("Full name")).toBeInTheDocument();
+      expect(screen.getByLabelText("Email")).toBeInTheDocument();
+      expect(screen.getByLabelText("Phone")).toBeInTheDocument();
+      expect(screen.getByLabelText("City / region")).toBeInTheDocument();
+      expect(screen.getByLabelText("LinkedIn URL")).toBeInTheDocument();
+      expect(screen.getByLabelText("GitHub URL")).toBeInTheDocument();
+      expect(screen.getByLabelText("Portfolio URL")).toBeInTheDocument();
+      expect(screen.getByLabelText("Professional summary")).toBeInTheDocument();
     });
   });
 

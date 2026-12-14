@@ -17,6 +17,8 @@ export interface ConfirmDialogProps {
   targetName?: string;
   confirmLabel?: string;
   cancelLabel?: string;
+  secondaryActionLabel?: string;
+  onSecondaryAction?: () => void;
   destructive?: boolean;
   loading?: boolean;
   onConfirm: () => void | Promise<void>;
@@ -34,6 +36,8 @@ export function ConfirmDialog({
   targetName,
   confirmLabel = "Confirm",
   cancelLabel = "Cancel",
+  secondaryActionLabel,
+  onSecondaryAction,
   destructive = false,
   loading = false,
   onConfirm,
@@ -66,6 +70,18 @@ export function ConfirmDialog({
         </DialogHeader>
 
         <DialogFooter className="mt-2">
+          {secondaryActionLabel && onSecondaryAction && (
+            <Button
+              type="button"
+              variant="ghost"
+              size="sm"
+              className="sm:mr-auto"
+              disabled={loading}
+              onClick={onSecondaryAction}
+            >
+              {secondaryActionLabel}
+            </Button>
+          )}
           <Button
             type="button"
             variant="outline"

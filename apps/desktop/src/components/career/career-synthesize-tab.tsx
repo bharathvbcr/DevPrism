@@ -1,8 +1,10 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { toast } from "sonner";
+import { ConfirmDialog } from "@/components/ui/confirm-dialog";
 import { InlineBanner } from "@/components/ui/inline-banner";
-import { ScrollArea } from "@/components/ui/scroll-area";
 import { listRuns, type SynthesisRun } from "@/lib/career";
+import { CAREER_COPY } from "@/lib/career/copy";
+import { dispatchOpenSettings } from "@/lib/home-flow-events";
 import { listResumeTemplates } from "@/lib/resume-templates";
 import {
   extractStoredCompileMeta,
@@ -18,12 +20,10 @@ import { useSynthesisStore } from "@/stores/synthesis-store";
 import { useProjectStore } from "@/stores/project-store";
 import { useSettingsStore } from "@/stores/settings-store";
 import { canUseAiAssist } from "@/lib/ai-assist";
+import { isResumeProfileIncomplete } from "./resume-profile-dialog";
 import {
-  AddKnowledgeDialog,
-  AiReadinessCard,
   BlockDiffCards,
   CREATE_NEW_MASTER,
-  KnowledgePanel,
   LiveScoredBlocksTable,
   MatchReportPanel,
   PipelineBoard,
@@ -36,16 +36,20 @@ import {
 /**
  * Career → Synthesize tab.
  *
- * Layout: readiness → knowledge → form → always-visible pipeline board →
- * results (diffs / gaps) → history.
+ * Responsive two-pane workbench:
+ * - Left pane: per-job composer (`SynthesizeForm`) + compact inline blocker/profile note.
+ * - Right pane: live progress / empty preview, result preview, block diffs, match report, and run history.
  */
-export function CareerSynthesizeTab() {
+export function CareerSynthesizeTab({
+  onOpenProfile,
+}: {
+  onOpenProfile?: () => void;
+} = {}) {
   const personas = useCareerStore((s) => s.personas);
   const blocks = useCareerStore((s) => s.blocks);
   const selectedPersonaId = useCareerStore((s) => s.selectedPersonaId);
   const setSelectedPersonaId = useCareerStore((s) => s.setSelectedPersonaId);
   const setActiveTab = useCareerStore((s) => s.setActiveTab);
-  const requestResumeImport = useCareerStore((s) => s.requestResumeImport);
 
   const running = useSynthesisStore((s) => s.running);
   const stage = useSynthesisStore((s) => s.stage);
@@ -65,9 +69,7 @@ export function CareerSynthesizeTab() {
   const refreshReadiness = useSynthesisStore((s) => s.refreshReadiness);
 
   const resumeHeader = useSettingsStore((s) => s.resumeHeader);
-  const setResumeHeader = useSettingsStore((s) => s.setResumeHeader);
   const resumeSummary = useSettingsStore((s) => s.resumeSummary);
-  const setResumeSummary = useSettingsStore((s) => s.setResumeSummary);
   const resumeSkillGroups = useSettingsStore((s) => s.resumeSkillGroups);
 
   const templates = useMemo(() => listResumeTemplates(), []);
@@ -91,8 +93,8 @@ export function CareerSynthesizeTab() {
   const [runsLoading, setRunsLoading] = useState(false);
   const [runsError, setRunsError] = useState<string | null>(null);
   const [elapsedMs, setElapsedMs] = useState(0);
-  const [addKnowledgeOpen, setAddKnowledgeOpen] = useState(false);
   const [activityExpanded, setActivityExpanded] = useState(true);
+  const [confirmNoSearchOpen, setConfirmNoSearchOpen] = useState(false);
   const autoOpenAttempted = useRef(false);
 
   // Consume one-shot JD prefill from resume workspace quick actions / deep links.
@@ -188,13 +190,14 @@ export function CareerSynthesizeTab() {
     setVersionName(versionNameFromJd(jdText));
   }, [jdText, nameTouched]);
 
+  const aiReady = readiness?.canRunWithAi ?? canUseAiAssist();
   const canRun =
     !running &&
     jdText.trim().length >= 40 &&
     Boolean(personaId) &&
     Boolean(templateId) &&
     blocks.length > 0 &&
-    (readiness?.canRunWithAi ?? canUseAiAssist());
+    aiReady;
 
   const openRunRow = useCallback(
     (runRow: SynthesisRun, opts?: { silent?: boolean }) => {
@@ -260,14 +263,7 @@ export function CareerSynthesizeTab() {
     openRunRow,
   ]);
 
-  const handleRun = async () => {
-    if (!canRun) return;
-    if (readiness?.embeddingsDown) {
-      const ok = window.confirm(
-        "Embeddings are unavailable. Synthesis will run in degraded mode (no knowledge evidence / weaker hybrid scoring). Continue?",
-      );
-      if (!ok) return;
-    }
+  const executeRun = async () => {
     setSelectedPersonaId(personaId);
     setPreviewTab("tex");
     setActivityExpanded(true);
@@ -300,6 +296,15 @@ export function CareerSynthesizeTab() {
     }
   };
 
+  const handleRun = () => {
+    if (!canRun) return;
+    if (readiness?.embeddingsDown) {
+      setConfirmNoSearchOpen(true);
+      return;
+    }
+    void executeRun();
+  };
+
   const handleCancel = () => {
     cancel();
     toast.message("Cancelling synthesis…");
@@ -329,14 +334,6 @@ export function CareerSynthesizeTab() {
     }
   };
 
-  const focusJd = useCallback(() => {
-    const el = document.getElementById(
-      "synth-jd",
-    ) as HTMLTextAreaElement | null;
-    el?.focus();
-    el?.scrollIntoView({ behavior: "smooth", block: "center" });
-  }, []);
-
   const showLiveScores =
     report &&
     (running ||
@@ -359,142 +356,192 @@ export function CareerSynthesizeTab() {
   const showBlockDiffs =
     Boolean(result?.content) || Boolean(report?.blockDiffs?.length);
 
+  // Compact inline blocker note for the left pane when canRun is false.
+  const blockerNote = (() => {
+    if (running || canRun) return null;
+    if (!aiReady) {
+      return (
+        <p className="text-[11px] text-muted-foreground">
+          {CAREER_COPY.aiWritingMissing}.{" "}
+          <button
+            type="button"
+            className="font-medium text-foreground underline underline-offset-2 hover:text-primary"
+            onClick={() => dispatchOpenSettings("ai")}
+          >
+            {CAREER_COPY.openAiSettings}
+          </button>
+        </p>
+      );
+    }
+    if (blocks.length === 0) {
+      return (
+        <p className="text-[11px] text-muted-foreground">
+          Add experience blocks before synthesizing.{" "}
+          <button
+            type="button"
+            className="font-medium text-foreground underline underline-offset-2 hover:text-primary"
+            onClick={() => setActiveTab("database")}
+          >
+            {CAREER_COPY.openDatabase}
+          </button>
+        </p>
+      );
+    }
+    if (jdText.trim().length < 40) {
+      return (
+        <p className="text-[11px] text-muted-foreground">
+          Paste at least 40 characters of a job description to enable synthesis.
+        </p>
+      );
+    }
+    if (!personaId) {
+      return (
+        <p className="text-[11px] text-muted-foreground">
+          Select a persona to enable synthesis.
+        </p>
+      );
+    }
+    return null;
+  })();
+
+  const profileNote =
+    onOpenProfile && isResumeProfileIncomplete(resumeHeader) ? (
+      <p className="text-[11px] text-muted-foreground">
+        {CAREER_COPY.resumeProfileMissingNote}{" "}
+        <button
+          type="button"
+          className="font-medium text-foreground underline underline-offset-2 hover:text-primary"
+          onClick={onOpenProfile}
+        >
+          {CAREER_COPY.resumeProfileOpenAction}
+        </button>
+      </p>
+    ) : null;
+
   return (
-    <div className="flex h-full min-h-0 gap-4">
-      <ScrollArea className="min-h-0 flex-1">
-        <div className="flex max-w-4xl flex-col gap-5 pr-3 pb-8">
-          <AiReadinessCard onAddKnowledge={() => setAddKnowledgeOpen(true)} />
-          <KnowledgePanel onAddKnowledge={() => setAddKnowledgeOpen(true)} />
+    <div
+      className="flex h-full min-h-0 flex-col gap-4 overflow-y-auto pr-1 pb-6 lg:grid lg:grid-cols-[minmax(320px,420px)_minmax(0,1fr)] lg:overflow-hidden lg:pr-0 lg:pb-0"
+      data-testid="synthesize-workbench"
+    >
+      <div className="flex min-w-0 flex-col gap-4 lg:min-h-0 lg:overflow-y-auto lg:pr-2 lg:pb-6">
+        <SynthesizeForm
+          jdText={jdText}
+          onJdTextChange={setJdText}
+          personaId={personaId}
+          onPersonaIdChange={setPersonaId}
+          templateId={templateId}
+          onTemplateIdChange={setTemplateId}
+          masterPath={masterPath}
+          onMasterPathChange={setMasterPath}
+          versionName={versionName}
+          onVersionNameChange={setVersionName}
+          onVersionNameTouched={() => setNameTouched(true)}
+          personas={personas}
+          templates={templates}
+          masters={masters}
+          running={running}
+          canRun={canRun}
+          onRun={handleRun}
+          onCancel={handleCancel}
+          showClear={showClear}
+          onClear={() => {
+            reset();
+            setActivityExpanded(false);
+          }}
+          blockerNote={blockerNote}
+          profileNote={profileNote}
+        />
+      </div>
 
-          {blocks.length === 0 && (
-            <InlineBanner
-              kind="info"
-              title="Add experience blocks first"
-              message="Synthesis picks from your Career database. Import a resume or open Database to add blocks before running."
-              actionLabel="Import resume"
-              onAction={() => requestResumeImport()}
-              secondaryActionLabel="Open Database"
-              onSecondaryAction={() => setActiveTab("database")}
-            />
-          )}
+      <div className="flex min-w-0 flex-col gap-4 lg:min-h-0 lg:overflow-y-auto lg:pr-2 lg:pb-6">
+        <PipelineBoard
+          stage={stage}
+          stageId={stageId}
+          events={events}
+          report={report}
+          elapsedMs={elapsedMs}
+          running={running}
+          error={error}
+          showLivePane={!viewingStoredRunId || running}
+          collapsed={activityCollapsed}
+          onToggleCollapsed={() => setActivityExpanded((v) => !v)}
+          viewingStoredRunId={viewingStoredRunId}
+        />
 
-          <SynthesizeForm
-            jdText={jdText}
-            onJdTextChange={setJdText}
-            personaId={personaId}
-            onPersonaIdChange={setPersonaId}
-            templateId={templateId}
-            onTemplateIdChange={setTemplateId}
-            masterPath={masterPath}
-            onMasterPathChange={setMasterPath}
-            versionName={versionName}
-            onVersionNameChange={setVersionName}
-            onVersionNameTouched={() => setNameTouched(true)}
-            personas={personas}
-            templates={templates}
-            masters={masters}
-            header={resumeHeader}
-            onHeaderChange={setResumeHeader}
-            summary={resumeSummary}
-            onSummaryChange={setResumeSummary}
-            running={running}
-            canRun={canRun}
-            embeddingsDown={Boolean(readiness?.embeddingsDown)}
-            onRun={() => void handleRun()}
-            onCancel={handleCancel}
-            showClear={showClear}
-            onClear={() => {
-              reset();
-              setActivityExpanded(false);
-            }}
-            onAddKnowledge={() => setAddKnowledgeOpen(true)}
+        {showLiveScores && report && !activityCollapsed && (
+          <LiveScoredBlocksTable report={report} live={running} />
+        )}
+
+        {error && !activityExpanded && (
+          <InlineBanner
+            kind="error"
+            title="Synthesis failed"
+            message={error}
+            actionLabel="Show activity"
+            onAction={() => setActivityExpanded(true)}
           />
+        )}
 
-          <PipelineBoard
-            stage={stage}
-            stageId={stageId}
-            events={events}
+        {result && (
+          <ResultPreviewPanel
+            tex={result.tex}
+            pdfUrl={pdfUrl}
+            previewTab={previewTab}
+            onPreviewTab={setPreviewTab}
+          />
+        )}
+
+        {showBlockDiffs && (
+          <BlockDiffCards content={result?.content} report={report} />
+        )}
+
+        {report && (
+          <MatchReportPanel
             report={report}
-            elapsedMs={elapsedMs}
-            running={running}
-            error={error}
-            showLivePane={!viewingStoredRunId || running}
-            collapsed={activityCollapsed}
-            onToggleCollapsed={() => setActivityExpanded((v) => !v)}
-            viewingStoredRunId={viewingStoredRunId}
-            canRun={canRun}
-            jdLength={jdText.trim().length}
-            blockCount={blocks.length}
-            hasPersona={Boolean(personaId)}
-            hasTemplate={Boolean(templateId)}
-            readiness={readiness}
-            onFocusJd={focusJd}
-            onOpenDatabase={() => setActiveTab("database")}
-            onImportResume={() => requestResumeImport()}
-            onAddKnowledge={() => setAddKnowledgeOpen(true)}
+            compileOk={result?.compileOk ?? true}
+            compileSummary={
+              result?.compileSummary ??
+              (viewingStoredRunId
+                ? result
+                  ? "Stored run — rematerialize via Open in workspace"
+                  : "Historical run — no stored .tex; re-run synthesis to rematerialize"
+                : "")
+            }
+            materializing={materializing}
+            onOpen={handleOpenWorkspace}
+            canOpen={Boolean(result)}
+            hideScores
           />
+        )}
 
-          {showLiveScores && report && !activityCollapsed && (
-            <LiveScoredBlocksTable report={report} live={running} />
-          )}
+        <RunsHistory
+          runs={runs}
+          loading={runsLoading}
+          error={runsError}
+          activeRunId={viewingStoredRunId}
+          personaLabel={personaLabel}
+          onRefresh={() => void refreshRuns()}
+          onOpen={handleOpenRun}
+          disabled={running}
+        />
+      </div>
 
-          {error && !activityExpanded && (
-            <InlineBanner
-              kind="error"
-              title="Synthesis failed"
-              message={error}
-              actionLabel="Show activity"
-              onAction={() => setActivityExpanded(true)}
-            />
-          )}
-
-          {result && (
-            <ResultPreviewPanel
-              tex={result.tex}
-              pdfUrl={pdfUrl}
-              previewTab={previewTab}
-              onPreviewTab={setPreviewTab}
-            />
-          )}
-
-          {showBlockDiffs && (
-            <BlockDiffCards content={result?.content} report={report} />
-          )}
-
-          {report && (
-            <MatchReportPanel
-              report={report}
-              compileOk={result?.compileOk ?? true}
-              compileSummary={
-                result?.compileSummary ??
-                (viewingStoredRunId
-                  ? result
-                    ? "Stored run — rematerialize via Open in workspace"
-                    : "Historical run — no stored .tex; re-run synthesis to rematerialize"
-                  : "")
-              }
-              materializing={materializing}
-              onOpen={handleOpenWorkspace}
-              canOpen={Boolean(result)}
-              hideScores
-            />
-          )}
-
-          <RunsHistory
-            runs={runs}
-            loading={runsLoading}
-            error={runsError}
-            activeRunId={viewingStoredRunId}
-            personaLabel={personaLabel}
-            onRefresh={() => void refreshRuns()}
-            onOpen={handleOpenRun}
-            disabled={running}
-          />
-        </div>
-      </ScrollArea>
-      <AddKnowledgeDialog
-        open={addKnowledgeOpen}
-        onOpenChange={setAddKnowledgeOpen}
+      <ConfirmDialog
+        open={confirmNoSearchOpen}
+        onOpenChange={setConfirmNoSearchOpen}
+        title={CAREER_COPY.confirmWithoutSemanticSearchTitle}
+        description={CAREER_COPY.confirmWithoutSemanticSearchDescription}
+        confirmLabel={CAREER_COPY.confirmWithoutSemanticSearchConfirm}
+        cancelLabel={CAREER_COPY.confirmWithoutSemanticSearchCancel}
+        secondaryActionLabel={CAREER_COPY.openAiSettings}
+        onSecondaryAction={() => {
+          setConfirmNoSearchOpen(false);
+          dispatchOpenSettings("ai");
+        }}
+        onConfirm={() => {
+          setConfirmNoSearchOpen(false);
+          void executeRun();
+        }}
       />
     </div>
   );

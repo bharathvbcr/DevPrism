@@ -13,6 +13,7 @@ import { Progress } from "@/components/ui/progress";
 import { ScrollArea } from "@/components/ui/scroll-area";
 import { cn } from "@/lib/utils";
 import { resolveAiProvider } from "@/lib/ai-assist";
+import { CAREER_STAGE_LABELS } from "@/lib/career/copy";
 import {
   formatStageMs,
   listStageTimings,
@@ -34,16 +35,7 @@ export const SYNTHESIS_STAGE_ORDER: SynthesisStageId[] = [
   "done",
 ];
 
-const STAGE_LABELS: Record<string, string> = {
-  analyzing: "Analyze JD",
-  scoring: "Score blocks",
-  selecting: "Select",
-  evidence: "Evidence",
-  rewriting: "Rewrite",
-  critic: "Critic",
-  assembling: "Assemble",
-  done: "Done",
-};
+const STAGE_LABELS: Record<string, string> = CAREER_STAGE_LABELS;
 
 const FALLBACK_LABELS: Record<string, string> = {
   "llm-failed": "LLM failed",

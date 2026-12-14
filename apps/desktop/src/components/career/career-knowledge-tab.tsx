@@ -29,6 +29,7 @@ import {
   type ProcessingProgress,
 } from "@/lib/career";
 import { debounce, onCareerDbChanged } from "@/lib/career/db-events";
+import { CAREER_COPY } from "@/lib/career/copy";
 import { useCareerStore } from "@/stores/career-store";
 import { pickProjectFiles } from "@/lib/platform-dialog";
 import {
@@ -206,11 +207,9 @@ export function CareerKnowledgeTab() {
         }
       }
       if (deferred) {
-        setNotice(
-          "Chunks stored without embeddings. Install an embedding model (or configure Gemini embeddings) then backfill.",
-        );
+        setNotice(CAREER_COPY.indexDeferredNotice);
         toast.warning(
-          `Ingested ${paths.length} source(s), but embeddings were deferred`,
+          `Ingested ${paths.length} source(s), but search indexing was deferred`,
         );
       } else {
         toast.success(`Ingested ${paths.length} source(s)`);
@@ -269,10 +268,8 @@ export function CareerKnowledgeTab() {
         status: deferred ? "deferred" : "done",
       });
       if (deferred) {
-        setNotice(
-          "Chunks stored without embeddings. Install an embedding model then backfill.",
-        );
-        toast.warning("Ingested content, but embeddings were deferred");
+        setNotice(CAREER_COPY.indexDeferredNotice);
+        toast.warning("Ingested content, but search indexing was deferred");
       } else {
         toast.success("Ingested pasted content");
       }
@@ -306,7 +303,9 @@ export function CareerKnowledgeTab() {
   const handleBackfill = async () => {
     setBusy(true);
     const id = "backfill";
-    setProgressItems([{ id, label: "Backfill embeddings", status: "active" }]);
+    setProgressItems([
+      { id, label: CAREER_COPY.indexKnowledgeAction, status: "active" },
+    ]);
     try {
       const out = await backfillKbEmbeddings({
         onProcessingProgress: (progress) => {
@@ -314,16 +313,14 @@ export function CareerKnowledgeTab() {
         },
       });
       if (out.deferred) {
-        patchItem(id, { status: "deferred", error: out.error });
-        setNotice(
-          out.error ??
-            "Still no embedding provider. Start tessl-embed, pull nomic-embed-text, or use a Gemini credential.",
-        );
-        toast.warning(
-          out.error ??
-            "Embeddings still unavailable. Start tessl-embed, pull nomic-embed-text, or open AI settings.",
-        );
+        patchItem(id, {
+          status: "deferred",
+          error: CAREER_COPY.indexDeferredToast,
+        });
+        setNotice(CAREER_COPY.indexDeferredNotice);
+        toast.warning(CAREER_COPY.indexDeferredToast);
       } else {
+        const summary = CAREER_COPY.indexUpdatedCount(out.embedded, "note");
         patchItem(id, {
           status: "done",
           progress: {
@@ -331,11 +328,11 @@ export function CareerKnowledgeTab() {
             current: out.embedded,
             total: Math.max(1, out.embedded),
             chunks: out.embedded,
-            detail: `Embedded ${out.embedded} chunk(s)`,
+            detail: summary,
           },
         });
         setNotice(null);
-        toast.success(`Embedded ${out.embedded} chunk(s)`);
+        toast.success(summary);
       }
       await refresh();
     } catch (err) {
@@ -354,7 +351,7 @@ export function CareerKnowledgeTab() {
       const creds = useClaudeSetupStore.getState().openAiCredentials ?? [];
       const baseUrl = getOllamaBaseUrl(resolveOllamaCredential(creds, null));
       await pull(FALLBACK_EMBED_MODEL.id, baseUrl);
-      toast.success(`Pulling ${FALLBACK_EMBED_MODEL.id}`);
+      toast.success(CAREER_COPY.semanticSearchInstallingToast);
     } catch (err) {
       toast.error(err instanceof Error ? err.message : String(err));
     }
@@ -430,7 +427,7 @@ export function CareerKnowledgeTab() {
             onClick={() => void handleBackfill()}
           >
             <RefreshCwIcon className="size-3.5" />
-            Backfill embeddings
+            {CAREER_COPY.indexKnowledgeAction}
           </Button>
           <Button
             size="sm"
@@ -438,7 +435,7 @@ export function CareerKnowledgeTab() {
             disabled={pulling || busy}
             onClick={() => void handlePullEmbed()}
           >
-            Pull {FALLBACK_EMBED_MODEL.id}
+            {CAREER_COPY.semanticSearchInstallAction}
           </Button>
         </div>
 
@@ -450,11 +447,11 @@ export function CareerKnowledgeTab() {
         {notice && (
           <InlineBanner
             kind="warning"
-            title="Embeddings deferred"
+            title={CAREER_COPY.indexDeferredTitle}
             message={notice}
-            actionLabel="Pull embedding model"
+            actionLabel={CAREER_COPY.semanticSearchInstallAction}
             onAction={() => void handlePullEmbed()}
-            secondaryActionLabel="AI settings"
+            secondaryActionLabel={CAREER_COPY.openAiSettings}
             onSecondaryAction={() => dispatchOpenSettings("ai")}
             onDismiss={() => setNotice(null)}
           />
@@ -526,7 +523,7 @@ export function CareerKnowledgeTab() {
         </div>
         {missingBySource == null && sources.length > 0 && !loading && (
           <p className="text-[11px] text-warning-text">
-            Couldn't verify embed coverage — refresh to retry.
+            {CAREER_COPY.indexCoverageUnknown}
           </p>
         )}
         {loading && sources.length === 0 ? (
@@ -569,9 +566,9 @@ export function CareerKnowledgeTab() {
                           <Badge
                             variant="destructive"
                             className="text-[10px]"
-                            title="Chunks without embeddings"
+                            title={CAREER_COPY.missingIndexBadgeTitle}
                           >
-                            {missing} missing embeds
+                            {CAREER_COPY.missingIndexBadge(missing)}
                           </Badge>
                         )}
                       </div>

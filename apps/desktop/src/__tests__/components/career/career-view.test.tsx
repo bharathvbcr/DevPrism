@@ -3,6 +3,7 @@ import { render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { isTauri } from "@/lib/runtime/is-tauri";
 import { useCareerStore } from "@/stores/career-store";
+import { useSettingsStore } from "@/stores/settings-store";
 import { useSynthesisStore } from "@/stores/synthesis-store";
 
 vi.mock("@tauri-apps/api/window", () => ({
@@ -56,6 +57,47 @@ describe("CareerView", () => {
       loadAll: vi.fn(async () => {}),
       closeCareer: vi.fn(),
       setActiveTab: useCareerStore.getState().setActiveTab,
+    });
+    useSynthesisStore.setState({
+      readiness: {
+        checkedAt: Date.now(),
+        text: {
+          status: "ok",
+          available: true,
+          backend: "ollama",
+          model: "llama3.2",
+          streams: true,
+          issue: null,
+          message: "Ollama ready",
+        },
+        embeddings: {
+          status: "ok",
+          available: true,
+          issue: null,
+          message: "Semantic search ready",
+        },
+        data: {
+          status: "ok",
+          blockCount: 2,
+          blocksMissingEmbeddings: 0,
+          kbSourceCount: 1,
+          kbChunksMissingEmbeddings: 0,
+          message: "2 experience blocks · 1 knowledge source",
+        },
+        canRunWithAi: true,
+        embeddingsDown: false,
+      },
+      readinessLoading: false,
+      refreshReadiness: vi.fn(async () => {}),
+    });
+    useSettingsStore.setState({
+      resumeHeader: {
+        fullName: "Ada Lovelace",
+        email: "ada@example.com",
+        phone: "",
+        cityRegion: "",
+      },
+      resumeSummary: "",
     });
   });
 
@@ -131,5 +173,41 @@ describe("CareerView", () => {
 
     expect(useCareerStore.getState().loadAll).toHaveBeenCalled();
     expect(refreshReadiness).toHaveBeenCalled();
+  });
+
+  it("exposes health status popover and Resume profile dialog across all tabs", async () => {
+    const user = userEvent.setup();
+    render(<CareerView />);
+
+    const healthTrigger = screen.getByRole("button", {
+      name: /Career health: Ready/i,
+    });
+    const profileTrigger = screen.getByRole("button", {
+      name: /Resume profile/i,
+    });
+    expect(healthTrigger).toBeInTheDocument();
+    expect(profileTrigger).toBeInTheDocument();
+
+    // Open health popover
+    await user.click(healthTrigger);
+    expect(await screen.findByText("AI writing")).toBeInTheDocument();
+    expect(screen.getByText("Semantic search")).toBeInTheDocument();
+    expect(screen.getByText("Experience blocks")).toBeInTheDocument();
+    expect(screen.getByText("Knowledge sources")).toBeInTheDocument();
+
+    // Switch to Knowledge and Synthesize tabs — header tools remain accessible
+    await user.click(screen.getByRole("tab", { name: /knowledge/i }));
+    expect(
+      screen.getByRole("button", { name: /Resume profile/i }),
+    ).toBeInTheDocument();
+
+    await user.click(screen.getByRole("tab", { name: /synthesize/i }));
+    await user.click(screen.getByRole("button", { name: /Resume profile/i }));
+
+    const dialog = await screen.findByRole("dialog");
+    expect(dialog).toHaveTextContent("Resume profile");
+    expect(screen.getByLabelText("Full name")).toHaveValue("Ada Lovelace");
+    expect(screen.getByLabelText("Email")).toHaveValue("ada@example.com");
+    expect(screen.getByLabelText("Professional summary")).toBeInTheDocument();
   });
 });

@@ -135,7 +135,7 @@ export const ReplacePreviewDrawer: React.FC<{ className?: string }> = ({
                       key={`${filePreview.relativePath}:${hunk.line}`}
                       className="space-y-0.5"
                     >
-                      <div className="flex items-start gap-2 rounded bg-red-500/12 px-2 py-0.5 text-red-900 dark:bg-red-500/20 dark:text-red-200">
+                      <div className="flex items-start gap-2 rounded bg-diff-del-bg px-2 py-0.5 text-diff-del-text">
                         <span className="w-4 shrink-0 select-none text-center font-semibold">
                           -
                         </span>

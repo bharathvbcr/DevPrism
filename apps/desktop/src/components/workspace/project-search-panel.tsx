@@ -62,7 +62,7 @@ function renderHighlightedLine(
       parts.push(
         <mark
           key={`m-${i}-${start}`}
-          className="rounded-[2px] border border-amber-400/60 bg-amber-200/70 px-0.5 text-foreground dark:border-amber-500/50 dark:bg-amber-500/30"
+          className="rounded-[2px] border border-warning-border bg-warning/25 px-0.5 text-foreground"
         >
           {lineText.slice(start, end)}
         </mark>,

@@ -191,7 +191,7 @@ export function CloneGitDialog({
           {error && (
             <div
               role="alert"
-              className="flex items-start gap-2 rounded-lg border border-destructive/40 bg-destructive/10 px-3 py-2 text-destructive-tint-foreground text-xs leading-relaxed"
+              className="flex items-start gap-2 rounded-lg border border-destructive/40 bg-destructive/10 px-3 py-2 text-destructive-text text-xs leading-relaxed"
             >
               <AlertCircleIcon className="mt-0.5 size-3.5 shrink-0" />
               <span>{error}</span>

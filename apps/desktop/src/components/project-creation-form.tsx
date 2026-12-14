@@ -213,7 +213,7 @@ export function ProjectCreationForm({
                           type="button"
                           aria-label={`Remove ${fileName}`}
                           onClick={() => form.handleRemoveAttachment(path)}
-                          className="flex size-6 shrink-0 items-center justify-center rounded-md text-muted-foreground transition-colors hover:bg-destructive/10 hover:text-destructive"
+                          className="flex size-6 shrink-0 items-center justify-center rounded-md text-muted-foreground transition-colors hover:bg-destructive/10 hover:text-destructive-text"
                         >
                           <XIcon className="size-3" />
                         </button>

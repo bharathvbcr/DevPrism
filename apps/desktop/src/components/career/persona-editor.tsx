@@ -262,7 +262,7 @@ export function PersonaEditor({
                     type="button"
                     size="icon"
                     variant="ghost"
-                    className="size-8 shrink-0 text-muted-foreground hover:text-destructive"
+                    className="size-8 shrink-0 text-muted-foreground hover:text-destructive-text"
                     aria-label={`Remove skill ${row.skill.trim() || idx + 1}`}
                     onClick={() => removeSkillRow(row.rowId)}
                   >
@@ -326,7 +326,7 @@ export function PersonaEditor({
                     type="button"
                     size="icon"
                     variant="ghost"
-                    className="size-6 text-muted-foreground hover:text-destructive"
+                    className="size-6 text-muted-foreground hover:text-destructive-text"
                     aria-label={`Remove ${SECTION_DISPLAY[section]} from section order`}
                     onClick={() => removeSection(section)}
                   >

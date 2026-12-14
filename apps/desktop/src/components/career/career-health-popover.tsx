@@ -54,15 +54,17 @@ function computeOverallHealth(
 function LevelIcon({ level }: { level: ReadinessLevel }) {
   if (level === "ok") {
     return (
-      <CheckCircle2Icon className="mt-0.5 size-3.5 shrink-0 text-success" />
+      <CheckCircle2Icon className="mt-0.5 size-3.5 shrink-0 text-success-text" />
     );
   }
   if (level === "warn") {
     return (
-      <AlertTriangleIcon className="mt-0.5 size-3.5 shrink-0 text-warning" />
+      <AlertTriangleIcon className="mt-0.5 size-3.5 shrink-0 text-warning-text" />
     );
   }
-  return <XCircleIcon className="mt-0.5 size-3.5 shrink-0 text-destructive" />;
+  return (
+    <XCircleIcon className="mt-0.5 size-3.5 shrink-0 text-destructive-text" />
+  );
 }
 
 /**
@@ -193,11 +195,11 @@ export function CareerHealthPopover() {
           {overall === "checking" || readinessLoading ? (
             <Loader2Icon className="size-3 animate-spin text-muted-foreground" />
           ) : overall === "ok" ? (
-            <CheckCircle2Icon className="size-3 text-success" />
+            <CheckCircle2Icon className="size-3 text-success-text" />
           ) : overall === "warn" ? (
-            <AlertTriangleIcon className="size-3 text-warning" />
+            <AlertTriangleIcon className="size-3 text-warning-text" />
           ) : (
-            <XCircleIcon className="size-3 text-destructive" />
+            <XCircleIcon className="size-3 text-destructive-text" />
           )}
           <span>{pillLabel}</span>
         </Button>

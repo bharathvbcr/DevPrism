@@ -422,7 +422,7 @@ export const ProblemsDock: React.FC<ProblemsDockProps> = ({
             >
               {copiedLog ? (
                 <>
-                  <CheckIcon className="size-3 text-success" />
+                  <CheckIcon className="size-3 text-success-text" />
                   <span>Copied</span>
                 </>
               ) : (

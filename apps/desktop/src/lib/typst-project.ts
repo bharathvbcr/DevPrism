@@ -8,6 +8,7 @@
  */
 
 import { invoke } from "@tauri-apps/api/core";
+import type { SynctexForwardResult, SynctexResult } from "@/lib/latex-compiler";
 import type { ProjectFile } from "@/stores/document-store";
 
 /** Well-known entry-point names, preferred when several roots exist. */
@@ -175,6 +176,61 @@ export async function compileTypstProject(
   if (overlay !== undefined) args.overlay = overlay;
   const buffer = await invoke<ArrayBuffer>("typst_compile_document", args);
   return new Uint8Array(buffer);
+}
+
+/**
+ * Forward sync for Typst documents: map a 1-based source line (and optional
+ * 1-based column) to a PDF page and bounding box.
+ */
+export async function typstSyncForward(
+  projectDir: string,
+  mainFile: string,
+  file: string,
+  line: number,
+  column?: number,
+): Promise<SynctexForwardResult | null> {
+  try {
+    const args: {
+      projectDir: string;
+      mainFile: string;
+      file: string;
+      line: number;
+      column?: number;
+    } = { projectDir, mainFile, file, line };
+    if (column !== undefined && column > 0) args.column = column;
+    const result = await invoke<SynctexForwardResult | null>(
+      "typst_sync_forward",
+      args,
+    );
+    return result ?? null;
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * Inverse sync for Typst documents: map a PDF click or selection point
+ * `(page, x, y)` in points to a 1-based source file, line, and column.
+ */
+export async function typstSyncInverse(
+  projectDir: string,
+  mainFile: string,
+  page: number,
+  x: number,
+  y: number,
+): Promise<SynctexResult | null> {
+  try {
+    const result = await invoke<SynctexResult | null>("typst_sync_inverse", {
+      projectDir,
+      mainFile,
+      page,
+      x,
+      y,
+    });
+    return result ?? null;
+  } catch {
+    return null;
+  }
 }
 
 /** Headings for the document outline: `= Title`, `== Section`, … */

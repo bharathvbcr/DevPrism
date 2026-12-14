@@ -153,6 +153,7 @@ import {
 } from "@/lib/typst-diagnostics";
 import { type CompileRootOption } from "@/lib/compile-targets";
 import { useCompileRoots } from "@/stores/document-selectors";
+import { typstSyncInverse } from "@/lib/typst-project";
 import { runCompile } from "@/lib/compile-orchestrator";
 import {
   createAutoCompileScheduler,
@@ -747,7 +748,16 @@ export function PdfPreview() {
   const handleSynctexClick = useCallback(
     async (page: number, x: number, y: number) => {
       if (!projectRoot) return;
-      const result = await synctexEdit(projectRoot, page, x, y);
+      const result =
+        currentCompileRoot?.engine === "typst"
+          ? await typstSyncInverse(
+              projectRoot,
+              currentCompileRoot.targetPath,
+              page,
+              x,
+              y,
+            )
+          : await synctexEdit(projectRoot, page, x, y);
       if (!result) return;
 
       const state = useDocumentStore.getState();
@@ -784,7 +794,7 @@ export function PdfPreview() {
         requestJumpToPosition(offset);
       }
     },
-    [projectRoot, setActiveFile, requestJumpToPosition],
+    [projectRoot, currentCompileRoot, setActiveFile, requestJumpToPosition],
   );
 
   // Resolved source location from synctex
@@ -799,16 +809,26 @@ export function PdfPreview() {
     setResolvedSource(null);
   }, []);
 
-  // When PDF selection changes, resolve source via synctex
+  // When PDF selection changes, resolve source via synctex or Typst inverse sync
   useEffect(() => {
     if (!pdfSelection || !projectRoot) return;
     let cancelled = false;
-    synctexEdit(
-      projectRoot,
-      pdfSelection.pageNumber,
-      pdfSelection.pdfX,
-      pdfSelection.pdfY,
-    )
+    const lookup =
+      currentCompileRoot?.engine === "typst"
+        ? typstSyncInverse(
+            projectRoot,
+            currentCompileRoot.targetPath,
+            pdfSelection.pageNumber,
+            pdfSelection.pdfX,
+            pdfSelection.pdfY,
+          )
+        : synctexEdit(
+            projectRoot,
+            pdfSelection.pageNumber,
+            pdfSelection.pdfX,
+            pdfSelection.pdfY,
+          );
+    lookup
       .then((result) => {
         if (cancelled || !result) return;
         setResolvedSource(result);
@@ -817,7 +837,7 @@ export function PdfPreview() {
     return () => {
       cancelled = true;
     };
-  }, [pdfSelection, projectRoot]);
+  }, [pdfSelection, projectRoot, currentCompileRoot]);
 
   const pdfContextLabel = resolvedSource
     ? `~@${resolvedSource.file}:${resolvedSource.line}`

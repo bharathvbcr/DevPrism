@@ -261,23 +261,79 @@ pub(crate) use nofollow::{
 ///
 /// Backups are best-effort but failures abort the operation: silently writing
 /// without the backup the response promised is worse than refusing.
+///
+/// Symlinks along both the source file path and every component of the backup
+/// destination path are refused so a planted symlink under `.prism` or
+/// `.prism/mcp-backups` can never redirect backup writes outside `root`.
 pub fn backup_file(root: &Path, file: &Path) -> Result<PathBuf, String> {
-    let rel = file
-        .strip_prefix(root)
-        .map_err(|_| "backup target is not inside the project root".to_string())?;
     let ts = std::time::SystemTime::now()
         .duration_since(std::time::UNIX_EPOCH)
         .map(|d| d.as_millis())
         .unwrap_or(0);
-    let dest = root
-        .join(".prism")
-        .join("mcp-backups")
-        .join(ts.to_string())
-        .join(rel);
-    if let Some(parent) = dest.parent() {
-        std::fs::create_dir_all(parent).map_err(|e| format!("Failed to create backup dir: {e}"))?;
+    backup_file_at(root, file, ts)
+}
+
+fn backup_file_at(root: &Path, file: &Path, ts: u128) -> Result<PathBuf, String> {
+    let rel = file
+        .strip_prefix(root)
+        .map_err(|_| "backup target is not inside the project root".to_string())?;
+
+    let mut rel_components: Vec<&std::ffi::OsStr> = Vec::new();
+    for comp in rel.components() {
+        match comp {
+            Component::Normal(name) => rel_components.push(name),
+            Component::CurDir => {}
+            Component::ParentDir | Component::RootDir | Component::Prefix(_) => {
+                return Err("backup target is not inside the project root".to_string());
+            }
+        }
     }
-    std::fs::copy(file, &dest).map_err(|e| format!("Failed to back up {}: {e}", file.display()))?;
+    let Some((&file_name, rel_parents)) = rel_components.split_last() else {
+        return Err("backup target is not a file inside the project root".to_string());
+    };
+
+    let mut src = open_read_nofollow(file)
+        .map_err(|e| format!("Failed to back up {}: {e}", file.display()))?;
+    let src_meta = src
+        .metadata()
+        .map_err(|e| format!("Failed to back up {}: {e}", file.display()))?;
+    if !src_meta.is_file() {
+        return Err(format!(
+            "Failed to back up {}: source is not a regular file",
+            file.display()
+        ));
+    }
+
+    let ts_str = ts.to_string();
+    let mut dir = DirFd::open(root).map_err(|e| format!("Failed to create backup dir: {e}"))?;
+    dir = dir
+        .subdir(std::ffi::OsStr::new(".prism"))
+        .map_err(|e| format!("Failed to create backup dir: {e}"))?;
+    dir = dir
+        .subdir(std::ffi::OsStr::new("mcp-backups"))
+        .map_err(|e| format!("Failed to create backup dir: {e}"))?;
+    dir = dir
+        .subdir(std::ffi::OsStr::new(&ts_str))
+        .map_err(|e| format!("Failed to create backup dir: {e}"))?;
+    for parent_comp in rel_parents {
+        dir = dir
+            .subdir(parent_comp)
+            .map_err(|e| format!("Failed to create backup dir: {e}"))?;
+    }
+
+    let mut dst_file = dir
+        .create_new(file_name)
+        .map_err(|e| format!("Failed to back up {}: {e}", file.display()))?;
+    if let Err(e) = std::io::copy(&mut src, &mut dst_file).and_then(|_| dst_file.sync_all()) {
+        drop(dst_file);
+        let _ = dir.unlink_file(file_name);
+        return Err(format!("Failed to back up {}: {e}", file.display()));
+    }
+
+    let mut dest = root.join(".prism").join("mcp-backups").join(&ts_str);
+    for comp in rel_components {
+        dest.push(comp);
+    }
     Ok(dest)
 }
 
@@ -800,8 +856,26 @@ mod nofollow {
         path: PathBuf,
     }
 
+    fn reject_symlink_ancestors(path: &Path) -> io::Result<()> {
+        for ancestor in path.ancestors() {
+            if ancestor.as_os_str().is_empty() || ancestor.parent().is_none() {
+                continue;
+            }
+            match fs::symlink_metadata(ancestor) {
+                Ok(meta) if meta.file_type().is_symlink() => {
+                    return Err(io::Error::other("refusing to follow symlink"));
+                }
+                Ok(_) => {}
+                Err(e) if e.kind() == io::ErrorKind::NotFound => {}
+                Err(e) => return Err(e),
+            }
+        }
+        Ok(())
+    }
+
     impl DirFd {
         pub(crate) fn open(path: &Path) -> io::Result<Self> {
+            reject_symlink_ancestors(path)?;
             if path.is_dir() {
                 Ok(Self {
                     path: path.to_path_buf(),
@@ -812,6 +886,7 @@ mod nofollow {
         }
 
         pub(crate) fn ensure(path: &Path) -> io::Result<Self> {
+            reject_symlink_ancestors(path)?;
             fs::create_dir_all(path)?;
             Ok(Self {
                 path: path.to_path_buf(),
@@ -820,22 +895,27 @@ mod nofollow {
 
         pub(crate) fn subdir(&self, name: &OsStr) -> io::Result<Self> {
             let path = self.path.join(name);
+            reject_symlink_ancestors(&path)?;
             fs::create_dir_all(&path)?;
             Ok(Self { path })
         }
 
         pub(crate) fn write(&self, name: &OsStr, bytes: &[u8]) -> io::Result<()> {
-            let mut file = File::create(self.path.join(name))?;
+            let path = self.path.join(name);
+            reject_symlink_ancestors(&path)?;
+            let mut file = File::create(path)?;
             file.write_all(bytes)?;
             file.sync_all()?;
             Ok(())
         }
 
         pub(crate) fn create_new(&self, name: &OsStr) -> io::Result<File> {
+            let path = self.path.join(name);
+            reject_symlink_ancestors(&path)?;
             fs::OpenOptions::new()
                 .write(true)
                 .create_new(true)
-                .open(self.path.join(name))
+                .open(path)
         }
 
         pub(crate) fn unlink_file(&self, name: &OsStr) -> io::Result<()> {
@@ -866,6 +946,7 @@ mod nofollow {
     }
 
     pub(crate) fn write_nofollow(path: &Path, bytes: &[u8]) -> io::Result<()> {
+        reject_symlink_ancestors(path)?;
         if let Some(parent) = path.parent() {
             if !parent.as_os_str().is_empty() {
                 fs::create_dir_all(parent)?;
@@ -875,32 +956,13 @@ mod nofollow {
     }
 
     pub(crate) fn append_nofollow(path: &Path, bytes: &[u8]) -> io::Result<()> {
-        for ancestor in path.ancestors() {
-            if ancestor.as_os_str().is_empty() || ancestor.parent().is_none() {
-                continue;
-            }
-            match fs::symlink_metadata(ancestor) {
-                Ok(meta) if meta.file_type().is_symlink() => {
-                    return Err(io::Error::other("refusing to follow symlink"));
-                }
-                Ok(_) => {}
-                Err(e) if e.kind() == io::ErrorKind::NotFound => {}
-                Err(e) => return Err(e),
-            }
-        }
+        reject_symlink_ancestors(path)?;
         if let Some(parent) = path.parent() {
             if !parent.as_os_str().is_empty() {
                 fs::create_dir_all(parent)?;
             }
         }
-        match fs::symlink_metadata(path) {
-            Ok(meta) if meta.file_type().is_symlink() => {
-                return Err(io::Error::other("refusing to follow symlink"));
-            }
-            Ok(_) => {}
-            Err(e) if e.kind() == io::ErrorKind::NotFound => {}
-            Err(e) => return Err(e),
-        }
+        reject_symlink_ancestors(path)?;
         let mut file = fs::OpenOptions::new()
             .create(true)
             .append(true)
@@ -910,6 +972,7 @@ mod nofollow {
     }
 
     pub(crate) fn open_read_nofollow(path: &Path) -> io::Result<File> {
+        reject_symlink_ancestors(path)?;
         File::open(path)
     }
 
@@ -1173,6 +1236,95 @@ mod tests {
         assert!(dest.starts_with(root.join(".prism").join("mcp-backups")));
         assert_eq!(std::fs::read_to_string(dest).unwrap(), "old");
         let _ = std::fs::remove_dir_all(&root);
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn backup_refuses_dot_prism_symlink() {
+        let root = tmpdir("backup-prism-sym");
+        let outside = tmpdir("backup-prism-sym-out");
+        let file = root.join("chapters").join("cv.typ");
+        std::fs::create_dir_all(file.parent().unwrap()).unwrap();
+        std::fs::write(&file, "secret-resume").unwrap();
+        std::os::unix::fs::symlink(&outside, root.join(".prism")).unwrap();
+
+        assert!(backup_file(&root, &file).is_err());
+        assert_eq!(
+            std::fs::read_dir(&outside).unwrap().count(),
+            0,
+            "backup wrote outside root via .prism symlink"
+        );
+        let _ = std::fs::remove_dir_all(&root);
+        let _ = std::fs::remove_dir_all(&outside);
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn backup_refuses_mcp_backups_symlink() {
+        let root = tmpdir("backup-dir-sym");
+        let outside = tmpdir("backup-dir-sym-out");
+        let file = root.join("chapters").join("cv.typ");
+        std::fs::create_dir_all(file.parent().unwrap()).unwrap();
+        std::fs::write(&file, "secret-resume").unwrap();
+        std::fs::create_dir_all(root.join(".prism")).unwrap();
+        std::os::unix::fs::symlink(&outside, root.join(".prism").join("mcp-backups")).unwrap();
+
+        assert!(backup_file(&root, &file).is_err());
+        assert_eq!(
+            std::fs::read_dir(&outside).unwrap().count(),
+            0,
+            "backup wrote outside root via .prism/mcp-backups symlink"
+        );
+        let _ = std::fs::remove_dir_all(&root);
+        let _ = std::fs::remove_dir_all(&outside);
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn backup_refuses_nested_backup_subdir_and_file_symlinks() {
+        let root = tmpdir("backup-nested-sym");
+        let outside = tmpdir("backup-nested-sym-out");
+        let file = root.join("chapters").join("cv.typ");
+        std::fs::create_dir_all(file.parent().unwrap()).unwrap();
+        std::fs::write(&file, "secret-resume").unwrap();
+
+        // Case 1: nested subdirectory under .prism/mcp-backups/<ts>/chapters is a symlink.
+        let ts_dir = root.join(".prism").join("mcp-backups").join("12345");
+        std::fs::create_dir_all(&ts_dir).unwrap();
+        std::os::unix::fs::symlink(&outside, ts_dir.join("chapters")).unwrap();
+
+        assert!(backup_file_at(&root, &file, 12345).is_err());
+        assert_eq!(
+            std::fs::read_dir(&outside).unwrap().count(),
+            0,
+            "backup wrote outside root via nested subdir symlink"
+        );
+
+        // Case 2: planted symlink at the final backup file name.
+        let victim = outside.join("victim.typ");
+        std::fs::write(&victim, "untouched").unwrap();
+        let ts_dir2 = root
+            .join(".prism")
+            .join("mcp-backups")
+            .join("67890")
+            .join("chapters");
+        std::fs::create_dir_all(&ts_dir2).unwrap();
+        std::os::unix::fs::symlink(&victim, ts_dir2.join("cv.typ")).unwrap();
+
+        assert!(backup_file_at(&root, &file, 67890).is_err());
+        assert_eq!(
+            std::fs::read_to_string(&victim).unwrap(),
+            "untouched",
+            "backup followed planted destination file symlink"
+        );
+
+        // Case 3: source file itself is a symlink pointing outside root.
+        let src_link = root.join("chapters").join("linked.typ");
+        std::os::unix::fs::symlink(&victim, &src_link).unwrap();
+        assert!(backup_file(&root, &src_link).is_err());
+
+        let _ = std::fs::remove_dir_all(&root);
+        let _ = std::fs::remove_dir_all(&outside);
     }
 
     #[cfg(unix)]

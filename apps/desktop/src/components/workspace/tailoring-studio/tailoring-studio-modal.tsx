@@ -69,11 +69,15 @@ export function TailoringStudioModal({
   const [jobDescription, setJobDescription] = useState(targetVariant?.jd || "");
   const [personaId, setPersonaId] = useState<string>("ai");
   const [personas, setPersonas] = useState<Persona[]>([]);
+  const [personasLoadError, setPersonasLoadError] = useState<string | null>(
+    null,
+  );
 
   // Execution state
   const [status, setStatus] = useState<
     "idle" | "running" | "completed" | "cancelled" | "error"
   >("idle");
+  const [runError, setRunError] = useState<string | null>(null);
   const [runId, setRunId] = useState<string | null>(null);
   const [currentPhase, setCurrentPhase] = useState<number>(1);
   const [progressPercent, setProgressPercent] = useState<number>(0);
@@ -111,19 +115,29 @@ export function TailoringStudioModal({
     }
   }, [targetVariant]);
 
-  // Load personas from career DB
+  // Load personas from career DB once per modal open
   useEffect(() => {
-    if (open) {
-      listPersonas()
-        .then((items) => {
-          if (items && items.length > 0) {
-            setPersonas(items);
-            if (!personaId) setPersonaId(items[0].id);
-          }
-        })
-        .catch(() => {});
-    }
-  }, [open, personaId]);
+    if (!open) return;
+    let active = true;
+    setPersonasLoadError(null);
+    listPersonas()
+      .then((items) => {
+        if (!active) return;
+        if (items && items.length > 0) {
+          setPersonas(items);
+          setPersonaId((current) => current || items[0].id);
+        }
+      })
+      .catch(() => {
+        if (!active) return;
+        setPersonasLoadError(
+          "Could not load saved profiles. Using built-in defaults.",
+        );
+      });
+    return () => {
+      active = false;
+    };
+  }, [open]);
 
   // Timer lifecycle during running
   useEffect(() => {
@@ -285,14 +299,19 @@ export function TailoringStudioModal({
   }, [projectRoot, masterFile]);
 
   const masterContent = useMemo(() => {
-    return (
-      masterFile?.content ||
-      "= Master Resume Document\n- Experienced Software Engineer"
-    );
+    return masterFile?.content ?? "";
   }, [masterFile]);
+  const hasMasterContent = masterContent.trim().length > 0;
 
   // Start tailoring run
   const handleStart = async () => {
+    if (!hasMasterContent) {
+      toast.error(
+        "Your resume file is empty or missing. Add resume content before starting a tailoring run.",
+      );
+      return;
+    }
+
     const trimmedJd = jobDescription.trim();
     if (!trimmedJd) {
       toast.error("Job description cannot be empty.");
@@ -303,10 +322,11 @@ export function TailoringStudioModal({
     hasCancelledBackendRef.current = false;
     runIdRef.current = null;
     setRunId(null);
+    setRunError(null);
     setStatus("running");
     setCurrentPhase(1);
     setProgressPercent(0.1);
-    setStepDescription("Initializing tailoring pipeline...");
+    setStepDescription("Preparing tailoring run...");
     setResult(null);
     setPendingApproval(null);
 
@@ -341,8 +361,12 @@ export function TailoringStudioModal({
       if (cancelledRef.current) {
         return;
       }
+      const message = err instanceof Error ? err.message : String(err);
+      setRunError(message || "An unexpected error occurred.");
       setStatus("error");
-      toast.error(`Tailoring failed: ${String(err)}`);
+      toast.error(
+        `Tailoring failed: ${message || "An unexpected error occurred."}`,
+      );
     }
   };
 
@@ -362,9 +386,10 @@ export function TailoringStudioModal({
         reason: reason || null,
       });
       setPendingApproval(null);
-      toast.success("Approval decision applied to synthesis stream.");
+      toast.success("Choice applied. Continuing tailoring.");
     } catch (err) {
       toast.error(`Failed to submit approval: ${String(err)}`);
+      throw err;
     }
   };
 
@@ -374,19 +399,20 @@ export function TailoringStudioModal({
       await invoke("manvi_approve_action", {
         approvalId,
         allow: false,
-        reason: reason || "User rejected bullet priority option",
+        reason: reason || "User skipped suggested change",
       });
       setPendingApproval(null);
-      toast.info("Action rejected; fallback path active.");
+      toast.info("Suggestion skipped. Using default phrasing.");
     } catch (err) {
-      toast.error(`Failed to reject approval: ${String(err)}`);
+      toast.error(`Failed to skip suggestion: ${String(err)}`);
+      throw err;
     }
   };
 
   // Cancel in-flight run
   const handleCancelRun = async () => {
     const activeRunId = runIdRef.current || runId;
-    if (!activeRunId && status !== "running") return;
+    if (!activeRunId && status !== "running" && !pendingApproval) return;
 
     cancelledRef.current = true;
     setCancelling(true);
@@ -409,6 +435,14 @@ export function TailoringStudioModal({
   // Accept and Open in Editor
   const handleAccept = async () => {
     if (!result) return;
+    const contentToPersist = result.rewrittenContent?.trim() ?? "";
+    if (!contentToPersist) {
+      toast.error(
+        "Cannot save an empty tailored resume. Run tailoring again to generate content.",
+      );
+      return;
+    }
+
     setAccepting(true);
     try {
       const finalName =
@@ -445,10 +479,6 @@ export function TailoringStudioModal({
           resetTabs: true,
         });
 
-        // Apply rewritten tailored content to the active variant document and persist to disk
-        const contentToPersist =
-          result.rewrittenContent?.trim() || masterContent;
-
         const docState = useDocumentStore.getState();
         const targetFile =
           docState.files.find(
@@ -461,7 +491,7 @@ export function TailoringStudioModal({
           docState.files.find((f) => f.id === docState.activeFileId) ||
           docState.files[0];
 
-        if (targetFile && contentToPersist) {
+        if (targetFile) {
           docState.updateFileContent(targetFile.id, contentToPersist);
           await docState.saveFile(targetFile.id);
         }
@@ -482,6 +512,7 @@ export function TailoringStudioModal({
     runIdRef.current = null;
     setStatus("idle");
     setRunId(null);
+    setRunError(null);
     setResult(null);
     setPendingApproval(null);
     setCurrentPhase(1);
@@ -540,16 +571,27 @@ export function TailoringStudioModal({
         <div className="min-h-0 flex-1 overflow-y-auto py-2">
           {status === "completed" && result ? (
             /* Diff Review and Accept View */
-            <TailoringDiffReview
-              masterContent={masterContent}
-              tailoredContent={result.rewrittenContent || masterContent}
-              atsScore={result.atsScore}
-              metricsPreserved={result.metricsPreserved}
-              phasesCompleted={result.phasesCompleted}
-              onAccept={handleAccept}
-              onDiscard={handleReset}
-              accepting={accepting}
-            />
+            <div className="flex h-full min-h-0 flex-col gap-3">
+              {!result.rewrittenContent?.trim() && (
+                <div
+                  role="alert"
+                  className="rounded-lg border border-destructive/30 bg-destructive/10 px-3 py-2 text-destructive-text text-xs"
+                >
+                  The tailoring run returned empty resume content and cannot be
+                  saved. Discard and try running tailoring again.
+                </div>
+              )}
+              <TailoringDiffReview
+                masterContent={masterContent}
+                tailoredContent={result.rewrittenContent ?? ""}
+                atsScore={result.atsScore}
+                metricsPreserved={result.metricsPreserved}
+                phasesCompleted={result.phasesCompleted}
+                onAccept={handleAccept}
+                onDiscard={handleReset}
+                accepting={accepting}
+              />
+            </div>
           ) : status === "running" ||
             status === "cancelled" ||
             status === "error" ? (
@@ -586,24 +628,38 @@ export function TailoringStudioModal({
                   <p className="font-medium text-destructive-text text-xs">
                     An error occurred while executing the tailoring pipeline.
                   </p>
-                  <Button
-                    size="sm"
-                    variant="outline"
-                    className="mt-4"
-                    onClick={handleReset}
-                  >
-                    Try Again
-                  </Button>
+                  {runError && (
+                    <p className="mt-1.5 break-words font-mono text-destructive-text text-xs">
+                      {runError}
+                    </p>
+                  )}
+                  <div className="mt-4 flex items-center justify-center gap-2">
+                    <Button size="sm" onClick={handleStart}>
+                      Retry Run
+                    </Button>
+                    <Button size="sm" variant="outline" onClick={handleReset}>
+                      Edit Settings
+                    </Button>
+                  </div>
                 </div>
               )}
             </div>
           ) : (
             /* Preflight Configuration Form */
             <div className="space-y-4">
+              {!hasMasterContent && (
+                <div
+                  role="alert"
+                  className="rounded-lg border border-warning/30 bg-warning/10 px-3 py-2 text-warning-text text-xs"
+                >
+                  No resume content found in the active project. Add content to
+                  your resume file before starting a tailoring run.
+                </div>
+              )}
               <div className="space-y-3 rounded-xl border bg-muted/20 p-4">
                 <div className="flex items-center gap-2 font-semibold text-muted-foreground text-xs uppercase tracking-wider">
                   <FileTextIcon className="size-4 text-primary" />
-                  Target Position & Persona Configuration
+                  Target Position & Profile
                 </div>
 
                 <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
@@ -670,11 +726,11 @@ export function TailoringStudioModal({
 
                   <div>
                     <span className="block font-medium text-muted-foreground text-xs">
-                      Persona Spin
+                      Target Profile
                     </span>
                     <Select value={personaId} onValueChange={setPersonaId}>
                       <SelectTrigger className="mt-1 h-8 text-xs">
-                        <SelectValue placeholder="Persona" />
+                        <SelectValue placeholder="Select profile" />
                       </SelectTrigger>
                       <SelectContent>
                         {personas.length > 0 ? (
@@ -694,6 +750,11 @@ export function TailoringStudioModal({
                         )}
                       </SelectContent>
                     </Select>
+                    {personasLoadError && (
+                      <p className="mt-1 text-[11px] text-warning-text">
+                        {personasLoadError}
+                      </p>
+                    )}
                   </div>
                 </div>
 
@@ -761,7 +822,7 @@ export function TailoringStudioModal({
                 <Button
                   size="sm"
                   onClick={handleStart}
-                  disabled={!jobDescription.trim()}
+                  disabled={!jobDescription.trim() || !hasMasterContent}
                   className="gap-1.5 bg-primary"
                 >
                   <PlayIcon className="size-3.5" />
@@ -777,6 +838,8 @@ export function TailoringStudioModal({
           approval={pendingApproval}
           onApprove={handleApprove}
           onReject={handleReject}
+          onCancelRun={handleCancelRun}
+          cancelling={cancelling}
         />
 
         {/* Guarded Close Confirmation Dialog during Active Run */}

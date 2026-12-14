@@ -153,26 +153,20 @@ describe("Tailoring Studio Components", () => {
         />,
       );
 
-      expect(
-        screen.getByText("Tailoring Pipeline Execution"),
-      ).toBeInTheDocument();
+      expect(screen.getByText("Tailoring Progress")).toBeInTheDocument();
       expect(screen.getByText("45%")).toBeInTheDocument();
       expect(screen.getByText("02:05")).toBeInTheDocument();
       expect(
         screen.getByText("Analyzing gap analysis between master and JD..."),
       ).toBeInTheDocument();
 
-      // Check the 4 phases
-      expect(screen.getByText("Phase 1: JD Extraction")).toBeInTheDocument();
+      // Check the 4 steps
       expect(
-        screen.getByText("Phase 2: Content Selection"),
+        screen.getByText("Step 1: Analyze Job Posting"),
       ).toBeInTheDocument();
-      expect(
-        screen.getByText("Phase 3: Metric-Preserving Synthesis"),
-      ).toBeInTheDocument();
-      expect(
-        screen.getByText("Phase 4: Critic Audit & Verification"),
-      ).toBeInTheDocument();
+      expect(screen.getByText("Step 2: Select Experience")).toBeInTheDocument();
+      expect(screen.getByText("Step 3: Rewrite Bullets")).toBeInTheDocument();
+      expect(screen.getByText("Step 4: Verify Accuracy")).toBeInTheDocument();
     });
 
     it("normalizes both whole number (e.g. 75) and fractional (0.75) progress percentages safely", () => {
@@ -240,6 +234,36 @@ describe("Tailoring Studio Components", () => {
       );
 
       expect(screen.getByText("Cancelling...")).toBeInTheDocument();
+    });
+
+    it("uses semantic theme tokens without raw Tailwind palette classes in completed and cancelled states", () => {
+      const { container, rerender } = render(
+        <PhaseProgressRail
+          currentPhase={4}
+          progressPercent={1}
+          elapsedSeconds={42}
+          status="completed"
+          onCancel={vi.fn()}
+        />,
+      );
+
+      expect(container.innerHTML).not.toMatch(
+        /\b(?:emerald|amber|rose|zinc)-\d+|\btext-white\b/,
+      );
+
+      rerender(
+        <PhaseProgressRail
+          currentPhase={2}
+          progressPercent={0.5}
+          elapsedSeconds={18}
+          status="cancelled"
+          onCancel={vi.fn()}
+        />,
+      );
+
+      expect(container.innerHTML).not.toMatch(
+        /\b(?:emerald|amber|rose|zinc)-\d+|\btext-white\b/,
+      );
     });
   });
 
@@ -319,12 +343,55 @@ describe("Tailoring Studio Components", () => {
         />,
       );
 
-      const rejectBtn = screen.getByText("Reject / Fallback");
+      const rejectBtn = screen.getByText("Skip Suggestion");
       fireEvent.click(rejectBtn);
 
       await waitFor(() => {
         expect(onReject).toHaveBeenCalledWith("approval-xyz-987", undefined);
       });
+    });
+
+    it("shows inline error on approval failure and allows Retry or Cancel Run", async () => {
+      let attempt = 0;
+      const onApprove = vi.fn(async () => {
+        attempt += 1;
+        if (attempt === 1) {
+          throw new Error("IPC channel closed");
+        }
+      });
+      const onReject = vi.fn(async () => {});
+      const onCancelRun = vi.fn(async () => {});
+
+      render(
+        <ApprovalModal
+          approval={mockApproval}
+          onApprove={onApprove}
+          onReject={onReject}
+          onCancelRun={onCancelRun}
+        />,
+      );
+
+      fireEvent.click(screen.getByText("Approve & Continue"));
+
+      await waitFor(() => {
+        expect(screen.getByRole("alert")).toHaveTextContent(
+          "IPC channel closed",
+        );
+      });
+
+      // Retry succeeds on second attempt
+      fireEvent.click(screen.getByRole("button", { name: /Retry/i }));
+      await waitFor(() => {
+        expect(onApprove).toHaveBeenCalledTimes(2);
+      });
+
+      // Cancel Run button invokes onCancelRun
+      fireEvent.click(screen.getByRole("button", { name: /Cancel Run/i }));
+      expect(onCancelRun).toHaveBeenCalledTimes(1);
+
+      // Escape key also invokes onCancelRun
+      fireEvent.keyDown(document, { key: "Escape", code: "Escape" });
+      expect(onCancelRun).toHaveBeenCalledTimes(2);
     });
   });
 
@@ -347,15 +414,13 @@ describe("Tailoring Studio Components", () => {
 
       expect(screen.getByText("94% ATS Match")).toBeInTheDocument();
       expect(screen.getByText("All Metrics Preserved")).toBeInTheDocument();
-      expect(screen.getByText("(4 phases)")).toBeInTheDocument();
+      expect(screen.getByText("(4 steps)")).toBeInTheDocument();
 
       // View mode toggling
       const sideBySideBtn = screen.getByText("Side-by-Side");
       fireEvent.click(sideBySideBtn);
-      expect(screen.getByText("Canonical Master Document")).toBeInTheDocument();
-      expect(
-        screen.getByText("Tailored Variant Output (94% ATS)"),
-      ).toBeInTheDocument();
+      expect(screen.getByText("Original Resume")).toBeInTheDocument();
+      expect(screen.getByText("Tailored Resume (94% ATS)")).toBeInTheDocument();
 
       const acceptBtn = screen.getByText("Accept & Open in Editor");
       fireEvent.click(acceptBtn);
@@ -366,11 +431,11 @@ describe("Tailoring Studio Components", () => {
       expect(onDiscard).toHaveBeenCalledTimes(1);
     });
 
-    it("displays warning when metricsPreserved is false", () => {
-      render(
+    it("displays warning when metricsPreserved is false and uses semantic theme tokens", () => {
+      const { container } = render(
         <TailoringDiffReview
-          masterContent="= Master Resume"
-          tailoredContent="= Tailored Resume"
+          masterContent={"= Master Resume\n- Old bullet\n- Removed line"}
+          tailoredContent={"= Tailored Resume\n- New bullet\n- Added line"}
           atsScore={65}
           metricsPreserved={false}
           phasesCompleted={3}
@@ -379,7 +444,10 @@ describe("Tailoring Studio Components", () => {
         />,
       );
 
-      expect(screen.getByText("Metric Invariant Warning")).toBeInTheDocument();
+      expect(screen.getByText("Some metrics changed")).toBeInTheDocument();
+      expect(container.innerHTML).not.toMatch(
+        /\b(?:emerald|amber|rose|zinc)-\d+|\btext-white\b/,
+      );
     });
   });
 
@@ -801,13 +869,271 @@ describe("Tailoring Studio Components", () => {
 
       // Error banner should NOT be rendered; cancelled banner should remain
       expect(
-        screen.queryByText(
-          /An error occurred while executing the tailoring pipeline/i,
-        ),
+        screen.queryByText(/Resume tailoring failed/i),
       ).not.toBeInTheDocument();
       expect(
         screen.getByText(/Tailoring run was cancelled/i),
       ).toBeInTheDocument();
+    });
+
+    it("displays exact failure reason on manvi_tailor_resume error and supports Retry Run and Edit Settings", async () => {
+      let tailorCalls = 0;
+      invokeMock.mockImplementation(async (cmd: string) => {
+        if (cmd === "career_list_personas") return [];
+        if (cmd === "manvi_tailor_resume") {
+          tailorCalls += 1;
+          if (tailorCalls === 1) {
+            throw new Error("API rate limit exceeded (429)");
+          }
+          return {
+            runId: "run-retry-ok",
+            status: "completed",
+            rewrittenContent: "= Tailored Resume\n- Retried successfully",
+            atsScore: 91,
+            metricsPreserved: true,
+            phasesCompleted: 4,
+          };
+        }
+        return null;
+      });
+
+      render(<TailoringStudioModal open={true} onOpenChange={vi.fn()} />);
+
+      const jd = screen.getByPlaceholderText(
+        "Paste the full job posting responsibilities, qualifications, and requirements...",
+      );
+      fireEvent.change(jd, {
+        target: { value: "Principal Platform Engineer role." },
+      });
+      fireEvent.click(screen.getByText("Launch Tailoring Run"));
+
+      await waitFor(() => {
+        expect(screen.getByText("Resume tailoring failed")).toBeInTheDocument();
+        expect(
+          screen.getByText("API rate limit exceeded (429)"),
+        ).toBeInTheDocument();
+      });
+
+      // Edit Settings returns to form with JD preserved
+      fireEvent.click(screen.getByText("Edit Settings"));
+      expect(
+        screen.getByDisplayValue("Principal Platform Engineer role."),
+      ).toBeInTheDocument();
+
+      // Launch again -> fails -> now test Retry Run directly
+      tailorCalls = 0;
+      fireEvent.click(screen.getByText("Launch Tailoring Run"));
+      await waitFor(() => {
+        expect(
+          screen.getByText("API rate limit exceeded (429)"),
+        ).toBeInTheDocument();
+      });
+
+      fireEvent.click(screen.getByText("Retry Run"));
+      await waitFor(() => {
+        expect(screen.getByText("91% ATS Match")).toBeInTheDocument();
+      });
+      expect(tailorCalls).toBe(2);
+    });
+
+    it("lets user cancel out of ApprovalModal when manvi_approve_action fails", async () => {
+      invokeMock.mockImplementation(async (cmd: string) => {
+        if (cmd === "career_list_personas") return [];
+        if (cmd === "manvi_approve_action") {
+          throw new Error("Approval pipe broken");
+        }
+        if (cmd === "manvi_cancel_run") return { success: true };
+        return null;
+      });
+
+      render(<TailoringStudioModal open={true} onOpenChange={vi.fn()} />);
+
+      await waitFor(() => {
+        expect(listeners["vani://approval-required"]).toBeDefined();
+      });
+
+      act(() => {
+        emitEvent("vani://approval-required", {
+          runId: "run-stuck-approval",
+          approvalId: "appr-stuck-1",
+          prompt: "Approve metric phrasing?",
+          options: ["Option 1", "Option 2"],
+          defaultChoice: "Option 1",
+        });
+      });
+
+      await waitFor(() => {
+        expect(screen.getByText("Review Required")).toBeInTheDocument();
+      });
+
+      fireEvent.click(screen.getByText("Approve & Continue"));
+
+      await waitFor(() => {
+        expect(screen.getByRole("alert")).toHaveTextContent(
+          "Approval pipe broken",
+        );
+      });
+
+      // Cancel Run escapes the modal and cancels backend run
+      fireEvent.click(screen.getByRole("button", { name: /Cancel Run/i }));
+
+      await waitFor(() => {
+        expect(invokeMock).toHaveBeenCalledWith("manvi_cancel_run", {
+          runId: "run-stuck-approval",
+        });
+        expect(screen.queryByText("Review Required")).not.toBeInTheDocument();
+      });
+    });
+
+    it("blocks launching when master resume content is empty and blocks saving empty rewritten content", async () => {
+      useDocumentStore.setState({
+        projectRoot: "/projects/empty",
+        files: [
+          {
+            id: "main.typ",
+            name: "main.typ",
+            relativePath: "main.typ",
+            absolutePath: "/projects/empty/main.typ",
+            content: "   ",
+            type: "typst",
+            isDirty: false,
+          },
+        ],
+        activeFileId: "main.typ",
+      });
+
+      const { rerender } = render(
+        <TailoringStudioModal open={true} onOpenChange={vi.fn()} />,
+      );
+
+      expect(
+        screen.getByText(/No resume content found in the active project/i),
+      ).toBeInTheDocument();
+
+      const jd = screen.getByPlaceholderText(
+        "Paste the full job posting responsibilities, qualifications, and requirements...",
+      );
+      fireEvent.change(jd, { target: { value: "Staff Engineer" } });
+      expect(
+        screen.getByRole("button", { name: /Launch Tailoring Run/i }),
+      ).toBeDisabled();
+
+      // Now populate master content, but return empty rewrittenContent from backend
+      act(() => {
+        useDocumentStore.setState({
+          files: [
+            {
+              id: "main.typ",
+              name: "main.typ",
+              relativePath: "main.typ",
+              absolutePath: "/projects/empty/main.typ",
+              content: "= Real Resume\n- Built systems",
+              type: "typst",
+              isDirty: false,
+            },
+          ],
+        });
+      });
+
+      invokeMock.mockImplementation(async (cmd: string) => {
+        if (cmd === "career_list_personas") return [];
+        if (cmd === "manvi_tailor_resume") {
+          return {
+            runId: "run-empty-out",
+            status: "completed",
+            rewrittenContent: "   ",
+            atsScore: 80,
+            metricsPreserved: true,
+            phasesCompleted: 4,
+          };
+        }
+        return null;
+      });
+
+      rerender(<TailoringStudioModal open={true} onOpenChange={vi.fn()} />);
+      fireEvent.click(screen.getByText("Launch Tailoring Run"));
+
+      await waitFor(() => {
+        expect(
+          screen.getByText(/returned empty resume content/i),
+        ).toBeInTheDocument();
+      });
+
+      fireEvent.click(screen.getByText("Accept & Open in Editor"));
+
+      expect(invokeMock).not.toHaveBeenCalledWith(
+        "variant_create",
+        expect.anything(),
+      );
+      expect(writeTextFile).not.toHaveBeenCalled();
+    });
+
+    it("loads personas once per modal open and shows a non-blocking warning if loading fails", async () => {
+      invokeMock.mockImplementation(async (cmd: string) => {
+        if (cmd === "career_list_personas") {
+          throw new Error("DB unavailable");
+        }
+        return null;
+      });
+
+      render(<TailoringStudioModal open={true} onOpenChange={vi.fn()} />);
+
+      await waitFor(() => {
+        expect(
+          screen.getByText(/Could not load saved profiles/i),
+        ).toBeInTheDocument();
+      });
+
+      const personaCalls = invokeMock.mock.calls.filter(
+        ([cmd]) => cmd === "career_list_personas",
+      );
+      expect(personaCalls).toHaveLength(1);
+    });
+
+    it("does not re-fetch personas when changing the target profile dropdown", async () => {
+      // Radix Select uses pointer capture and scrollIntoView in jsdom
+      if (!HTMLElement.prototype.hasPointerCapture) {
+        HTMLElement.prototype.hasPointerCapture = () => false;
+      }
+      if (!HTMLElement.prototype.scrollIntoView) {
+        HTMLElement.prototype.scrollIntoView = () => {};
+      }
+
+      invokeMock.mockImplementation(async (cmd: string) => {
+        if (cmd === "career_list_personas") {
+          return [
+            { id: "ai", label: "AI / ML Engineer" },
+            { id: "backend", label: "Backend Systems" },
+          ];
+        }
+        return null;
+      });
+
+      render(<TailoringStudioModal open={true} onOpenChange={vi.fn()} />);
+
+      await waitFor(() => {
+        expect(
+          invokeMock.mock.calls.filter(
+            ([cmd]) => cmd === "career_list_personas",
+          ),
+        ).toHaveLength(1);
+      });
+
+      // Open Target Profile select and choose Backend Systems
+      const triggers = screen.getAllByRole("combobox");
+      // Order: Seniority (0), Target Profile (1), Page Budget (2)
+      fireEvent.click(triggers[1]);
+
+      const backendOption = await screen.findByRole("option", {
+        name: "Backend Systems",
+      });
+      fireEvent.click(backendOption);
+
+      // Verify career_list_personas was still only called once
+      const personaCalls = invokeMock.mock.calls.filter(
+        ([cmd]) => cmd === "career_list_personas",
+      );
+      expect(personaCalls).toHaveLength(1);
     });
   });
 });

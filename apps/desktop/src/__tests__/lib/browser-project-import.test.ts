@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import {
   deriveProjectNameFromGitUrl,
   isTexFileName,
+  browserJoin,
   sanitizeProjectName,
   safeZipRelativePath,
   singleRootPrefix,
@@ -97,6 +98,18 @@ describe("browser project import helpers", () => {
     expect(displayProjectPathLabel("fsa://abc")).toBe("Linked folder");
     expect(displayProjectPathLabel("/Users/me/paper", "My Paper")).toBe(
       "My Paper",
+    );
+  });
+
+  it("joins browser URI paths while preserving scheme:// prefixes", () => {
+    expect(browserJoin("opfs://", "my-test-paper")).toBe(
+      "opfs://my-test-paper",
+    );
+    expect(browserJoin("opfs://my-test-paper", "main.tex")).toBe(
+      "opfs://my-test-paper/main.tex",
+    );
+    expect(browserJoin("fsa://root-id", "my-test-paper", "images/a.png")).toBe(
+      "fsa://root-id/my-test-paper/images/a.png",
     );
   });
 });

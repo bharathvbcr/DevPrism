@@ -71,6 +71,10 @@ function makeFormStub(
     locationOpen: true,
     setLocationOpen: vi.fn(),
     nameSuggesting: false,
+    browserPreview: false,
+    storageMode: "opfs",
+    linkedFolder: null,
+    handleStorageModeChange: vi.fn(),
     canCreate: true,
     projectNameRef: { current: null },
     textareaRef: { current: null },
@@ -288,5 +292,37 @@ describe("ProjectWizard and TemplatePreview host integration", () => {
     expect(vi.mocked(setupNewProjectInSpace).mock.calls[0]).toHaveLength(1);
     expect(toast.success).toHaveBeenCalledWith('Created "demo"');
     expect(closePreview).toHaveBeenCalledTimes(1);
+  });
+
+  it("shows the browser storage selector instead of the folder picker in browser preview", () => {
+    const form = makeFormStub({
+      browserPreview: true,
+      projectFolder: "opfs://",
+    });
+    render(
+      <ProjectCreationForm
+        form={form}
+        variant="page"
+        namePlaceholder="e.g., conference-paper"
+        idPrefix="project-wizard"
+      />,
+    );
+
+    expect(screen.getByText(/In-browser storage/i)).toBeInTheDocument();
+    expect(screen.queryByText("Project location")).toBeNull();
+  });
+
+  it("shows the desktop project location picker outside browser preview", () => {
+    render(
+      <ProjectCreationForm
+        form={makeFormStub()}
+        variant="page"
+        namePlaceholder="e.g., conference-paper"
+        idPrefix="project-wizard"
+      />,
+    );
+
+    expect(screen.getByText("Project location")).toBeInTheDocument();
+    expect(screen.queryByText(/In-browser storage/i)).toBeNull();
   });
 });

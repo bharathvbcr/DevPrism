@@ -1,5 +1,5 @@
 import { mkdir } from "@tauri-apps/plugin-fs";
-import { open as openDialog } from "@tauri-apps/plugin-dialog";
+import { pickProjectFolder } from "@/lib/platform-dialog";
 import {
   createFileOnDisk,
   deleteFolderFromDisk,
@@ -285,12 +285,10 @@ export async function materializeSynthesis(
         parent = useProjectStore.getState().lastProjectFolder;
       }
       if (!parent) {
-        const selected = await openDialog({
-          directory: true,
-          multiple: false,
+        const selected = await pickProjectFolder({
           title: "Choose folder for new resume project",
         });
-        parent = typeof selected === "string" ? selected : null;
+        parent = selected;
       }
       if (!parent) {
         throw new Error("Choose a folder for the new resume project.");

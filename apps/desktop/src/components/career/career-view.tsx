@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from "react";
-import { getCurrentWebview } from "@tauri-apps/api/webview";
 import { getCurrentWindow } from "@tauri-apps/api/window";
+import { subscribeFileDragDrop } from "@/lib/runtime/drag-drop";
 import {
   ArrowLeftIcon,
   DatabaseIcon,
@@ -22,10 +22,6 @@ import {
   readResumeSourceFromPath,
   type ResumeSource,
 } from "@/lib/career";
-import {
-  collectBrowserDropFiles,
-  hasBrowserFileDrag,
-} from "@/lib/browser-project/drag-drop";
 import { useCareerStore, type CareerTab } from "@/stores/career-store";
 import { useSettingsStore } from "@/stores/settings-store";
 import { useSynthesisStore } from "@/stores/synthesis-store";
@@ -116,101 +112,44 @@ export function CareerView() {
   setDraggingRef.current = setDragging;
 
   useEffect(() => {
-    let unlisten: (() => void) | undefined;
-    let cancelled = false;
-
-    if (isTauri()) {
-      getCurrentWebview()
-        .onDragDropEvent(async (event) => {
-          if (cancelled) return;
-          const { type } = event.payload;
-          if (type === "enter" || type === "over") {
-            setDraggingRef.current(true);
-          } else if (type === "leave") {
-            setDraggingRef.current(false);
-          } else if (type === "drop") {
-            setDraggingRef.current(false);
-            const paths = (event.payload as { paths?: string[] }).paths ?? [];
-            const target = firstImportablePath(paths);
-            if (!target) {
-              toast.error(
-                "Drop a resume as .zip, .tex, .pdf, .md, or .txt to import.",
-              );
-              return;
-            }
-            try {
-              handleLoadedSource(await readResumeSourceFromPath(target));
-            } catch (err) {
-              reportImportFailure(paths.length, err);
-            }
-          }
-        })
-        .then((fn) => {
-          if (cancelled) fn();
-          else unlisten = fn;
-        })
-        .catch(() => {
-          /* fall through to HTML5 handlers below */
-        });
-    }
-
-    const onDragEnter = (event: DragEvent) => {
-      if (!hasBrowserFileDrag(event.dataTransfer)) return;
-      event.preventDefault();
-      setDraggingRef.current(true);
-    };
-
-    const onDragOver = (event: DragEvent) => {
-      if (!hasBrowserFileDrag(event.dataTransfer)) return;
-      event.preventDefault();
-      if (event.dataTransfer) event.dataTransfer.dropEffect = "copy";
-      setDraggingRef.current(true);
-    };
-
-    const onDragLeave = (event: DragEvent) => {
-      if (event.relatedTarget && event.currentTarget instanceof Node) {
-        if (event.currentTarget.contains(event.relatedTarget as Node)) return;
-      }
-      setDraggingRef.current(false);
-    };
-
-    const onDrop = (event: DragEvent) => {
-      if (!event.dataTransfer) return;
-      // In Tauri, native drops arrive via onDragDropEvent above.
-      if (isTauri() || !hasBrowserFileDrag(event.dataTransfer)) return;
-      event.preventDefault();
-      setDraggingRef.current(false);
-      void collectBrowserDropFiles(event.dataTransfer)
-        .then(async (files) => {
-          const target = firstImportableBrowserFile(files);
-          if (!target) {
-            toast.error(
-              "Drop a resume as .zip, .tex, .pdf, .md, or .txt to import.",
-            );
-            return;
-          }
-          try {
-            handleLoadedSource(await readResumeSourceFromFile(target));
-          } catch (err) {
-            reportImportFailure(files.length, err);
-          }
-        })
-        .catch((err: unknown) => reportImportFailure(1, err));
-    };
-
-    window.addEventListener("dragenter", onDragEnter);
-    window.addEventListener("dragover", onDragOver);
-    window.addEventListener("dragleave", onDragLeave);
-    window.addEventListener("drop", onDrop);
-
-    return () => {
-      cancelled = true;
-      unlisten?.();
-      window.removeEventListener("dragenter", onDragEnter);
-      window.removeEventListener("dragover", onDragOver);
-      window.removeEventListener("dragleave", onDragLeave);
-      window.removeEventListener("drop", onDrop);
-    };
+    return subscribeFileDragDrop({
+      onEnterOrOver: () => {
+        setDraggingRef.current(true);
+      },
+      onLeave: () => {
+        setDraggingRef.current(false);
+      },
+      onDropPaths: async (paths) => {
+        setDraggingRef.current(false);
+        const target = firstImportablePath(paths);
+        if (!target) {
+          toast.error(
+            "Drop a resume as .zip, .tex, .pdf, .md, or .txt to import.",
+          );
+          return;
+        }
+        try {
+          handleLoadedSource(await readResumeSourceFromPath(target));
+        } catch (err) {
+          reportImportFailure(paths.length, err);
+        }
+      },
+      onDropBrowserFiles: async (files) => {
+        setDraggingRef.current(false);
+        const target = firstImportableBrowserFile(files);
+        if (!target) {
+          toast.error(
+            "Drop a resume as .zip, .tex, .pdf, .md, or .txt to import.",
+          );
+          return;
+        }
+        try {
+          handleLoadedSource(await readResumeSourceFromFile(target));
+        } catch (err) {
+          reportImportFailure(files.length, err);
+        }
+      },
+    });
   }, []);
 
   if (!isTauri()) {

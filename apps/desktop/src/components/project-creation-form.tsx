@@ -22,6 +22,7 @@ import {
 import { normalizeProjectName } from "@/lib/project-name";
 import type { UseProjectCreationFormResult } from "@/hooks/use-project-creation-form";
 import { cn } from "@/lib/utils";
+import { ProjectStorageSelector } from "./project-storage-selector";
 
 export interface ProjectCreationFormProps {
   form: UseProjectCreationFormResult;
@@ -297,81 +298,92 @@ export function ProjectCreationForm({
           )}
         </div>
 
-        {/* Project location */}
-        <div>
-          <button
-            type="button"
-            aria-expanded={form.locationOpen}
-            aria-controls={locationPanelId}
-            onClick={() => form.setLocationOpen(!form.locationOpen)}
-            className={cn(
-              "flex w-full items-center gap-3 px-4 text-left transition-colors hover:bg-muted/30 focus-visible:bg-muted/30 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset",
-              isPage ? "py-3" : "py-2.5",
-            )}
-          >
-            <div
+        {/* Project location / browser storage selector */}
+        {form.browserPreview ? (
+          <ProjectStorageSelector
+            storageMode={form.storageMode}
+            onStorageModeChange={form.handleStorageModeChange}
+            projectName={form.projectName}
+            linkedFolder={form.linkedFolder}
+            onChooseLinkedFolder={form.handleChooseFolder}
+            compact={!isPage}
+          />
+        ) : (
+          <div>
+            <button
+              type="button"
+              aria-expanded={form.locationOpen}
+              aria-controls={locationPanelId}
+              onClick={() => form.setLocationOpen(!form.locationOpen)}
               className={cn(
-                "flex shrink-0 items-center justify-center bg-muted/50",
-                isPage ? "size-7 rounded-lg" : "size-6 rounded-md",
+                "flex w-full items-center gap-3 px-4 text-left transition-colors hover:bg-muted/30 focus-visible:bg-muted/30 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset",
+                isPage ? "py-3" : "py-2.5",
               )}
             >
-              <MapPinIcon
+              <div
                 className={cn(
-                  "text-muted-foreground",
-                  isPage ? "size-3.5" : "size-3",
+                  "flex shrink-0 items-center justify-center bg-muted/50",
+                  isPage ? "size-7 rounded-lg" : "size-6 rounded-md",
+                )}
+              >
+                <MapPinIcon
+                  className={cn(
+                    "text-muted-foreground",
+                    isPage ? "size-3.5" : "size-3",
+                  )}
+                />
+              </div>
+              <div className="min-w-0 flex-1">
+                <span className="font-medium text-sm">Project location</span>
+              </div>
+              {!form.locationOpen &&
+                form.projectFolder &&
+                form.projectName.trim() && (
+                  <span
+                    className={cn(
+                      "min-w-0 truncate rounded-md bg-muted/40 px-2 py-0.5 font-mono text-[11px] text-muted-foreground",
+                      isPage ? "max-w-[180px]" : "max-w-35",
+                    )}
+                  >
+                    .../{form.projectFolder.split(/[/\\]/).pop()}/
+                    {normalizeProjectName(form.projectName)}
+                  </span>
+                )}
+              <ChevronDownIcon
+                className={cn(
+                  "size-4 text-muted-foreground transition-transform duration-200",
+                  form.locationOpen && "rotate-180",
                 )}
               />
-            </div>
-            <div className="min-w-0 flex-1">
-              <span className="font-medium text-sm">Project location</span>
-            </div>
-            {!form.locationOpen &&
-              form.projectFolder &&
-              form.projectName.trim() && (
-                <span
-                  className={cn(
-                    "min-w-0 truncate rounded-md bg-muted/40 px-2 py-0.5 font-mono text-[11px] text-muted-foreground",
-                    isPage ? "max-w-[180px]" : "max-w-35",
-                  )}
-                >
-                  .../{form.projectFolder.split(/[/\\]/).pop()}/
-                  {normalizeProjectName(form.projectName)}
-                </span>
-              )}
-            <ChevronDownIcon
-              className={cn(
-                "size-4 text-muted-foreground transition-transform duration-200",
-                form.locationOpen && "rotate-180",
-              )}
-            />
-          </button>
-          {form.locationOpen && (
-            <div
-              id={locationPanelId}
-              className={
-                isPage ? "space-y-2.5 px-4 pb-4" : "space-y-2 px-4 pb-3"
-              }
-            >
-              <div className="flex items-center gap-2">
-                <p className="min-w-0 flex-1 truncate rounded-md bg-muted/30 px-2.5 py-1.5 font-mono text-[11px] text-muted-foreground">
-                  {form.projectFolder
-                    ? `${form.projectFolder}/${normalizeProjectName(form.projectName) || "..."}`
-                    : "Choose a location"}
-                </p>
-                <Button
-                  type="button"
-                  variant="outline"
-                  size="sm"
-                  className="shrink-0 gap-1.5 rounded-lg border-border/60"
-                  onClick={form.handleChooseFolder}
-                >
-                  <FolderOpenIcon className="size-3.5" />
-                  {form.projectFolder ? "Change" : "Choose"}
-                </Button>
+            </button>
+            {form.locationOpen && (
+              <div
+                id={locationPanelId}
+                className={
+                  isPage ? "space-y-2.5 px-4 pb-4" : "space-y-2 px-4 pb-3"
+                }
+              >
+                <div className="flex items-center gap-2">
+                  <p className="min-w-0 flex-1 truncate rounded-md bg-muted/30 px-2.5 py-1.5 font-mono text-[11px] text-muted-foreground">
+                    {form.projectFolder
+                      ? `${form.projectFolder}/${normalizeProjectName(form.projectName) || "..."}`
+                      : "Choose a location"}
+                  </p>
+                  <Button
+                    type="button"
+                    variant="outline"
+                    size="sm"
+                    className="shrink-0 gap-1.5 rounded-lg border-border/60"
+                    onClick={form.handleChooseFolder}
+                  >
+                    <FolderOpenIcon className="size-3.5" />
+                    {form.projectFolder ? "Change" : "Choose"}
+                  </Button>
+                </div>
               </div>
-            </div>
-          )}
-        </div>
+            )}
+          </div>
+        )}
       </div>
     </>
   );

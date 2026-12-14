@@ -109,8 +109,12 @@ import {
 } from "lucide-react";
 import { ProposedChangesPanel } from "@/components/claude-chat/proposed-changes-panel";
 import { ImagePreview } from "./image-preview";
-import { filterImagePaths, insertDroppedImages } from "./image-drop";
-import { getCurrentWebview } from "@tauri-apps/api/webview";
+import {
+  filterImagePaths,
+  insertDroppedImages,
+  isDroppableImage,
+} from "./image-drop";
+import { subscribeFileDragDrop } from "@/lib/runtime/drag-drop";
 import { toast } from "sonner";
 import { SearchPanel } from "./search-panel";
 import { EditorStatusBar } from "./editor-status-bar";
@@ -1392,100 +1396,100 @@ export function LatexEditor() {
   }, [activeFileContent, isTextFile]);
 
   // === Drag-and-drop image insertion ===
-  // OS file drops are delivered through Tauri's webview event (the browser's
-  // native DataTransfer is empty for real files). We claim the drop only when
-  // it lands over the editor's scroller, copy any images into images/, and
-  // insert a figure environment at the drop position.
+  // Unified across Tauri webview drops and browser HTML5 file drops. We claim
+  // the drop only when it lands over the editor's scroller, copy any images
+  // into images/, and insert a figure environment at the drop position.
   useEffect(() => {
-    let unlisten: (() => void) | undefined;
-    let cancelled = false;
-
-    const isOverEditor = (physX: number, physY: number): boolean => {
+    const isOverEditor = (logicalX: number, logicalY: number): boolean => {
       const scroller = viewRef.current?.scrollDOM;
       if (!scroller) return false;
-      const logicalX = physX / window.devicePixelRatio;
-      const logicalY = physY / window.devicePixelRatio;
       const el = document.elementFromPoint(logicalX, logicalY);
       return !!el && scroller.contains(el);
     };
 
-    getCurrentWebview()
-      .onDragDropEvent(async (event) => {
-        if (cancelled) return;
-        const { type } = event.payload;
+    const claimDrop = () => {
+      (
+        window as Window & { __sidebarHandledDrop?: boolean }
+      ).__sidebarHandledDrop = true;
+      setTimeout(() => {
+        (
+          window as Window & { __sidebarHandledDrop?: boolean }
+        ).__sidebarHandledDrop = false;
+      }, 200);
+    };
 
-        if (type === "over" || type === "enter") {
-          const { position } = event.payload as {
-            position: { x: number; y: number };
-          };
-          setIsImageDropActive(
-            !isMergeActiveRef.current && isOverEditor(position.x, position.y),
-          );
-        } else if (type === "leave") {
-          setIsImageDropActive(false);
-        } else if (type === "drop") {
-          setIsImageDropActive(false);
-          const { paths, position } = event.payload as {
-            paths: string[];
-            position: { x: number; y: number };
-          };
-          const view = viewRef.current;
-          if (!view || isMergeActiveRef.current) return;
-          if (!isOverEditor(position.x, position.y)) return;
-          // Only intercept image drops; leave other files to the sidebar/chat.
-          if (filterImagePaths(paths).length === 0) return;
-          // Only the LaTeX/text editor accepts figure insertion.
-          const docState = useDocumentStore.getState();
-          const file = docState.files.find(
-            (f) => f.id === docState.activeFileId,
-          );
-          if (file?.type !== "tex") return;
+    return subscribeFileDragDrop({
+      shouldPreventDefault: (pos) =>
+        !isMergeActiveRef.current && isOverEditor(pos.x, pos.y),
+      onEnterOrOver: (pos) => {
+        setIsImageDropActive(
+          !isMergeActiveRef.current && !!pos && isOverEditor(pos.x, pos.y),
+        );
+      },
+      onLeave: () => {
+        setIsImageDropActive(false);
+      },
+      onBeforeBrowserDrop: (pos, event) => {
+        setIsImageDropActive(false);
+        const view = viewRef.current;
+        if (!view || isMergeActiveRef.current) return false;
+        if (!isOverEditor(pos.x, pos.y)) return false;
 
-          // Claim the drop so the chat composer doesn't also attach the files.
-          (
-            window as Window & { __sidebarHandledDrop?: boolean }
-          ).__sidebarHandledDrop = true;
-          setTimeout(() => {
-            (
-              window as Window & { __sidebarHandledDrop?: boolean }
-            ).__sidebarHandledDrop = false;
-          }, 200);
+        const docState = useDocumentStore.getState();
+        const file = docState.files.find((f) => f.id === docState.activeFileId);
+        if (file?.type !== "tex") return false;
 
-          const logicalX = position.x / window.devicePixelRatio;
-          const logicalY = position.y / window.devicePixelRatio;
-          const dropPos =
-            view.posAtCoords({ x: logicalX, y: logicalY }) ??
-            view.state.selection.main.head;
+        const dt = event.dataTransfer;
+        const hasImage =
+          (dt?.files && [...dt.files].some((f) => isDroppableImage(f.name))) ||
+          (dt?.items &&
+            [...dt.items].some(
+              (item) =>
+                item.kind === "file" &&
+                (item.type.startsWith("image/") ||
+                  isDroppableImage(item.getAsFile()?.name ?? "")),
+            ));
+        if (!hasImage) return false;
 
-          try {
-            const count = await insertDroppedImages(view, paths, dropPos);
-            if (count > 0) {
-              toast.success(
-                count === 1 ? "Image inserted" : `${count} images inserted`,
-              );
-            }
-          } catch (err) {
-            log.error("image drop failed", { error: String(err) });
-            showWorkspaceError(
-              "Image insert failed",
-              "The dropped image could not be added to the document.",
-              { dedupeKey: "editor-image-drop" },
+        claimDrop();
+        return true;
+      },
+      onDropPaths: async (paths, pos) => {
+        setIsImageDropActive(false);
+        const view = viewRef.current;
+        if (!view || isMergeActiveRef.current) return;
+        if (!pos || !isOverEditor(pos.x, pos.y)) return;
+        // Only intercept image drops; leave other files to the sidebar/chat.
+        if (filterImagePaths(paths).length === 0) return;
+        // Only the LaTeX/text editor accepts figure insertion.
+        const docState = useDocumentStore.getState();
+        const file = docState.files.find((f) => f.id === docState.activeFileId);
+        if (file?.type !== "tex") return;
+
+        // Claim the drop so the chat composer doesn't also attach the files.
+        claimDrop();
+
+        const dropPos =
+          view.posAtCoords({ x: pos.x, y: pos.y }) ??
+          view.state.selection.main.head;
+
+        try {
+          const count = await insertDroppedImages(view, paths, dropPos);
+          if (count > 0) {
+            toast.success(
+              count === 1 ? "Image inserted" : `${count} images inserted`,
             );
           }
+        } catch (err) {
+          log.error("image drop failed", { error: String(err) });
+          showWorkspaceError(
+            "Image insert failed",
+            "The dropped image could not be added to the document.",
+            { dedupeKey: "editor-image-drop" },
+          );
         }
-      })
-      .then((fn) => {
-        if (cancelled) fn();
-        else unlisten = fn;
-      })
-      .catch(() => {
-        // Not running inside Tauri (e.g. plain browser dev) — no native drops.
-      });
-
-    return () => {
-      cancelled = true;
-      unlisten?.();
-    };
+      },
+    });
   }, []);
 
   // Watch for proposed changes → activate/deactivate/update merge view

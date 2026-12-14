@@ -30,8 +30,19 @@ export function isBrowserProjectPath(path: string): boolean {
 }
 
 export function browserJoin(...parts: string[]): string {
-  const normalized = parts
-    .filter(Boolean)
+  const filtered = parts.filter(Boolean);
+  if (filtered.length === 0) return "";
+  const [first, ...rest] = filtered;
+  const schemeMatch = first.match(/^([a-z][a-z0-9+.-]*:\/\/)(.*)$/i);
+  if (schemeMatch) {
+    const [, scheme, firstRest] = schemeMatch;
+    const segments = [
+      firstRest.replace(/\\/g, "/").replace(/^\/+|\/+$/g, ""),
+      ...rest.map((p) => p.replace(/\\/g, "/").replace(/^\/+|\/+$/g, "")),
+    ].filter(Boolean);
+    return `${scheme}${segments.join("/")}`;
+  }
+  const normalized = filtered
     .map((p, i) => {
       let s = p.replace(/\\/g, "/");
       if (i > 0) s = s.replace(/^\/+/, "");

@@ -356,7 +356,9 @@ describe("useProjectCreationForm", () => {
       title: "Choose Location for New Project",
     });
     expect(result.current.projectFolder).toBe("browser-fs://folder-1");
-    expect(setLastProjectFolder).toHaveBeenCalledWith("browser-fs://folder-1");
+    // Browser storage roots are not reusable desktop folders (#160), so the
+    // browser preview never persists them as the last project folder.
+    expect(setLastProjectFolder).not.toHaveBeenCalled();
 
     await act(async () => {
       await result.current.handleAddAttachments();

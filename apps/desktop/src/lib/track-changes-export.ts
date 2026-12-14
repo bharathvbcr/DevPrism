@@ -1,5 +1,5 @@
 import { invoke } from "@tauri-apps/api/core";
-import { save } from "@tauri-apps/plugin-dialog";
+import { saveProjectFile } from "@/lib/platform-dialog";
 import { toast } from "sonner";
 import { showWorkspaceError } from "@/stores/workspace-banner-store";
 import { compileLatex } from "@/lib/latex-compiler";
@@ -76,7 +76,8 @@ export async function exportTrackedTex(
       diff,
       granularity,
     );
-    const outputPath = await save({
+    const outputPath = await saveProjectFile({
+      title: "Export Tracked Changes",
       defaultPath: `${projectRoot}/${defaultExportName(diff.filePath)}`,
       filters: [{ name: "LaTeX", extensions: ["tex"] }],
     });
@@ -92,7 +93,8 @@ export async function exportTrackedTex(
   }
 
   const content = buildTrackChangesReport(texDiffs, meta, granularity);
-  const outputPath = await save({
+  const outputPath = await saveProjectFile({
+    title: "Export Tracked Changes Report",
     defaultPath: `${projectRoot}/tracked-changes-report.tex`,
     filters: [{ name: "LaTeX", extensions: ["tex"] }],
   });

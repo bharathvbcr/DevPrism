@@ -1,6 +1,6 @@
 import { useState } from "react";
 import { invoke } from "@tauri-apps/api/core";
-import { save } from "@tauri-apps/plugin-dialog";
+import { saveProjectFile } from "@/lib/platform-dialog";
 import { FileDownIcon, Loader2Icon, SparklesIcon } from "lucide-react";
 import { toast } from "sonner";
 import {
@@ -90,7 +90,8 @@ export function ExportMenu() {
         .split(/[/\\]/)
         .pop()
         ?.replace(/\.tex$/i, "") || "document";
-    const outputPath = await save({
+    const outputPath = await saveProjectFile({
+      title: `Export ${format.toUpperCase()}`,
       defaultPath: `${root}/${baseName}.${ext}`,
       filters: [{ name: format.toUpperCase(), extensions: [ext] }],
     });

@@ -1,20 +1,19 @@
 import { useState, useCallback, useEffect, useRef } from "react";
-import { mkdir } from "@tauri-apps/plugin-fs";
-import { getCurrentWebview } from "@tauri-apps/api/webview";
-import { homeDir } from "@tauri-apps/api/path";
 import { toast } from "sonner";
 import { pickProjectFolder, pickProjectFiles } from "@/lib/platform-dialog";
 import { isTauri } from "@/lib/runtime/is-tauri";
+import { subscribeFileDragDrop } from "@/lib/runtime/drag-drop";
+import { getDefaultProjectFolder } from "@/lib/runtime/paths";
 import {
-  collectBrowserDropFiles,
-  hasBrowserFileDrag,
-} from "@/lib/browser-project/drag-drop";
-import { stageBrowserFile } from "@/lib/browser-project/attachment-staging";
+  FSA_SCHEME,
+  isBrowserProjectPath,
+  OPFS_SCHEME,
+} from "@/lib/browser-project/constants";
+import type { BrowserStorageMode } from "@/components/project-storage-selector";
 import { useSetupFlowStore } from "@/stores/setup-flow-store";
 import { useProjectStore } from "@/stores/project-store";
 import { useDocumentStore } from "@/stores/document-store";
 import { useSettingsStore } from "@/stores/settings-store";
-import { join } from "@/lib/tauri/fs";
 import {
   setupNewProjectInSpace,
   formatNewProjectSetupToast,
@@ -53,6 +52,11 @@ export interface UseProjectCreationFormResult {
   locationOpen: boolean;
   setLocationOpen: (open: boolean) => void;
   nameSuggesting: boolean;
+  /** True in browser preview, where projects live in OPFS or a linked folder. */
+  browserPreview: boolean;
+  storageMode: BrowserStorageMode;
+  linkedFolder: string | null;
+  handleStorageModeChange: (mode: BrowserStorageMode) => void;
   canCreate: boolean;
   projectNameRef: React.RefObject<HTMLInputElement | null>;
   textareaRef: React.RefObject<HTMLTextAreaElement | null>;
@@ -73,9 +77,14 @@ export function useProjectCreationForm({
   formatSuccessLabel,
   onCreated,
 }: UseProjectCreationFormOptions): UseProjectCreationFormResult {
+  const browserPreview = !isTauri();
   const [purpose, setPurpose] = useState("");
   const [attachments, setAttachments] = useState<string[]>([]);
-  const [projectFolder, setProjectFolder] = useState<string | null>(null);
+  const [storageMode, setStorageMode] = useState<BrowserStorageMode>("opfs");
+  const [linkedFolder, setLinkedFolder] = useState<string | null>(null);
+  const [projectFolder, setProjectFolder] = useState<string | null>(() =>
+    browserPreview ? OPFS_SCHEME : null,
+  );
   const [projectName, setProjectName] = useState("");
   const [projectNameError, setProjectNameError] = useState("");
   const [isCreating, setIsCreating] = useState(false);
@@ -143,18 +152,16 @@ export function useProjectCreationForm({
 
   // ── Default project folder resolution ──
   useEffect(() => {
+    if (browserPreview) return;
     if (projectFolder) return;
-    if (lastProjectFolder) {
+    if (lastProjectFolder && !isBrowserProjectPath(lastProjectFolder)) {
       setProjectFolder(lastProjectFolder);
       return;
     }
-    if (!isTauri()) return;
 
     let cancelled = false;
-    homeDir()
-      .then((home) => join(home, "Documents", "DevPrism"))
-      .then(async (dir) => {
-        await mkdir(dir, { recursive: true }).catch(() => {});
+    getDefaultProjectFolder()
+      .then((dir) => {
         if (!cancelled) {
           setProjectFolder(dir);
         }
@@ -219,72 +226,25 @@ export function useProjectCreationForm({
       return;
     }
 
-    let unlisten: (() => void) | undefined;
-    let cancelled = false;
-
-    if (isTauri()) {
-      getCurrentWebview()
-        .onDragDropEvent((event) => {
-          if (cancelled) return;
-          const { type } = event.payload;
-          if (type === "enter") {
-            setIsDragOver(true);
-            setRefFilesOpen(true);
-          } else if (type === "drop") {
-            setIsDragOver(false);
-            const paths = (event.payload as { paths: string[] }).paths;
-            if (paths?.length > 0) {
-              setAttachments((prev) => [
-                ...prev,
-                ...paths.filter((p) => !prev.includes(p)),
-              ]);
-            }
-          } else if (type === "leave") {
-            setIsDragOver(false);
-          }
-        })
-        .then((fn) => {
-          if (cancelled) fn();
-          else unlisten = fn;
-        })
-        .catch(() => {});
-    }
-
-    const onDragOver = (event: DragEvent) => {
-      if (!hasBrowserFileDrag(event.dataTransfer)) return;
-      event.preventDefault();
-      setIsDragOver(true);
-      setRefFilesOpen(true);
-    };
-    const onDragLeave = () => setIsDragOver(false);
-    const onDrop = (event: DragEvent) => {
-      if (isTauri() || !hasBrowserFileDrag(event.dataTransfer)) return;
-      event.preventDefault();
-      setIsDragOver(false);
-      const dataTransfer = event.dataTransfer;
-      if (!dataTransfer) return;
-      void collectBrowserDropFiles(dataTransfer).then((items) => {
-        if (cancelled || items.length === 0) return;
-        setAttachments((prev) => [
-          ...prev,
-          ...items
-            .map((item) => stageBrowserFile(item.file))
-            .filter((p) => !prev.includes(p)),
-        ]);
-      });
-    };
-
-    window.addEventListener("dragover", onDragOver);
-    window.addEventListener("dragleave", onDragLeave);
-    window.addEventListener("drop", onDrop);
-
-    return () => {
-      cancelled = true;
-      unlisten?.();
-      window.removeEventListener("dragover", onDragOver);
-      window.removeEventListener("dragleave", onDragLeave);
-      window.removeEventListener("drop", onDrop);
-    };
+    // Native paths in Tauri; staged browser-file:// paths in browser preview.
+    return subscribeFileDragDrop({
+      onEnterOrOver: () => {
+        setIsDragOver(true);
+        setRefFilesOpen(true);
+      },
+      onLeave: () => {
+        setIsDragOver(false);
+      },
+      onDropPaths: (paths) => {
+        setIsDragOver(false);
+        if (paths.length > 0) {
+          setAttachments((prev) => [
+            ...prev,
+            ...paths.filter((p) => !prev.includes(p)),
+          ]);
+        }
+      },
+    });
   }, [active]);
 
   // ── Field & file handlers ──
@@ -298,15 +258,30 @@ export function useProjectCreationForm({
     setProjectNameError(getProjectNameError(projectName) ?? "");
   }, [projectName]);
 
+  const handleStorageModeChange = useCallback(
+    (mode: BrowserStorageMode) => {
+      setStorageMode(mode);
+      setProjectFolder(mode === "opfs" ? OPFS_SCHEME : linkedFolder);
+    },
+    [linkedFolder],
+  );
+
   const handleChooseFolder = useCallback(async () => {
     const selected = await pickProjectFolder({
       title: "Choose Location for New Project",
     });
-    if (selected) {
+    if (!selected) return;
+    if (browserPreview) {
+      if (selected.startsWith(FSA_SCHEME)) {
+        setLinkedFolder(selected);
+        setStorageMode("fsa");
+      }
       setProjectFolder(selected);
-      setLastProjectFolder(selected);
+      return;
     }
-  }, [setLastProjectFolder]);
+    setProjectFolder(selected);
+    setLastProjectFolder(selected);
+  }, [browserPreview, setLastProjectFolder]);
 
   const handleAddAttachments = useCallback(async () => {
     const selected = await pickProjectFiles({
@@ -345,7 +320,10 @@ export function useProjectCreationForm({
         purpose,
       });
 
-      setLastProjectFolder(projectFolder);
+      // Browser storage roots (opfs://, fsa://) are not reusable desktop folders.
+      if (!browserPreview) {
+        setLastProjectFolder(projectFolder);
+      }
       const setup = applySpaceCompileProfile
         ? await setupNewProjectInSpace(projectPath, { mainTexPath })
         : await setupNewProjectInSpace(projectPath);
@@ -374,6 +352,7 @@ export function useProjectCreationForm({
     addRecentProject,
     applySpaceCompileProfile,
     attachments,
+    browserPreview,
     formatSuccessLabel,
     onCreated,
     openProject,
@@ -404,6 +383,10 @@ export function useProjectCreationForm({
     locationOpen,
     setLocationOpen,
     nameSuggesting,
+    browserPreview,
+    storageMode,
+    linkedFolder,
+    handleStorageModeChange,
     canCreate,
     projectNameRef,
     textareaRef,

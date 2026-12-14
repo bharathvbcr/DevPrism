@@ -1,4 +1,5 @@
 import { describe, it, expect } from "vitest";
+import { stageBrowserFile } from "@/lib/browser-project/attachment-staging";
 import {
   buildFigureSnippet,
   filterImagePaths,
@@ -41,6 +42,18 @@ describe("image-drop helpers", () => {
       expect(
         filterImagePaths(["a.png", "b.tex", "c.pdf", "d.eps", "e.txt"]),
       ).toEqual(["a.png", "d.eps"]);
+    });
+
+    it("recognizes staged browser-file:// image paths by original file name", () => {
+      const pngPath = stageBrowserFile(
+        new File(["png"], "architecture.png", { type: "image/png" }),
+      );
+      const pdfPath = stageBrowserFile(
+        new File(["pdf"], "paper.pdf", { type: "application/pdf" }),
+      );
+      expect(isDroppableImage(pngPath)).toBe(true);
+      expect(isDroppableImage(pdfPath)).toBe(false);
+      expect(filterImagePaths([pngPath, pdfPath])).toEqual([pngPath]);
     });
   });
 

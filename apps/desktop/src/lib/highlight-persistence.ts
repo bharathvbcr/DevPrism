@@ -4,7 +4,7 @@ import {
   readTextFile,
   writeTextFile,
 } from "@tauri-apps/plugin-fs";
-import { join } from "@tauri-apps/api/path";
+import { join } from "@/lib/tauri/fs";
 import {
   useAnnotationStore,
   type PdfHighlight,

@@ -1,18 +1,27 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 const mockExists = vi.fn();
-const mockJoin = vi.fn((...parts: string[]) => parts.join("/"));
-const mockWriteTextFile = vi.fn();
-const mockMkdir = vi.fn();
-
-vi.mock("@tauri-apps/plugin-fs", () => ({
-  writeTextFile: (...args: unknown[]) => mockWriteTextFile(...args),
-  mkdir: (...args: unknown[]) => mockMkdir(...args),
-}));
+const mockJoin = vi.fn((...parts: string[]) => {
+  const first = parts[0] ?? "";
+  if (first.startsWith("opfs://") || first.startsWith("fsa://")) {
+    const scheme = first.startsWith("opfs://") ? "opfs://" : "fsa://";
+    const segments = [
+      first.slice(scheme.length).replace(/^\/+|\/+$/g, ""),
+      ...parts.slice(1).map((p) => p.replace(/^\/+|\/+$/g, "")),
+    ].filter(Boolean);
+    return `${scheme}${segments.join("/")}`;
+  }
+  return parts.join("/");
+});
+const mockWriteTexFileContent = vi.fn();
+const mockCreateDirectory = vi.fn();
 
 vi.mock("@/lib/tauri/fs", () => ({
   exists: (path: string) => mockExists(path),
   join: (...parts: string[]) => mockJoin(...parts),
+  createDirectory: (path: string) => mockCreateDirectory(path),
+  writeTexFileContent: (path: string, content: string) =>
+    mockWriteTexFileContent(path, content),
 }));
 
 const mockNewSession = vi.fn();
@@ -89,16 +98,17 @@ describe("createTemplateProject", () => {
       purpose: "A study of tide pools",
     });
 
-    const written = mockWriteTextFile.mock.calls.map((c) => c[0]);
+    const written = mockWriteTexFileContent.mock.calls.map((c) => c[0]);
     // Both agent context files must be written — the template-gallery path
     // historically skipped them.
+    expect(mockCreateDirectory).toHaveBeenCalledWith("/target/My Paper");
     expect(written).toContain("/target/My Paper/CLAUDE.md");
     expect(written).toContain("/target/My Paper/AGENTS.md");
     expect(written).toContain("/target/My Paper/main.tex");
     expect(written).toContain("/target/My Paper/references.bib");
     expect(result.projectPath).toBe("/target/My Paper");
 
-    const mainTexCall = mockWriteTextFile.mock.calls.find(
+    const mainTexCall = mockWriteTexFileContent.mock.calls.find(
       (c) => c[0] === "/target/My Paper/main.tex",
     );
     expect(mainTexCall?.[1]).toBe(getTemplateSkeleton(template));
@@ -118,7 +128,7 @@ describe("createTemplateProject", () => {
       purpose: "",
     });
 
-    const mainTexCall = mockWriteTextFile.mock.calls.find(
+    const mainTexCall = mockWriteTexFileContent.mock.calls.find(
       (c) => c[0] === "/target/My Paper/main.tex",
     );
     expect(mainTexCall?.[1]).toBe(template.content);
@@ -140,7 +150,7 @@ describe("createTemplateProject", () => {
       purpose: "   \n\t  ",
     });
 
-    const mainTexCall = mockWriteTextFile.mock.calls.find(
+    const mainTexCall = mockWriteTexFileContent.mock.calls.find(
       (c) => c[0] === "/target/My Paper/main.tex",
     );
     expect(mainTexCall?.[1]).toBe(template.content);
@@ -161,12 +171,47 @@ describe("createTemplateProject", () => {
       purpose: "",
     });
 
-    const mainTexCall = mockWriteTextFile.mock.calls.find(
+    const mainTexCall = mockWriteTexFileContent.mock.calls.find(
       (c) => c[0] === "/target/Scratch Notes/main.tex",
     );
     expect(mainTexCall?.[1]).toBe(blankTemplate!.content);
     expect(mainTexCall?.[1]).toContain("% Start writing here.");
     expect(mainTexCall?.[1]).not.toContain("\\mbox{}");
+  });
+
+  it("creates OPFS and linked-folder browser projects via @/lib/tauri/fs", async () => {
+    mockExists.mockReturnValue(false);
+
+    const opfs = await createTemplateProject({
+      projectFolder: "opfs://",
+      projectName: "my-test-paper",
+      template: makeTemplate(),
+      attachments: [],
+      purpose: "",
+    });
+    expect(opfs.projectPath).toBe("opfs://my-test-paper");
+    expect(mockCreateDirectory).toHaveBeenCalledWith("opfs://my-test-paper");
+    expect(mockWriteTexFileContent.mock.calls.map((c) => c[0])).toContain(
+      "opfs://my-test-paper/main.tex",
+    );
+
+    vi.clearAllMocks();
+    mockExists.mockReturnValue(false);
+
+    const fsa = await createTemplateProject({
+      projectFolder: "fsa://folder-123",
+      projectName: "my-test-paper",
+      template: makeTemplate(),
+      attachments: [],
+      purpose: "",
+    });
+    expect(fsa.projectPath).toBe("fsa://folder-123/my-test-paper");
+    expect(mockCreateDirectory).toHaveBeenCalledWith(
+      "fsa://folder-123/my-test-paper",
+    );
+    expect(mockWriteTexFileContent.mock.calls.map((c) => c[0])).toContain(
+      "fsa://folder-123/my-test-paper/main.tex",
+    );
   });
 });
 

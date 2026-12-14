@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { invoke } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
-import { open } from "@tauri-apps/plugin-dialog";
+import { pickProjectFolder } from "@/lib/platform-dialog";
 import { toast } from "sonner";
 import {
   FlaskConicalIcon,
@@ -415,9 +415,7 @@ export function ScientificSkillsOnboarding({
     setActionError(null);
     setIsImporting(true);
     try {
-      const selectedFolder = await open({
-        directory: true,
-        multiple: false,
+      const selectedFolder = await pickProjectFolder({
         title: "Import Claude Skill Folder",
       });
 

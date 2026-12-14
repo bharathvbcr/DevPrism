@@ -1,5 +1,4 @@
-import { getCurrentWebview } from "@tauri-apps/api/webview";
-import { isTauri } from "@/lib/runtime/is-tauri";
+import { setWebviewZoom } from "@/lib/runtime/webview";
 
 export const APP_ZOOM_STORAGE_KEY = "claude-prism-app-zoom";
 export const LOCAL_ZOOM_SHORTCUTS_ATTR = "data-local-zoom-shortcuts";
@@ -37,9 +36,7 @@ export function readStoredAppZoom(): number {
 
 async function applyAppZoom(value: number): Promise<number> {
   const zoom = clampAppZoom(value);
-  if (isTauri()) {
-    await getCurrentWebview().setZoom(zoom);
-  }
+  await setWebviewZoom(zoom);
   return zoom;
 }
 

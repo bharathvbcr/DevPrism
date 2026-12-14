@@ -19,9 +19,43 @@ fn google_token_cache() -> &'static Mutex<Option<CachedGoogleAccessToken>> {
     CACHE.get_or_init(|| Mutex::new(None))
 }
 
+pub(crate) fn is_vertex_ai_host(host: &str) -> bool {
+    let host = host.to_ascii_lowercase();
+    if host == "aiplatform.googleapis.com" {
+        return true;
+    }
+
+    let Some(region) = host.strip_suffix("-aiplatform.googleapis.com") else {
+        return false;
+    };
+
+    !region.is_empty()
+        && !region.starts_with('-')
+        && !region.ends_with('-')
+        && region
+            .bytes()
+            .all(|byte| byte.is_ascii_alphanumeric() || byte == b'-')
+}
+
 pub(crate) fn is_vertex_openai_compat_base_url(base_url: &str) -> bool {
-    let lower = base_url.to_ascii_lowercase();
-    lower.contains("aiplatform.googleapis.com") && lower.contains("/endpoints/openapi")
+    let Ok(parsed) = reqwest::Url::parse(base_url) else {
+        return false;
+    };
+    if parsed.scheme() != "https" {
+        return false;
+    }
+    if !parsed.username().is_empty() || parsed.password().is_some() {
+        return false;
+    }
+    let Some(host) = parsed.host_str() else {
+        return false;
+    };
+    if !is_vertex_ai_host(host) {
+        return false;
+    }
+
+    let path = parsed.path().trim_end_matches('/');
+    path.ends_with("/endpoints/openapi") || path.ends_with("/endpoints/openapi/chat/completions")
 }
 
 fn jwt_is_stale(token: &str) -> bool {
@@ -164,12 +198,64 @@ mod tests {
 
     #[test]
     fn detects_vertex_openai_compatible_urls() {
-        assert!(is_vertex_openai_compat_base_url(
-            "https://aiplatform.googleapis.com/v1/projects/p/locations/global/endpoints/openapi"
-        ));
-        assert!(!is_vertex_openai_compat_base_url(
-            "https://generativelanguage.googleapis.com/v1beta/openai"
-        ));
+        for valid in [
+            "https://aiplatform.googleapis.com/v1/projects/p/locations/global/endpoints/openapi",
+            "https://aiplatform.googleapis.com/v1/projects/p/locations/global/endpoints/openapi/",
+            "https://aiplatform.googleapis.com/v1/projects/p/locations/global/endpoints/openapi/chat/completions",
+            "https://us-central1-aiplatform.googleapis.com/v1/projects/p/locations/us-central1/endpoints/openapi",
+            "https://europe-west4-aiplatform.googleapis.com/v1/projects/p/locations/europe-west4/endpoints/openapi/chat/completions",
+            "HTTPS://US-CENTRAL1-AIPLATFORM.GOOGLEAPIS.COM/v1/projects/p/locations/us-central1/endpoints/openapi",
+        ] {
+            assert!(
+                is_vertex_openai_compat_base_url(valid),
+                "expected valid Vertex AI URL to be accepted: {valid}"
+            );
+        }
+
+        for invalid in [
+            "https://generativelanguage.googleapis.com/v1beta/openai",
+            "http://127.0.0.1:40641/aiplatform.googleapis.com/endpoints/openapi",
+            "https://aiplatform.googleapis.com.example.invalid/endpoints/openapi",
+            "https://evil.us-central1-aiplatform.googleapis.com/v1/projects/p/locations/us-central1/endpoints/openapi",
+            "https://example.invalid/?u=aiplatform.googleapis.com/endpoints/openapi",
+            "https://aiplatform.googleapis.com/v1/foo?next=/endpoints/openapi",
+            "https://aiplatform.googleapis.com/v1/foo#/endpoints/openapi",
+            "http://aiplatform.googleapis.com/v1/projects/p/locations/global/endpoints/openapi",
+            "http://us-central1-aiplatform.googleapis.com/v1/projects/p/locations/us-central1/endpoints/openapi",
+            "https://aiplatform.googleapis.com@example.invalid/endpoints/openapi",
+            "https://user@aiplatform.googleapis.com/v1/projects/p/locations/global/endpoints/openapi",
+            "https://:pass@aiplatform.googleapis.com/v1/projects/p/locations/global/endpoints/openapi",
+            "https://-aiplatform.googleapis.com/v1/projects/p/locations/global/endpoints/openapi",
+            "https://--aiplatform.googleapis.com/v1/projects/p/locations/global/endpoints/openapi",
+            "https://us_central1-aiplatform.googleapis.com/v1/projects/p/locations/us-central1/endpoints/openapi",
+            "https://aiplatform.googleapis.com/v1/projects/p/locations/global/endpoints/openapi/extra",
+            "not-a-url/aiplatform.googleapis.com/endpoints/openapi",
+        ] {
+            assert!(
+                !is_vertex_openai_compat_base_url(invalid),
+                "expected spoofed or invalid URL to be rejected: {invalid}"
+            );
+        }
+    }
+
+    #[tokio::test]
+    async fn resolve_vertex_bearer_token_does_not_mint_for_spoofed_urls() {
+        let spoofed = [
+            "http://127.0.0.1:40641/aiplatform.googleapis.com/endpoints/openapi",
+            "https://aiplatform.googleapis.com.example.invalid/endpoints/openapi",
+            "https://example.invalid/?u=aiplatform.googleapis.com/endpoints/openapi",
+            "http://aiplatform.googleapis.com/v1/projects/p/locations/global/endpoints/openapi",
+            "https://aiplatform.googleapis.com@example.invalid/endpoints/openapi",
+        ];
+
+        for url in spoofed {
+            assert!(!is_vertex_openai_compat_base_url(url));
+            assert_eq!(resolve_vertex_bearer_token(url, "").await, Ok(None));
+            assert_eq!(
+                resolve_vertex_bearer_token(url, "sk-explicit").await,
+                Ok(Some("sk-explicit".to_string()))
+            );
+        }
     }
 
     #[test]

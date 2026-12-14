@@ -23,6 +23,8 @@ import {
   ChevronLeftIcon,
   SparklesIcon,
 } from "lucide-react";
+import { Button } from "@/components/ui/button";
+import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { cn } from "@/lib/utils";
 import { useSettingsStore } from "@/stores/settings-store";
 import {
@@ -59,6 +61,7 @@ interface SlashCommandPickerProps {
   anchorRef: RefObject<HTMLDivElement | null>;
   onSelect: (command: SlashCommand) => void;
   onClose: () => void;
+  onActiveOptionChange?: (optionId: string | null) => void;
 }
 
 type Tab = "skills" | "default" | "custom";
@@ -193,6 +196,7 @@ export const SlashCommandPicker: FC<SlashCommandPickerProps> = ({
   anchorRef,
   onSelect,
   onClose,
+  onActiveOptionChange,
 }) => {
   const aiCommandAssist = useSettingsStore((s) => s.aiCommandAssist);
   const [commands, setCommands] = useState<SlashCommand[]>([]);
@@ -214,6 +218,9 @@ export const SlashCommandPicker: FC<SlashCommandPickerProps> = ({
   const semanticReqId = useRef(0);
   const semanticDebounce = useRef<ReturnType<typeof setTimeout> | null>(null);
   const listRef = useRef<HTMLDivElement>(null);
+  const pickerRef = useRef<HTMLDivElement>(null);
+  const onActiveOptionChangeRef = useRef(onActiveOptionChange);
+  onActiveOptionChangeRef.current = onActiveOptionChange;
   const [pos, setPos] = useState<{
     left: number;
     right: number;
@@ -417,9 +424,40 @@ export const SlashCommandPicker: FC<SlashCommandPickerProps> = ({
     if (!canPreview) setShowPreview(false);
   }, [canPreview]);
 
+  // Report active option ID for combobox aria-activedescendant
+  useEffect(() => {
+    if (
+      isLoading ||
+      filtered.length === 0 ||
+      selectedIndex < 0 ||
+      selectedIndex >= filtered.length
+    ) {
+      onActiveOptionChange?.(null);
+    } else {
+      onActiveOptionChange?.(`slash-opt-${selectedIndex}`);
+    }
+  }, [isLoading, filtered.length, selectedIndex, onActiveOptionChange]);
+
+  // Clear active option ID on unmount
+  useEffect(() => {
+    return () => {
+      onActiveOptionChangeRef.current?.(null);
+    };
+  }, []);
+
   // Keyboard navigation via window listener
   useEffect(() => {
     const handleKeyDown = (e: KeyboardEvent) => {
+      const target = (
+        e.target instanceof HTMLElement ? e.target : document.activeElement
+      ) as HTMLElement | null;
+      const isPickerInteractive = !!(
+        pickerRef.current &&
+        target &&
+        pickerRef.current.contains(target) &&
+        target.closest('[role="tab"], button')
+      );
+
       switch (e.key) {
         case "Escape":
           e.preventDefault();
@@ -430,7 +468,7 @@ export const SlashCommandPicker: FC<SlashCommandPickerProps> = ({
           }
           break;
         case "Enter":
-        case "Tab":
+          if (isPickerInteractive) return;
           e.preventDefault();
           if (filtered.length > 0 && selectedIndex < filtered.length) {
             onSelect(filtered[selectedIndex]);
@@ -442,15 +480,19 @@ export const SlashCommandPicker: FC<SlashCommandPickerProps> = ({
           break;
         case "ArrowDown":
           e.preventDefault();
-          setSelectedIndex((prev) => Math.min(filtered.length - 1, prev + 1));
+          setSelectedIndex((prev) =>
+            Math.max(0, Math.min(filtered.length - 1, prev + 1)),
+          );
           break;
         case "ArrowRight":
+          if (isPickerInteractive) return;
           if (canPreview) {
             e.preventDefault();
             setShowPreview(true);
           }
           break;
         case "ArrowLeft":
+          if (isPickerInteractive) return;
           if (showPreview) {
             e.preventDefault();
             setShowPreview(false);
@@ -469,7 +511,7 @@ export const SlashCommandPicker: FC<SlashCommandPickerProps> = ({
       const selected = listRef.current.querySelector(
         `[data-index="${selectedIndex}"]`,
       );
-      selected?.scrollIntoView({ block: "nearest", behavior: "smooth" });
+      selected?.scrollIntoView?.({ block: "nearest", behavior: "smooth" });
     }
   }, [selectedIndex]);
 
@@ -480,51 +522,63 @@ export const SlashCommandPicker: FC<SlashCommandPickerProps> = ({
     const aiDescription = hasOwnDescription ? null : aiDescriptions[cmd.id];
     const description = hasOwnDescription ? cmd.description : aiDescription;
     return (
-      <button
+      <div
         key={cmd.id}
         data-index={index}
-        role="option"
-        aria-selected={isSelected}
-        id={`slash-opt-${index}`}
         className={cn(
-          "flex w-full items-center gap-2.5 rounded-md px-3 py-1.5 text-left transition-colors",
+          "flex w-full items-center gap-1 rounded-md transition-colors",
           isSelected ? "bg-accent text-accent-foreground" : "hover:bg-muted",
         )}
-        onMouseDown={(e) => {
-          e.preventDefault();
-          onSelect(cmd);
-        }}
         onMouseEnter={() => setSelectedIndex(index)}
       >
-        {getCommandIcon(cmd)}
-        <span className="truncate font-mono text-sm">{cmd.full_command}</span>
-        {description && (
-          <span className="flex min-w-0 flex-1 items-center gap-1 truncate text-muted-foreground text-xs">
-            {aiDescription && (
-              <SparklesIcon
-                className="size-3 shrink-0 text-muted-foreground"
-                aria-label="AI-generated description"
-              />
-            )}
-            <span className="truncate">{description}</span>
-          </span>
-        )}
-        {isSearching && (
-          <span className="shrink-0 rounded bg-muted px-1.5 py-0.5 text-[10px] text-muted-foreground">
-            {SCOPE_LABEL[cmd.scope] ?? cmd.scope}
-          </span>
-        )}
+        <button
+          type="button"
+          role="option"
+          aria-selected={isSelected}
+          id={`slash-opt-${index}`}
+          className="flex min-w-0 flex-1 items-center gap-2.5 rounded-md px-3 py-1.5 text-left focus-visible:outline-none focus-visible:ring-[3px] focus-visible:ring-ring/50"
+          onClick={() => onSelect(cmd)}
+        >
+          {getCommandIcon(cmd)}
+          <span className="truncate font-mono text-sm">{cmd.full_command}</span>
+          {description && (
+            <span className="flex min-w-0 flex-1 items-center gap-1 truncate text-muted-foreground text-xs">
+              {aiDescription && (
+                <SparklesIcon
+                  className="size-3 shrink-0 text-muted-foreground"
+                  aria-label="AI-generated description"
+                />
+              )}
+              <span className="truncate">{description}</span>
+            </span>
+          )}
+          {isSearching && (
+            <span className="shrink-0 rounded bg-muted px-1.5 py-0.5 text-[10px] text-muted-foreground">
+              {SCOPE_LABEL[cmd.scope] ?? cmd.scope}
+            </span>
+          )}
+        </button>
         {isSkill && isSelected && (
-          <ChevronRightIcon
-            className="size-3.5 shrink-0 text-muted-foreground"
-            onMouseDown={(e) => {
-              e.preventDefault();
-              e.stopPropagation();
-              setShowPreview((v) => !v);
-            }}
-          />
+          <Button
+            type="button"
+            variant="ghost"
+            size="icon-xs"
+            className="mr-1 shrink-0"
+            aria-label={
+              showPreview
+                ? `Hide preview for ${cmd.full_command}`
+                : `Preview ${cmd.full_command}`
+            }
+            aria-expanded={showPreview}
+            onClick={() => setShowPreview((v) => !v)}
+          >
+            <ChevronRightIcon
+              className="size-3.5 text-muted-foreground"
+              aria-hidden="true"
+            />
+          </Button>
         )}
-      </button>
+      </div>
     );
   };
 
@@ -571,6 +625,7 @@ export const SlashCommandPicker: FC<SlashCommandPickerProps> = ({
       ref={listRef}
       role="listbox"
       id="slash-command-listbox"
+      aria-label="Slash commands"
     >
       {isLoading && (
         <div className="flex items-center justify-center py-8">
@@ -584,18 +639,28 @@ export const SlashCommandPicker: FC<SlashCommandPickerProps> = ({
         <div className="p-1.5">
           {isSearching && searchGroups ? (
             <div className="space-y-2">
-              {searchGroups.map((group) => (
-                <div key={group.label}>
-                  <h3 className="px-3 py-1 font-semibold text-[10px] text-muted-foreground uppercase tracking-wider">
-                    {group.label}
-                  </h3>
-                  <div className="space-y-0.5">
-                    {group.items.map(({ cmd, globalIndex }) =>
-                      renderItem(cmd, globalIndex),
-                    )}
+              {searchGroups.map((group) => {
+                const headingId = `slash-group-${group.label.toLowerCase()}`;
+                return (
+                  <div
+                    key={group.label}
+                    role="group"
+                    aria-labelledby={headingId}
+                  >
+                    <h3
+                      id={headingId}
+                      className="px-3 py-1 font-semibold text-[10px] text-muted-foreground uppercase tracking-wider"
+                    >
+                      {group.label}
+                    </h3>
+                    <div className="space-y-0.5">
+                      {group.items.map(({ cmd, globalIndex }) =>
+                        renderItem(cmd, globalIndex),
+                      )}
+                    </div>
                   </div>
-                </div>
-              ))}
+                );
+              })}
             </div>
           ) : (
             <div className="space-y-0.5">
@@ -609,6 +674,7 @@ export const SlashCommandPicker: FC<SlashCommandPickerProps> = ({
 
   return createPortal(
     <div
+      ref={pickerRef}
       className="fixed flex overflow-hidden rounded-lg border border-border bg-background shadow-lg"
       style={{
         left: pos.left,
@@ -634,54 +700,58 @@ export const SlashCommandPicker: FC<SlashCommandPickerProps> = ({
                 {isSearching ? `Search: "${query}"` : "Commands"}
               </span>
             </div>
-            <button
+            <Button
+              type="button"
+              variant="ghost"
+              size="icon-xs"
               aria-label="Close command picker"
-              onMouseDown={(e) => {
-                e.preventDefault();
-                onClose();
-              }}
-              className="rounded-md p-1 transition-colors hover:bg-muted"
+              onClick={onClose}
             >
-              <XIcon className="size-3.5" />
-            </button>
+              <XIcon className="size-3.5" aria-hidden="true" />
+            </Button>
           </div>
 
           {!isSearching && (
-            <div className="flex gap-1">
-              {(["skills", "default", "custom"] as const).map((tab) => (
-                <button
-                  key={tab}
-                  className={cn(
-                    "flex items-center gap-1.5 rounded-md px-2.5 py-1 font-medium text-xs transition-colors",
-                    activeTab === tab
-                      ? "bg-primary text-primary-foreground"
-                      : "bg-muted text-muted-foreground hover:bg-muted/80",
-                  )}
-                  onMouseDown={(e) => {
-                    e.preventDefault();
-                    setActiveTab(tab);
-                  }}
-                >
-                  {tab === "skills"
-                    ? "Skills"
-                    : tab === "default"
-                      ? "Default"
-                      : "Custom"}
-                  {tabCounts[tab] > 0 && (
-                    <span
-                      className={cn(
-                        "rounded-full px-1.5 text-[10px] tabular-nums leading-4",
-                        activeTab === tab
-                          ? "bg-primary-foreground/20 text-primary-foreground"
-                          : "bg-muted-foreground/15 text-muted-foreground",
-                      )}
-                    >
-                      {tabCounts[tab]}
-                    </span>
-                  )}
-                </button>
-              ))}
-            </div>
+            <Tabs
+              value={activeTab}
+              onValueChange={(value) => setActiveTab(value as Tab)}
+              className="gap-0"
+            >
+              <TabsList
+                aria-label="Command categories"
+                className="h-auto w-fit justify-start gap-1 bg-transparent p-0"
+              >
+                {(["skills", "default", "custom"] as const).map((tab) => (
+                  <TabsTrigger
+                    key={tab}
+                    value={tab}
+                    className={cn(
+                      "h-7 gap-1.5 rounded-md px-2.5 py-1 font-medium text-xs shadow-none transition-colors",
+                      "bg-muted text-muted-foreground hover:bg-muted/80",
+                      "data-[state=active]:bg-primary data-[state=active]:text-primary-foreground data-[state=active]:shadow-none",
+                    )}
+                  >
+                    {tab === "skills"
+                      ? "Skills"
+                      : tab === "default"
+                        ? "Default"
+                        : "Custom"}
+                    {tabCounts[tab] > 0 && (
+                      <span
+                        className={cn(
+                          "rounded-full px-1.5 text-[10px] tabular-nums leading-4",
+                          activeTab === tab
+                            ? "bg-primary-foreground/20 text-primary-foreground"
+                            : "bg-muted-foreground/15 text-muted-foreground",
+                        )}
+                      >
+                        {tabCounts[tab]}
+                      </span>
+                    )}
+                  </TabsTrigger>
+                ))}
+              </TabsList>
+            </Tabs>
           )}
         </div>
 
@@ -701,16 +771,18 @@ export const SlashCommandPicker: FC<SlashCommandPickerProps> = ({
         <div className="flex w-[55%] flex-col border-border border-l">
           {/* Preview header */}
           <div className="flex shrink-0 items-center gap-2 border-border border-b px-3 py-2">
-            <button
+            <Button
+              type="button"
+              variant="ghost"
+              size="icon-xs"
               aria-label="Close preview"
-              onMouseDown={(e) => {
-                e.preventDefault();
-                setShowPreview(false);
-              }}
-              className="rounded-md p-0.5 transition-colors hover:bg-muted"
+              onClick={() => setShowPreview(false)}
             >
-              <ChevronLeftIcon className="size-3.5 text-muted-foreground" />
-            </button>
+              <ChevronLeftIcon
+                className="size-3.5 text-muted-foreground"
+                aria-hidden="true"
+              />
+            </Button>
             <FlaskConicalIcon className="size-3.5 text-muted-foreground" />
             <span className="truncate font-medium font-mono text-sm">
               {selectedCommand.full_command}

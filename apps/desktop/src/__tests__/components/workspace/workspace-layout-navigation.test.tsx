@@ -474,4 +474,48 @@ describe("WorkspaceLayout consolidated Activity Bar navigation", () => {
       "bibliography",
     );
   });
+
+  it("renders main, nav, aside landmarks and an sr-only h1 with the active project title", () => {
+    useDocumentStore.setState({
+      initialized: true,
+      projectRoot: "/tmp/research-paper",
+    });
+    render(<WorkspaceLayout />);
+
+    expect(screen.getAllByRole("main")).toHaveLength(1);
+    const main = screen.getByRole("main");
+    const heading = within(main).getByRole("heading", {
+      level: 1,
+      name: "research-paper",
+    });
+    expect(heading.className).toContain("sr-only");
+    expect(
+      screen.getByRole("navigation", { name: "Workspace navigation" }),
+    ).toBeInTheDocument();
+    expect(
+      screen.getByRole("complementary", { name: "Workspace sidebar" }),
+    ).toBeInTheDocument();
+  });
+
+  it("renders main, nav, aside landmarks and an sr-only h1 in WorkspaceLoadingSkeleton while initializing", () => {
+    useDocumentStore.setState({
+      initialized: false,
+      projectRoot: "/tmp/loading-paper",
+    });
+    render(<WorkspaceLayout />);
+
+    expect(screen.getAllByRole("main")).toHaveLength(1);
+    const main = screen.getByRole("main");
+    const heading = within(main).getByRole("heading", {
+      level: 1,
+      name: "loading-paper",
+    });
+    expect(heading.className).toContain("sr-only");
+    expect(
+      screen.getByRole("navigation", { name: "Workspace navigation" }),
+    ).toBeInTheDocument();
+    expect(
+      screen.getByRole("complementary", { name: "Workspace sidebar" }),
+    ).toBeInTheDocument();
+  });
 });

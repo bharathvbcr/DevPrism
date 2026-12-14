@@ -3153,17 +3153,6 @@ fn claude_print_args(system: Option<&str>) -> Vec<String> {
 
 // 鈹€鈹€鈹€ Tauri Commands 鈹€鈹€鈹€
 
-fn openai_chat_completions_url(base_url: &str) -> String {
-    let clean = base_url.trim_end_matches('/');
-    if clean.ends_with("/chat/completions") {
-        clean.to_string()
-    } else if openai_compatible_base_url_has_chat_root(clean) {
-        format!("{}/chat/completions", clean)
-    } else {
-        format!("{}/v1/chat/completions", clean)
-    }
-}
-
 fn with_bearer_auth(
     request: reqwest::RequestBuilder,
     bearer_token: Option<&str>,
@@ -3195,7 +3184,7 @@ fn with_optional_anthropic_key(
 }
 
 fn openai_models_url(base_url: &str) -> String {
-    let clean = base_url.trim_end_matches('/');
+    let clean = base_url.trim().trim_end_matches('/');
     if let Some(origin) = deepseek_origin_for_anthropic_base_url(clean) {
         return format!("{}/models", origin);
     }
@@ -3205,39 +3194,7 @@ fn openai_models_url(base_url: &str) -> String {
     if let Some(origin) = moonshot_origin_for_anthropic_base_url(clean) {
         return format!("{}/v1/models", origin);
     }
-    if let Some(root) = clean.strip_suffix("/chat/completions") {
-        return format!("{}/models", root.trim_end_matches('/'));
-    }
-
-    if openai_compatible_base_url_has_chat_root(clean) {
-        format!("{}/models", clean)
-    } else {
-        format!("{}/v1/models", clean)
-    }
-}
-
-fn openai_compatible_base_url_has_chat_root(base_url: &str) -> bool {
-    let lower = base_url.to_ascii_lowercase();
-    if lower == "https://api.deepseek.com" {
-        return true;
-    }
-
-    let path = lower
-        .split_once("://")
-        .and_then(|(_, rest)| rest.split_once('/').map(|(_, path)| path))
-        .unwrap_or("")
-        .trim_matches('/');
-    if path.is_empty() {
-        return false;
-    }
-
-    let segments = path.split('/').collect::<Vec<_>>();
-    let last = segments.last().copied().unwrap_or_default();
-    matches!(last, "v1" | "v2" | "v3" | "v4" | "beta" | "openai")
-        || path.ends_with("/openai")
-        // Vertex AI OpenAI-compatible root ends with /endpoints/openapi
-        || path.ends_with("/endpoints/openapi")
-        || path.ends_with("compatible-mode/v1")
+    crate::native_agent::openai_compat::models_url(clean)
 }
 
 fn openai_compatible_verification_body(model: &str) -> serde_json::Value {
@@ -3365,7 +3322,7 @@ async fn verify_openai_compatible_credential(
     }
 
     let request_body = openai_compatible_verification_body(&credential.model);
-    let chat_url = openai_chat_completions_url(&credential.base_url);
+    let chat_url = crate::native_agent::openai_compat::chat_completions_url(&credential.base_url);
 
     let request = client
         .post(&chat_url)
@@ -3493,7 +3450,9 @@ async fn send_openai_compatible_no_tools_text_request(
     };
 
     let mut request = client
-        .post(openai_chat_completions_url(&credential.base_url))
+        .post(crate::native_agent::openai_compat::chat_completions_url(
+            &credential.base_url,
+        ))
         .header("Content-Type", "application/json")
         .body(request_body.to_string());
     if credential
@@ -6229,46 +6188,6 @@ mod tests {
     }
 
     #[test]
-    fn test_openai_chat_completions_url_preserves_full_endpoint() {
-        assert_eq!(
-            openai_chat_completions_url("https://open.bigmodel.cn/api/paas/v4/chat/completions"),
-            "https://open.bigmodel.cn/api/paas/v4/chat/completions"
-        );
-    }
-
-    #[test]
-    fn test_openai_chat_completions_url_supports_common_provider_roots() {
-        assert_eq!(
-            openai_chat_completions_url("https://dashscope.aliyuncs.com/compatible-mode/v1"),
-            "https://dashscope.aliyuncs.com/compatible-mode/v1/chat/completions"
-        );
-        assert_eq!(
-            openai_chat_completions_url("https://generativelanguage.googleapis.com/v1beta/openai/"),
-            "https://generativelanguage.googleapis.com/v1beta/openai/chat/completions"
-        );
-        assert_eq!(
-            openai_chat_completions_url("https://open.bigmodel.cn/api/paas/v4"),
-            "https://open.bigmodel.cn/api/paas/v4/chat/completions"
-        );
-        assert_eq!(
-            openai_chat_completions_url("https://api.deepseek.com"),
-            "https://api.deepseek.com/chat/completions"
-        );
-        assert_eq!(
-            openai_chat_completions_url(
-                "https://aiplatform.googleapis.com/v1/projects/my-proj/locations/global/endpoints/openapi"
-            ),
-            "https://aiplatform.googleapis.com/v1/projects/my-proj/locations/global/endpoints/openapi/chat/completions"
-        );
-        assert_eq!(
-            openai_chat_completions_url(
-                "https://us-central1-aiplatform.googleapis.com/v1/projects/my-proj/locations/us-central1/endpoints/openapi"
-            ),
-            "https://us-central1-aiplatform.googleapis.com/v1/projects/my-proj/locations/us-central1/endpoints/openapi/chat/completions"
-        );
-    }
-
-    #[test]
     fn test_anthropic_messages_url_matches_deepseek_native_base() {
         assert_eq!(
             anthropic_messages_url("https://api.deepseek.com/anthropic"),
@@ -6297,30 +6216,6 @@ mod tests {
         let response = serde_json::json!({});
 
         assert!(!anthropic_response_has_message_content(&response));
-    }
-
-    #[test]
-    fn test_openai_chat_completions_url_keeps_generic_openai_default() {
-        assert_eq!(
-            openai_chat_completions_url("https://api.openai.com"),
-            "https://api.openai.com/v1/chat/completions"
-        );
-        assert_eq!(
-            openai_chat_completions_url("https://openrouter.ai/api/v1"),
-            "https://openrouter.ai/api/v1/chat/completions"
-        );
-    }
-
-    #[test]
-    fn test_openai_chat_completions_url_supports_ollama_roots() {
-        assert_eq!(
-            openai_chat_completions_url("http://localhost:11434"),
-            "http://localhost:11434/v1/chat/completions"
-        );
-        assert_eq!(
-            openai_chat_completions_url("http://localhost:11434/v1"),
-            "http://localhost:11434/v1/chat/completions"
-        );
     }
 
     #[test]

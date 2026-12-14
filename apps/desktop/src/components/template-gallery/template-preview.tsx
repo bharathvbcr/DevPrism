@@ -1,25 +1,6 @@
 import { useState, useCallback, useEffect, useRef } from "react";
-import { open } from "@tauri-apps/plugin-dialog";
-import { mkdir } from "@tauri-apps/plugin-fs";
-import { getCurrentWebview } from "@tauri-apps/api/webview";
-import { homeDir } from "@tauri-apps/api/path";
-import { toast } from "sonner";
-import {
-  ChevronLeftIcon,
-  ChevronRightIcon,
-  SparklesIcon,
-  FolderOpenIcon,
-  PaperclipIcon,
-  XIcon,
-  UploadIcon,
-  ChevronDownIcon,
-  FileTextIcon,
-  MapPinIcon,
-  Loader2Icon,
-} from "lucide-react";
+import { ChevronLeftIcon, ChevronRightIcon } from "lucide-react";
 import { Skeleton } from "@/components/ui/skeleton";
-import { InlineBanner } from "@/components/ui/inline-banner";
-import { useSetupFlowStore } from "@/stores/setup-flow-store";
 import {
   Dialog,
   DialogContent,
@@ -28,28 +9,15 @@ import {
   DialogDescription,
 } from "@/components/ui/dialog";
 import { Button } from "@/components/ui/button";
-import { Textarea } from "@/components/ui/textarea";
-import { Input } from "@/components/ui/input";
 import { useTemplateStore } from "@/stores/template-store";
-import { useProjectStore } from "@/stores/project-store";
-import { useDocumentStore } from "@/stores/document-store";
 import { getTemplateById } from "@/lib/template-registry";
 import { getTemplatePdfUrl } from "@/lib/template-preview-cache";
 import { getMupdfClient } from "@/lib/mupdf/mupdf-client";
-import { join } from "@/lib/tauri/fs";
-import {
-  setupNewProjectInSpace,
-  formatNewProjectSetupToast,
-} from "@/lib/space-project";
 import type { PageSize } from "@/lib/mupdf/types";
 import { createLogger } from "@/lib/debug/logger";
-import {
-  createTemplateProject,
-  ProjectFolderExistsError,
-} from "@/lib/project-create";
-import { getProjectNameError, normalizeProjectName } from "@/lib/project-name";
-import { useSettingsStore } from "@/stores/settings-store";
-import { canUseAiAssist, suggestProjectName } from "@/lib/ai-assist";
+import { canUseAiAssist } from "@/lib/ai-assist";
+import { useProjectCreationForm } from "@/hooks/use-project-creation-form";
+import { ProjectCreationForm } from "@/components/project-creation-form";
 import { WizardSetupChecklist } from "@/components/wizard-setup-checklist";
 
 const log = createLogger("template-preview");
@@ -70,7 +38,7 @@ export function TemplatePreview({
   const previewTemplateId = useTemplateStore((s) => s.previewTemplateId);
   const closePreview = useTemplateStore((s) => s.closePreview);
   const template = previewTemplateId
-    ? getTemplateById(previewTemplateId)
+    ? (getTemplateById(previewTemplateId) ?? null)
     : null;
 
   // ── PDF preview state ──
@@ -85,35 +53,17 @@ export function TemplatePreview({
   const pageSizesRef = useRef<PageSize[]>([]);
   const loadGenRef = useRef(0);
 
-  // ── Creation form state ──
-  const [purpose, setPurpose] = useState("");
-  const [attachments, setAttachments] = useState<string[]>([]);
-  const [projectFolder, setProjectFolder] = useState<string | null>(null);
-  const [projectName, setProjectName] = useState("");
-  const [projectNameError, setProjectNameError] = useState("");
-  const [isCreating, setIsCreating] = useState(false);
-  const [createError, setCreateError] = useState<string | null>(null);
-  const [isDragOver, setIsDragOver] = useState(false);
   const focusReturnRef = useRef<HTMLElement | null>(null);
-  const [refFilesOpen, setRefFilesOpen] = useState(false);
-  const [locationOpen, setLocationOpen] = useState(false);
-  const projectNameRef = useRef<HTMLInputElement>(null);
-  const textareaRef = useRef<HTMLTextAreaElement>(null);
 
-  // ── AI-suggested project name (from purpose) ──
-  const aiNaming = useSettingsStore((s) => s.aiNaming);
-  const [nameSuggesting, setNameSuggesting] = useState(false);
-  const nameTouchedRef = useRef(false);
-  const nameSuggestDebounceRef = useRef<ReturnType<typeof setTimeout> | null>(
-    null,
-  );
-  const nameSuggestRequestRef = useRef(0);
-
-  // ── Store access ──
-  const addRecentProject = useProjectStore((s) => s.addRecentProject);
-  const lastProjectFolder = useProjectStore((s) => s.lastProjectFolder);
-  const setLastProjectFolder = useProjectStore((s) => s.setLastProjectFolder);
-  const openProject = useDocumentStore((s) => s.openProject);
+  const form = useProjectCreationForm({
+    template,
+    active: Boolean(previewTemplateId),
+    resetKey: previewTemplateId,
+    autoFocusDelayMs: 150,
+    applySpaceCompileProfile: false,
+    formatSuccessLabel: (name) => `Created "${name}"`,
+    onCreated: closePreview,
+  });
 
   // ── Dialog open/close ──
   const handleOpenChange = useCallback(
@@ -135,88 +85,11 @@ export function TemplatePreview({
     [closePreview],
   );
 
-  // Reset form when a new template is previewed
+  // Capture trigger element for focus return when dialog closes
   useEffect(() => {
     if (previewTemplateId) {
-      setPurpose("");
-      setAttachments([]);
-      setProjectName("");
-      setProjectNameError("");
-      setCreateError(null);
-      setRefFilesOpen(false);
-      setLocationOpen(false);
-      nameTouchedRef.current = false;
-      setNameSuggesting(false);
       const el = document.activeElement as HTMLElement | null;
       if (el && el !== document.body) focusReturnRef.current = el;
-    }
-  }, [previewTemplateId]);
-
-  // ── Debounced AI name suggestion from the purpose text ──
-  // Only prefills while the user has not manually edited the name field.
-  useEffect(() => {
-    if (nameSuggestDebounceRef.current) {
-      clearTimeout(nameSuggestDebounceRef.current);
-    }
-
-    if (!aiNaming || !canUseAiAssist()) return;
-    if (!previewTemplateId) return;
-    if (nameTouchedRef.current) return;
-
-    const goal = purpose.trim();
-    if (goal.length < 12) return;
-
-    nameSuggestDebounceRef.current = setTimeout(() => {
-      const id = ++nameSuggestRequestRef.current;
-      setNameSuggesting(true);
-      void suggestProjectName(goal)
-        .then((suggested) => {
-          if (id !== nameSuggestRequestRef.current) return;
-          if (nameTouchedRef.current) return;
-          const normalized = normalizeProjectName(suggested);
-          if (normalized) {
-            setProjectName(normalized);
-            setProjectNameError("");
-          }
-        })
-        .catch(() => {
-          // Passive/background AI: fail silently.
-        })
-        .finally(() => {
-          if (id === nameSuggestRequestRef.current) setNameSuggesting(false);
-        });
-    }, 800);
-
-    return () => {
-      if (nameSuggestDebounceRef.current) {
-        clearTimeout(nameSuggestDebounceRef.current);
-      }
-    };
-  }, [purpose, aiNaming, previewTemplateId]);
-
-  // Default project folder
-  useEffect(() => {
-    if (projectFolder) return;
-    if (lastProjectFolder) {
-      setProjectFolder(lastProjectFolder);
-    } else {
-      homeDir()
-        .then((home) => join(home, "Documents", "DevPrism"))
-        .then(async (dir) => {
-          await mkdir(dir, { recursive: true }).catch(() => {});
-          setProjectFolder(dir);
-        })
-        .catch((err) =>
-          console.warn("Failed to resolve default project folder:", err),
-        );
-    }
-  }, []); // eslint-disable-line react-hooks/exhaustive-deps
-
-  // Auto-focus the project name field when the dialog opens
-  useEffect(() => {
-    if (previewTemplateId) {
-      const timer = setTimeout(() => projectNameRef.current?.focus(), 150);
-      return () => clearTimeout(timer);
     }
   }, [previewTemplateId]);
 
@@ -361,123 +234,6 @@ export function TemplatePreview({
     return () => window.removeEventListener("keydown", handleKeyDown);
   }, [previewTemplateId, goToPrevPage, goToNextPage]);
 
-  // ── Drag-drop for reference files ──
-  useEffect(() => {
-    if (!previewTemplateId) return;
-    let unlisten: (() => void) | undefined;
-    let cancelled = false;
-
-    getCurrentWebview()
-      .onDragDropEvent((event) => {
-        if (cancelled) return;
-        const { type } = event.payload;
-        if (type === "enter") {
-          setIsDragOver(true);
-          setRefFilesOpen(true);
-        } else if (type === "drop") {
-          setIsDragOver(false);
-          const paths = (event.payload as { paths: string[] }).paths;
-          if (paths?.length > 0) {
-            setAttachments((prev) => [
-              ...prev,
-              ...paths.filter((p) => !prev.includes(p)),
-            ]);
-          }
-        } else if (type === "leave") {
-          setIsDragOver(false);
-        }
-      })
-      .then((fn) => {
-        if (cancelled) fn();
-        else unlisten = fn;
-      })
-      .catch(() => {});
-
-    return () => {
-      cancelled = true;
-      unlisten?.();
-    };
-  }, [previewTemplateId]);
-
-  // ── File handlers ──
-  const handleAddAttachments = useCallback(async () => {
-    const selected = await open({
-      multiple: true,
-      title: "Add Reference Files",
-    });
-    if (selected) {
-      const paths = Array.isArray(selected) ? selected : [selected];
-      setAttachments((prev) => [
-        ...prev,
-        ...paths.filter((p) => !prev.includes(p)),
-      ]);
-    }
-  }, []);
-
-  const handleRemoveAttachment = (path: string) => {
-    setAttachments((prev) => prev.filter((p) => p !== path));
-  };
-
-  const handleChooseFolder = useCallback(async () => {
-    const selected = await open({
-      directory: true,
-      multiple: false,
-      title: "Choose Location for New Project",
-    });
-    if (selected) {
-      setProjectFolder(selected);
-      setLastProjectFolder(selected);
-    }
-  }, [setLastProjectFolder]);
-
-  // ── Create project ──
-  const handleCreate = async () => {
-    const name = normalizeProjectName(projectName);
-    const nameError = getProjectNameError(projectName);
-    if (!template || !projectFolder || nameError) {
-      setProjectNameError(nameError ?? "");
-      return;
-    }
-    setIsCreating(true);
-    setCreateError(null);
-
-    try {
-      const { projectPath } = await createTemplateProject({
-        projectFolder,
-        projectName: name,
-        template,
-        attachments,
-        purpose,
-      });
-
-      setLastProjectFolder(projectFolder);
-      const setup = await setupNewProjectInSpace(projectPath);
-      addRecentProject(projectPath);
-      await openProject(projectPath);
-      useSetupFlowStore.getState().completeOnboarding();
-      const toastMsg = formatNewProjectSetupToast(setup, `Created "${name}"`);
-      toast.success(toastMsg);
-
-      // Close modal on success
-      closePreview();
-    } catch (err) {
-      if (err instanceof ProjectFolderExistsError) {
-        setProjectNameError(err.message);
-        return;
-      }
-      console.error("Failed to create project:", err);
-      setCreateError(
-        err instanceof Error ? err.message : "Could not create the project.",
-      );
-    } finally {
-      setIsCreating(false);
-    }
-  };
-
-  const canCreate = Boolean(
-    template && projectFolder && !getProjectNameError(projectName),
-  );
-
   if (!template) return null;
 
   // ── Modal width: wide two-pane layout (preview beside details form) ──
@@ -566,242 +322,22 @@ export function TemplatePreview({
           </div>
 
           {/* ── Right pane: project details form ── */}
-          <div className="flex w-[23rem] shrink-0 flex-col">
-            <div className="min-h-0 flex-1 overflow-y-auto">
-              <div className="space-y-4 p-5">
-                <div className="space-y-2">
-                  <div>
-                    <span className="flex items-center gap-1.5 font-semibold text-sm">
-                      Project name
-                      {nameSuggesting && (
-                        <Loader2Icon className="size-3 animate-spin text-muted-foreground" />
-                      )}
-                    </span>
-                    <p className="mt-0.5 text-muted-foreground text-xs leading-relaxed">
-                      This becomes the folder name on disk.
-                    </p>
-                  </div>
-                  <Input
-                    ref={projectNameRef}
-                    placeholder="e.g., conference-paper"
-                    value={projectName}
-                    onChange={(e) => {
-                      nameTouchedRef.current = true;
-                      setProjectName(e.target.value);
-                      setProjectNameError("");
-                    }}
-                    onBlur={() =>
-                      setProjectNameError(
-                        getProjectNameError(projectName) ?? "",
-                      )
-                    }
-                    className="text-sm"
-                  />
-                  {projectNameError && (
-                    <p className="text-destructive-text text-xs">
-                      {projectNameError}
-                    </p>
-                  )}
-                </div>
-                {/* Purpose — hero element */}
-                <div className="space-y-2">
-                  <div>
-                    <span className="font-semibold text-sm">
-                      What are you writing?
-                    </span>
-                    <p className="mt-0.5 text-muted-foreground text-xs leading-relaxed">
-                      Describe your document and Claude will generate tailored
-                      content.
-                    </p>
-                  </div>
-                  <Textarea
-                    ref={textareaRef}
-                    placeholder="e.g., A research paper on transformer architectures for protein structure prediction, targeting NeurIPS 2025..."
-                    value={purpose}
-                    onChange={(e) => setPurpose(e.target.value)}
-                    rows={3}
-                    className="resize-none text-sm leading-relaxed placeholder:text-muted-foreground"
-                  />
-                </div>
-
-                {purpose.trim() && canUseAiAssist() && (
-                  <WizardSetupChecklist
-                    onOpenSettings={() => {
-                      closePreview();
-                      onOpenSettings?.();
-                    }}
-                  />
-                )}
-
-                {/* Collapsible sections */}
-                <div className="divide-y divide-border/40 overflow-hidden rounded-xl border border-border/60 bg-card/30">
-                  {/* Reference files */}
-                  <div>
-                    <button
-                      type="button"
-                      onClick={() => setRefFilesOpen(!refFilesOpen)}
-                      aria-expanded={refFilesOpen}
-                      className="flex w-full items-center gap-3 px-4 py-2.5 text-left transition-colors hover:bg-muted/30 focus-visible:bg-muted/30 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset"
-                    >
-                      <div className="flex size-6 shrink-0 items-center justify-center rounded-md bg-muted/50">
-                        <FileTextIcon className="size-3 text-muted-foreground" />
-                      </div>
-                      <div className="min-w-0 flex-1">
-                        <span className="font-medium text-sm">
-                          Reference files
-                        </span>
-                        {attachments.length > 0 && (
-                          <span className="ml-2 inline-flex items-center justify-center rounded-full bg-primary/15 px-1.5 py-0.5 font-semibold text-[10px] text-primary leading-none">
-                            {attachments.length}
-                          </span>
-                        )}
-                      </div>
-                      <ChevronDownIcon
-                        className={`size-4 text-muted-foreground transition-transform duration-200 ${refFilesOpen ? "rotate-180" : ""}`}
-                      />
-                    </button>
-                    {refFilesOpen && (
-                      <div className="space-y-2.5 px-4 pb-3">
-                        {attachments.length > 0 && (
-                          <div className="flex flex-wrap gap-1.5">
-                            {attachments.map((path) => (
-                              <div
-                                key={path}
-                                className="flex items-center gap-1.5 rounded-lg border border-border/50 bg-muted/40 py-1 pr-1.5 pl-2.5 text-xs transition-colors hover:bg-muted/60"
-                              >
-                                <PaperclipIcon className="size-3 shrink-0 text-muted-foreground" />
-                                <span className="max-w-30 truncate text-foreground/80">
-                                  {path.split(/[/\\]/).pop()}
-                                </span>
-                                <button
-                                  onClick={() => handleRemoveAttachment(path)}
-                                  aria-label={`Remove ${path.split(/[/\\]/).pop()}`}
-                                  className="flex size-6 shrink-0 items-center justify-center rounded-md text-muted-foreground transition-colors hover:bg-destructive/10 hover:text-destructive-text"
-                                >
-                                  <XIcon className="size-3" />
-                                </button>
-                              </div>
-                            ))}
-                          </div>
-                        )}
-                        <div
-                          className={`flex flex-col items-center gap-1.5 rounded-lg border border-dashed p-3 transition-all ${
-                            isDragOver
-                              ? "border-primary bg-primary/5"
-                              : "border-border/60 hover:border-border hover:bg-muted/20"
-                          }`}
-                        >
-                          {isDragOver ? (
-                            <>
-                              <UploadIcon className="size-4 text-primary" />
-                              <span className="font-medium text-primary text-xs">
-                                Drop to add
-                              </span>
-                            </>
-                          ) : (
-                            <>
-                              <UploadIcon className="size-4 text-muted-foreground" />
-                              <div className="text-center">
-                                <span className="text-muted-foreground text-xs">
-                                  Drag & drop or{" "}
-                                </span>
-                                <button
-                                  onClick={handleAddAttachments}
-                                  className="font-medium text-foreground/70 text-xs underline decoration-border underline-offset-2 transition-colors hover:text-foreground"
-                                >
-                                  browse files
-                                </button>
-                              </div>
-                            </>
-                          )}
-                        </div>
-                      </div>
-                    )}
-                  </div>
-
-                  {/* Project location */}
-                  <div>
-                    <button
-                      type="button"
-                      onClick={() => setLocationOpen(!locationOpen)}
-                      aria-expanded={locationOpen}
-                      className="flex w-full items-center gap-3 px-4 py-2.5 text-left transition-colors hover:bg-muted/30 focus-visible:bg-muted/30 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset"
-                    >
-                      <div className="flex size-6 shrink-0 items-center justify-center rounded-md bg-muted/50">
-                        <MapPinIcon className="size-3 text-muted-foreground" />
-                      </div>
-                      <div className="min-w-0 flex-1">
-                        <span className="font-medium text-sm">
-                          Project location
-                        </span>
-                      </div>
-                      {!locationOpen && projectFolder && projectName.trim() && (
-                        <span className="min-w-0 max-w-35 truncate rounded-md bg-muted/40 px-2 py-0.5 font-mono text-[11px] text-muted-foreground">
-                          .../{projectFolder.split(/[/\\]/).pop()}/
-                          {normalizeProjectName(projectName)}
-                        </span>
-                      )}
-                      <ChevronDownIcon
-                        className={`size-4 text-muted-foreground transition-transform duration-200 ${locationOpen ? "rotate-180" : ""}`}
-                      />
-                    </button>
-                    {locationOpen && (
-                      <div className="space-y-2 px-4 pb-3">
-                        <div className="flex items-center gap-2">
-                          <p className="min-w-0 flex-1 truncate rounded-md bg-muted/30 px-2.5 py-1.5 font-mono text-[11px] text-muted-foreground">
-                            {projectFolder
-                              ? `${projectFolder}/${normalizeProjectName(projectName) || "..."}`
-                              : "Choose a location"}
-                          </p>
-                          <Button
-                            variant="outline"
-                            size="sm"
-                            className="shrink-0 gap-1.5 rounded-lg border-border/60"
-                            onClick={handleChooseFolder}
-                          >
-                            <FolderOpenIcon className="size-3.5" />
-                            {projectFolder ? "Change" : "Choose"}
-                          </Button>
-                        </div>
-                      </div>
-                    )}
-                  </div>
-                </div>
-              </div>
-            </div>
-
-            {/* Create button — sticky footer */}
-            <div className="shrink-0 space-y-3 border-border/60 border-t px-5 py-4">
-              {createError && (
-                <InlineBanner
-                  kind="error"
-                  title="Could not create project"
-                  message={createError}
-                  onDismiss={() => setCreateError(null)}
+          <ProjectCreationForm
+            form={form}
+            variant="pane"
+            namePlaceholder="e.g., conference-paper"
+            idPrefix="template-preview"
+            checklist={
+              form.purpose.trim() && canUseAiAssist() ? (
+                <WizardSetupChecklist
+                  onOpenSettings={() => {
+                    closePreview();
+                    onOpenSettings?.();
+                  }}
                 />
-              )}
-              <Button
-                className="w-full gap-2 rounded-xl font-semibold shadow-sm transition-all hover:shadow-md active:scale-[0.99]"
-                size="lg"
-                disabled={!canCreate || isCreating}
-                onClick={handleCreate}
-              >
-                {isCreating ? (
-                  <>
-                    <Loader2Icon className="size-4 animate-spin" />
-                    Creating project...
-                  </>
-                ) : purpose.trim() ? (
-                  <>
-                    <SparklesIcon className="size-4" />
-                    Create & Generate with AI
-                  </>
-                ) : (
-                  "Create Project"
-                )}
-              </Button>
-            </div>
-          </div>
+              ) : null
+            }
+          />
         </div>
       </DialogContent>
     </Dialog>

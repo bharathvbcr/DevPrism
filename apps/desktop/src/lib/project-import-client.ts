@@ -1,13 +1,31 @@
 import { isTauri } from "@/lib/runtime/is-tauri";
-import type { ImportedProject } from "@/lib/browser-project/constants";
-import { importLooseFiles, importZipFile } from "@/lib/browser-project/import";
 import {
+  deriveProjectNameFromGitUrl,
+  validateGitBranch,
+  validateGitUrl,
+  type ImportedProject,
+} from "@/lib/browser-project/constants";
+import {
+  cloneGitRepositoryInBrowser,
+  importLooseFiles,
+  importZipFile,
+} from "@/lib/browser-project/import";
+import {
+  pickBrowserFile,
   pickProjectFolder,
   pickProjectFiles,
   saveProjectFile,
 } from "@/lib/platform-dialog";
 
-export { pickProjectFolder, pickProjectFiles, saveProjectFile };
+export {
+  deriveProjectNameFromGitUrl,
+  pickBrowserFile,
+  pickProjectFolder,
+  pickProjectFiles,
+  saveProjectFile,
+  validateGitBranch,
+  validateGitUrl,
+};
 
 export async function importZipProject(
   zipPath: string,
@@ -21,6 +39,24 @@ export async function importLooseProjectPaths(
 ): Promise<ImportedProject> {
   const { invoke } = await import("@tauri-apps/api/core");
   return invoke<ImportedProject>("import_loose_files", { paths });
+}
+
+export async function cloneGitProject(options: {
+  url: string;
+  branch?: string;
+  projectName?: string;
+}): Promise<ImportedProject> {
+  if (isTauri()) {
+    const { invoke } = await import("@tauri-apps/api/core");
+    return invoke<ImportedProject>("clone_git_project", {
+      url: options.url,
+      branch: options.branch?.trim() ? options.branch.trim() : null,
+      projectName: options.projectName?.trim()
+        ? options.projectName.trim()
+        : null,
+    });
+  }
+  return cloneGitRepositoryInBrowser(options);
 }
 
 export async function importZipFromFile(file: File): Promise<ImportedProject> {

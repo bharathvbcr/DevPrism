@@ -15,7 +15,10 @@ import {
   importLooseProjectPaths,
   importZipFromFile,
   importZipProject,
+  pickBrowserFile,
+  pickProjectFiles,
   pickProjectFolder,
+  type ImportedProject,
 } from "@/lib/project-import-client";
 import { isTauri } from "@/lib/runtime/is-tauri";
 import {
@@ -27,7 +30,10 @@ import { readFile, readTextFile, stat } from "@tauri-apps/plugin-fs";
 import { toast } from "sonner";
 import {
   ArrowUpDownIcon,
+  ChevronDownIcon,
   FolderOpenIcon,
+  GitBranchIcon,
+  UploadIcon,
   XIcon,
   FileTextIcon,
   SparklesIcon,
@@ -116,6 +122,7 @@ import {
   DropdownMenuRadioItem,
   DropdownMenuSeparator,
 } from "@/components/ui/dropdown-menu";
+import { CloneGitDialog } from "./clone-git-dialog";
 import { ProjectWizard, type WizardMode } from "./project-wizard";
 import { SettingsDialog } from "./settings-dialog";
 import { SetupReminderBanner } from "./setup-reminder-banner";
@@ -485,13 +492,64 @@ export function ProjectPicker() {
     setWizardMode(mode);
   };
 
-  // ─── Drag-and-drop import (.zip LaTeX archives / project folders) ───
+  // ─── Drag-and-drop & explicit import (.zip archives / loose files / Git) ───
   const [isDragging, setIsDragging] = useState(false);
   const [isImporting, setIsImporting] = useState(false);
+  const [cloneDialogOpen, setCloneDialogOpen] = useState(false);
   const [pickerError, setPickerError] = useState<{
     title: string;
     message: string;
   } | null>(null);
+
+  const finalizeImportedProject = async (
+    imported: ImportedProject,
+    verb: string,
+  ) => {
+    const setup = await setupNewProjectInSpace(imported.path);
+    addRecentProject(imported.path, imported.name);
+    applySpaceModel(imported.path);
+    toast.success(
+      formatNewProjectSetupToast(setup, `${verb} "${imported.name}"`),
+    );
+    useSetupFlowStore.getState().completeOnboarding();
+    await openProject(imported.path);
+  };
+
+  const handleImportZip = async () => {
+    if (isImporting) return;
+    try {
+      if (isTauri()) {
+        const selected = await pickProjectFiles({
+          title: "Import ZIP Archive",
+          multiple: false,
+          filters: [{ name: "ZIP Archive", extensions: ["zip"] }],
+        });
+        const zipPath = selected?.[0];
+        if (!zipPath) return;
+        setIsImporting(true);
+        const imported = await importZipProject(zipPath);
+        await finalizeImportedProject(imported, "Imported");
+      } else {
+        const file = await pickBrowserFile({ accept: ".zip,application/zip" });
+        if (!file) return;
+        setIsImporting(true);
+        const imported = await importZipFromFile(file);
+        await finalizeImportedProject(imported, "Imported");
+      }
+    } catch (err) {
+      console.warn("Failed to import zip archive:", err);
+      setPickerError({
+        title: "Failed to import archive",
+        message: err instanceof Error ? err.message : String(err),
+      });
+    } finally {
+      setIsImporting(false);
+    }
+  };
+
+  const handleClonedGitProject = async (imported: ImportedProject) => {
+    await finalizeImportedProject(imported, "Cloned");
+  };
 
   const importDroppedBrowserFiles = async (
     dropped: Awaited<ReturnType<typeof collectBrowserDropFiles>>,
@@ -500,7 +558,8 @@ export function ProjectPicker() {
     if (zips.length === 0 && loose.length === 0) {
       setPickerError({
         title: "Unsupported drop",
-        message: "Drop a .zip archive, LaTeX files, or a project folder.",
+        message:
+          "Drop a .zip archive, LaTeX (.tex) or Typst (.typ) files, or a project folder.",
       });
       return;
     }
@@ -585,7 +644,8 @@ export function ProjectPicker() {
       if (paths.length > 0) {
         setPickerError({
           title: "Unsupported drop",
-          message: "Drop a .zip archive, LaTeX files, or a project folder.",
+          message:
+            "Drop a .zip archive, LaTeX (.tex) or Typst (.typ) files, or a project folder.",
         });
       }
       return;
@@ -659,6 +719,8 @@ export function ProjectPicker() {
   const importingRef = useRef(false);
   const wizardModeRef = useRef(wizardMode);
   wizardModeRef.current = wizardMode;
+  const cloneDialogOpenRef = useRef(cloneDialogOpen);
+  cloneDialogOpenRef.current = cloneDialogOpen;
 
   const importDroppedBrowserFilesRef = useRef(importDroppedBrowserFiles);
   importDroppedBrowserFilesRef.current = importDroppedBrowserFiles;
@@ -673,7 +735,9 @@ export function ProjectPicker() {
           if (cancelled) return;
           const { type } = event.payload;
           const blocked =
-            wizardModeRef.current !== null || importingRef.current;
+            wizardModeRef.current !== null ||
+            cloneDialogOpenRef.current ||
+            importingRef.current;
           if (type === "enter" || type === "over") {
             if (!blocked) setIsDragging(true);
           } else if (type === "leave") {
@@ -698,14 +762,24 @@ export function ProjectPicker() {
     }
 
     const onDragEnter = (event: DragEvent) => {
-      if (wizardModeRef.current !== null || importingRef.current) return;
+      if (
+        wizardModeRef.current !== null ||
+        cloneDialogOpenRef.current ||
+        importingRef.current
+      )
+        return;
       if (!hasBrowserFileDrag(event.dataTransfer)) return;
       event.preventDefault();
       setIsDragging(true);
     };
 
     const onDragOver = (event: DragEvent) => {
-      if (wizardModeRef.current !== null || importingRef.current) return;
+      if (
+        wizardModeRef.current !== null ||
+        cloneDialogOpenRef.current ||
+        importingRef.current
+      )
+        return;
       if (!hasBrowserFileDrag(event.dataTransfer)) return;
       event.preventDefault();
       if (event.dataTransfer) event.dataTransfer.dropEffect = "copy";
@@ -720,7 +794,12 @@ export function ProjectPicker() {
     };
 
     const onDrop = (event: DragEvent) => {
-      if (wizardModeRef.current !== null || importingRef.current) return;
+      if (
+        wizardModeRef.current !== null ||
+        cloneDialogOpenRef.current ||
+        importingRef.current
+      )
+        return;
       if (!hasBrowserFileDrag(event.dataTransfer) || !event.dataTransfer)
         return;
       event.preventDefault();
@@ -1307,6 +1386,31 @@ export function ProjectPicker() {
                   ))}
                 </div>
 
+                <DropdownMenu>
+                  <DropdownMenuTrigger asChild>
+                    <Button
+                      type="button"
+                      variant="outline"
+                      disabled={isImporting}
+                      className="h-9 shrink-0 gap-1.5 rounded-lg px-3.5"
+                    >
+                      <UploadIcon className="size-4" />
+                      Import
+                      <ChevronDownIcon className="size-3.5 text-muted-foreground" />
+                    </Button>
+                  </DropdownMenuTrigger>
+                  <DropdownMenuContent align="end" className="w-52">
+                    <DropdownMenuItem onSelect={() => void handleImportZip()}>
+                      <FileArchiveIcon className="mr-2 size-4" />
+                      Import ZIP Archive
+                    </DropdownMenuItem>
+                    <DropdownMenuItem onSelect={() => setCloneDialogOpen(true)}>
+                      <GitBranchIcon className="mr-2 size-4" />
+                      Clone Git Repository
+                    </DropdownMenuItem>
+                  </DropdownMenuContent>
+                </DropdownMenu>
+
                 <Button
                   onClick={handleOpenFolder}
                   variant="secondary"
@@ -1463,10 +1567,11 @@ export function ProjectPicker() {
                       <FileTextIcon className="mb-4 size-10 text-muted-foreground" />
                       <h2 className="font-semibold text-lg">No projects</h2>
                       <p className="mt-1.5 max-w-md text-muted-foreground text-sm">
-                        Create a new LaTeX project or open an existing folder to
-                        start writing.
+                        Create a LaTeX (.tex) or Typst (.typ) project, open a
+                        folder, or drop a .zip archive, .tex/.typ files, or
+                        folder here.
                       </p>
-                      <div className="mt-5 flex flex-wrap justify-center gap-3">
+                      <div className="mt-5 flex flex-wrap justify-center gap-2.5">
                         <Button onClick={() => setWizardMode("template")}>
                           <PlusIcon className="mr-2 size-4" />
                           New
@@ -1474,6 +1579,21 @@ export function ProjectPicker() {
                         <Button onClick={handleOpenFolder} variant="outline">
                           <FolderOpenIcon className="mr-2 size-4" />
                           Open Folder
+                        </Button>
+                        <Button
+                          onClick={() => void handleImportZip()}
+                          variant="outline"
+                          disabled={isImporting}
+                        >
+                          <UploadIcon className="mr-2 size-4" />
+                          Import ZIP
+                        </Button>
+                        <Button
+                          onClick={() => setCloneDialogOpen(true)}
+                          variant="outline"
+                        >
+                          <GitBranchIcon className="mr-2 size-4" />
+                          Clone Git
                         </Button>
                       </div>
                       {onboardingDeferred && !onboardingComplete && (
@@ -1890,6 +2010,12 @@ export function ProjectPicker() {
         </DialogContent>
       </Dialog>
 
+      <CloneGitDialog
+        open={cloneDialogOpen}
+        onOpenChange={setCloneDialogOpen}
+        onCloned={handleClonedGitProject}
+      />
+
       {(isDragging || isImporting) && (
         <div className="pointer-events-none fixed inset-0 z-[9000] flex items-center justify-center bg-background/80 p-8 backdrop-blur-sm">
           <div className="flex flex-col items-center gap-3 rounded-xl border-2 border-primary/60 border-dashed bg-card px-12 py-10 text-center shadow-lg">
@@ -1904,8 +2030,8 @@ export function ProjectPicker() {
               </p>
               <p className="mt-1 text-muted-foreground text-sm">
                 {isImporting
-                  ? "Extracting your LaTeX archive"
-                  : "Release a .zip archive, LaTeX files, or a project folder"}
+                  ? "Extracting your project archive"
+                  : "Release a .zip archive, LaTeX (.tex) or Typst (.typ) files, or a project folder"}
               </p>
             </div>
           </div>

@@ -96,6 +96,74 @@ describe("ProjectPicker adaptive header and empty state", () => {
     // Sidebar footer never renders "DevPrism v"
     expect(screen.queryByText("DevPrism v")).not.toBeInTheDocument();
     expect(screen.getAllByText("DevPrism").length).toBeGreaterThanOrEqual(1);
+
+    // Explicit Import ZIP and Clone Git actions + LaTeX/Typst drop hint in empty state
+    expect(
+      screen.getByRole("button", { name: "Import ZIP" }),
+    ).toBeInTheDocument();
+    expect(
+      screen.getByRole("button", { name: "Clone Git" }),
+    ).toBeInTheDocument();
+    expect(screen.getByText(/\.zip.*\.tex\/\.typ/i)).toBeInTheDocument();
+  });
+
+  it("opens Clone Git Repository dialog from empty state with inline validation and auto-derived project name", async () => {
+    const user = userEvent.setup();
+    vi.mocked(isTauri).mockReturnValue(true);
+
+    render(<ProjectPicker />);
+
+    await user.click(screen.getByRole("button", { name: "Clone Git" }));
+
+    expect(
+      await screen.findByRole("heading", { name: "Clone Git Repository" }),
+    ).toBeInTheDocument();
+
+    const urlInput = screen.getByLabelText("Repository URL");
+    const nameInput = screen.getByLabelText("Project name");
+
+    await user.type(
+      urlInput,
+      "https://github.com/bharathvbcr/neurips-paper.git",
+    );
+    expect(nameInput).toHaveValue("neurips-paper");
+
+    // Invalid URL shows inline alert
+    await user.clear(urlInput);
+    await user.type(urlInput, "file:///etc/passwd");
+    await user.click(screen.getByRole("button", { name: "Clone & Open" }));
+    expect(await screen.findByRole("alert")).toHaveTextContent(
+      /Unsupported Git URL/i,
+    );
+  });
+
+  it("renders Import dropdown with Import ZIP Archive and Clone Git Repository in toolbar when projects exist", async () => {
+    const user = userEvent.setup();
+    useProjectStore.setState({
+      recentProjects: [
+        {
+          path: "/tmp/thesis",
+          name: "Thesis",
+          lastOpened: Date.now(),
+        },
+      ],
+    });
+
+    render(<ProjectPicker />);
+
+    await user.click(screen.getByRole("button", { name: "Import" }));
+    expect(
+      await screen.findByRole("menuitem", { name: "Import ZIP Archive" }),
+    ).toBeInTheDocument();
+    const cloneItem = screen.getByRole("menuitem", {
+      name: "Clone Git Repository",
+    });
+    expect(cloneItem).toBeInTheDocument();
+
+    await user.click(cloneItem);
+    expect(
+      await screen.findByRole("heading", { name: "Clone Git Repository" }),
+    ).toBeInTheDocument();
   });
 
   it("exposes accessible search input, Cmd/Ctrl+K focus, compact sort menu, and Tauri version when projects exist", async () => {

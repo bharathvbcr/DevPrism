@@ -1,8 +1,10 @@
-//! Import a LaTeX project from a dropped `.zip` archive.
+//! Import a LaTeX or Typst project from a `.zip` archive, loose files, or a
+//! Git repository.
 //!
-//! The Project Picker lets users drag a `.zip` onto the window; this module
-//! extracts it into a fresh project folder under `~/Documents/DevPrism/<name>`
-//! and returns the new path so the frontend can open it like any other project.
+//! The Project Picker lets users import or drag a `.zip`, loose files, or clone
+//! a Git repository; this module places it into a fresh project folder under
+//! `~/Documents/DevPrism/<name>` and returns the new path so the frontend can
+//! open it like any other project.
 //!
 //! Robustness notes:
 //!   - zip-slip is prevented via `ZipFile::enclosed_name()` (never trusts the
@@ -12,18 +14,21 @@
 //!     deep.
 //!   - The destination name is made unique (`name`, `name-2`, …) so importing
 //!     twice never clobbers an existing project.
-//!   - Extraction is validated to contain at least one `.tex`/`.ltx` file;
-//!     otherwise the half-written folder is removed and an error is returned.
+//!   - Extraction/cloning is validated to contain at least one `.tex`/`.ltx`/`.typ`
+//!     file; otherwise the half-written folder is removed and an error is returned.
 
 use std::fs;
 use std::io;
 use std::path::{Path, PathBuf};
+use std::process::Stdio;
+use std::time::Duration;
 
 /// Refuse pathological archives (zip bombs) before they fill the disk. These
-/// ceilings are far above any real LaTeX project yet small enough to fail fast.
+/// ceilings are far above any real LaTeX/Typst project yet small enough to fail fast.
 const MAX_ENTRIES: usize = 20_000;
 const MAX_TOTAL_BYTES: u64 = 2 * 1024 * 1024 * 1024; // 2 GiB uncompressed
 const MAX_DEPTH: usize = 64;
+const GIT_CLONE_TIMEOUT: Duration = Duration::from_secs(120);
 
 #[derive(serde::Serialize)]
 pub struct ImportedProject {
@@ -100,8 +105,8 @@ fn single_root_prefix(names: &[String]) -> Option<String> {
     }
 }
 
-/// Recursively check whether `dir` contains any `.tex`/`.ltx` file without
-/// following symbolic links.
+/// Recursively check whether `dir` contains any `.tex`, `.ltx`, or `.typ` file
+/// without following symbolic links.
 fn contains_tex(dir: &Path) -> bool {
     contains_tex_depth(dir, 0)
 }
@@ -122,6 +127,9 @@ fn contains_tex_depth(dir: &Path, depth: usize) -> bool {
         }
         let path = entry.path();
         if file_type.is_dir() {
+            if path.file_name().and_then(|n| n.to_str()) == Some(".git") {
+                continue;
+            }
             if contains_tex_depth(&path, depth + 1) {
                 return true;
             }
@@ -131,7 +139,7 @@ fn contains_tex_depth(dir: &Path, depth: usize) -> bool {
                     .and_then(|ext| ext.to_str())
                     .map(|ext| ext.to_ascii_lowercase())
                     .as_deref(),
-                Some("tex" | "ltx")
+                Some("tex" | "ltx" | "typ")
             )
         {
             return true;
@@ -258,7 +266,9 @@ fn import_zip_blocking(zip_path: &str) -> Result<ImportedProject, String> {
 
     if !contains_tex(&dest) {
         let _ = fs::remove_dir_all(&dest);
-        return Err("The archive does not contain any LaTeX (.tex) files.".to_string());
+        return Err(
+            "The archive does not contain any LaTeX (.tex) or Typst (.typ) files.".to_string(),
+        );
     }
 
     let final_name = dest
@@ -310,7 +320,7 @@ fn is_tex_file(path: &Path) -> bool {
                 .and_then(|ext| ext.to_str())
                 .map(|ext| ext.to_ascii_lowercase())
                 .as_deref(),
-            Some("tex" | "ltx")
+            Some("tex" | "ltx" | "typ")
         )
 }
 
@@ -392,9 +402,11 @@ fn import_loose_blocking(paths: &[String]) -> Result<ImportedProject, String> {
         return Err("Nothing to import.".to_string());
     }
 
-    // A project needs at least one LaTeX file among the dropped items.
-    let Some(tex) = sources.iter().find(|p| is_tex_file(p)) else {
-        return Err("Drop at least one LaTeX (.tex) file to create a project.".to_string());
+    // A project needs at least one LaTeX or Typst file among the dropped items.
+    let Some(doc_file) = sources.iter().find(|p| is_tex_file(p)) else {
+        return Err(
+            "Drop at least one LaTeX (.tex) or Typst (.typ) file to create a project.".to_string(),
+        );
     };
 
     let home =
@@ -403,14 +415,23 @@ fn import_loose_blocking(paths: &[String]) -> Result<ImportedProject, String> {
     fs::create_dir_all(&base)
         .map_err(|e| format!("Failed to create the DevPrism projects folder: {}", e))?;
 
-    // Name the project after the LaTeX file, unless it's a generic stem that
+    // Name the project after the document file, unless it's a generic stem that
     // would collide across many projects.
-    let raw_stem = tex
+    let is_typst = doc_file
+        .extension()
+        .and_then(|ext| ext.to_str())
+        .is_some_and(|ext| ext.eq_ignore_ascii_case("typ"));
+    let default_stem = if is_typst {
+        "typst-project"
+    } else {
+        "latex-project"
+    };
+    let raw_stem = doc_file
         .file_stem()
         .and_then(|s| s.to_str())
-        .unwrap_or("latex-project");
+        .unwrap_or(default_stem);
     let stem = match raw_stem.to_ascii_lowercase().as_str() {
-        "main" | "document" => "latex-project",
+        "main" | "document" => default_stem,
         _ => raw_stem,
     };
     let name = sanitize_project_name(stem);
@@ -430,7 +451,9 @@ fn import_loose_blocking(paths: &[String]) -> Result<ImportedProject, String> {
 
     if !contains_tex(&dest) {
         let _ = fs::remove_dir_all(&dest);
-        return Err("The dropped files do not contain any LaTeX (.tex) files.".to_string());
+        return Err(
+            "The dropped files do not contain any LaTeX (.tex) or Typst (.typ) files.".to_string(),
+        );
     }
 
     let final_name = dest
@@ -455,7 +478,204 @@ pub async fn import_loose_files(paths: Vec<String>) -> Result<ImportedProject, S
         .map_err(|e| format!("Import task failed: {}", e))?
 }
 
+/// Validate that a Git repository URL uses an allowed scheme (`https://`,
+/// `http://`, `ssh://`, or `git@`) and cannot inject CLI flags.
+fn validate_git_url(raw: &str) -> Result<String, String> {
+    let trimmed = raw.trim();
+    if trimmed.is_empty() {
+        return Err("Enter a Git repository URL.".to_string());
+    }
+    if trimmed.starts_with('-') || trimmed.chars().any(|c| c.is_whitespace() || c.is_control()) {
+        return Err(
+            "Invalid Git repository URL. Remove whitespace or invalid characters.".to_string(),
+        );
+    }
+
+    let lower = trimmed.to_ascii_lowercase();
+    let valid_scheme = if let Some(rest) = lower
+        .strip_prefix("https://")
+        .or_else(|| lower.strip_prefix("http://"))
+        .or_else(|| lower.strip_prefix("ssh://"))
+    {
+        !rest.is_empty() && rest.contains('/')
+    } else if let Some(rest) = trimmed.strip_prefix("git@") {
+        match rest.split_once(':') {
+            Some((host, path)) => !host.is_empty() && !path.is_empty(),
+            None => false,
+        }
+    } else {
+        false
+    };
+
+    if !valid_scheme {
+        return Err(
+            "Unsupported Git URL. Use an https://, http://, ssh://, or git@ repository URL."
+                .to_string(),
+        );
+    }
+
+    Ok(trimmed.to_string())
+}
+
+/// Validate an optional Git branch name to prevent CLI flag injection.
+fn validate_git_branch(raw: Option<&str>) -> Result<Option<String>, String> {
+    let Some(branch) = raw.map(str::trim).filter(|b| !b.is_empty()) else {
+        return Ok(None);
+    };
+    if branch.starts_with('-') || branch.chars().any(|c| c.is_whitespace() || c.is_control()) {
+        return Err("Invalid Git branch name.".to_string());
+    }
+    Ok(Some(branch.to_string()))
+}
+
+/// Derive a clean folder name from a Git repository URL.
+fn derive_project_name_from_url(url: &str) -> String {
+    let trimmed = url.trim().trim_end_matches('/');
+    let last_segment = trimmed.rsplit(['/', ':']).next().unwrap_or("git-project");
+    let without_git = last_segment
+        .strip_suffix(".git")
+        .or_else(|| last_segment.strip_suffix(".GIT"))
+        .unwrap_or(last_segment);
+    let sanitized = sanitize_project_name(without_git);
+    if sanitized == "latex-project" && without_git.trim().is_empty() {
+        "git-project".to_string()
+    } else {
+        sanitized
+    }
+}
+
+/// Execute `git clone --depth 1` into `dest`, enforcing a timeout, validating
+/// that `.tex`/`.ltx`/`.typ` files exist, and cleaning up `dest` on any failure.
+async fn run_git_clone_into(
+    git_bin: &Path,
+    url: &str,
+    branch: Option<&str>,
+    dest: &Path,
+    timeout: Duration,
+) -> Result<(), String> {
+    let mut cmd = tokio::process::Command::new(git_bin);
+    cmd.arg("clone")
+        .arg("--depth")
+        .arg("1")
+        .arg("--single-branch");
+    if let Some(branch_name) = branch {
+        cmd.arg("--branch").arg(branch_name);
+    }
+    cmd.arg("--")
+        .arg(url)
+        .arg(dest)
+        .env("GIT_TERMINAL_PROMPT", "0")
+        .stdin(Stdio::null())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .kill_on_drop(true);
+
+    let child = cmd
+        .spawn()
+        .map_err(|e| format!("Failed to start git: {}", e))?;
+
+    let output = match tokio::time::timeout(timeout, child.wait_with_output()).await {
+        Ok(Ok(output)) => output,
+        Ok(Err(e)) => {
+            let _ = fs::remove_dir_all(dest);
+            return Err(format!("Failed while running git clone: {}", e));
+        }
+        Err(_) => {
+            let _ = fs::remove_dir_all(dest);
+            return Err(
+                "Git clone timed out. Check your network connection and repository URL."
+                    .to_string(),
+            );
+        }
+    };
+
+    if !output.status.success() {
+        let _ = fs::remove_dir_all(dest);
+        let stderr = String::from_utf8_lossy(&output.stderr).trim().to_string();
+        if stderr.is_empty() {
+            return Err("Git clone failed.".to_string());
+        }
+        let summary = stderr
+            .lines()
+            .rev()
+            .find(|line| !line.trim().is_empty())
+            .unwrap_or(&stderr)
+            .trim();
+        return Err(format!("Git clone failed: {}", summary));
+    }
+
+    let dest_owned = dest.to_path_buf();
+    let has_sources = tokio::task::spawn_blocking(move || contains_tex(&dest_owned))
+        .await
+        .map_err(|e| format!("Validation task failed: {}", e))?;
+
+    if !has_sources {
+        let _ = fs::remove_dir_all(dest);
+        return Err(
+            "The cloned repository does not contain any LaTeX (.tex) or Typst (.typ) files."
+                .to_string(),
+        );
+    }
+
+    Ok(())
+}
+
+/// Clone a Git repository containing LaTeX (`.tex`/`.ltx`) or Typst (`.typ`)
+/// files into a unique folder under `~/Documents/DevPrism` using the system
+/// `git` binary.
+#[tauri::command]
+pub async fn clone_git_project(
+    url: String,
+    branch: Option<String>,
+    project_name: Option<String>,
+) -> Result<ImportedProject, String> {
+    let validated_url = validate_git_url(&url)?;
+    let validated_branch = validate_git_branch(branch.as_deref())?;
+
+    let git_bin = which::which("git").map_err(|_| {
+        "Git is not installed or could not be found in PATH. Install Git to clone repositories."
+            .to_string()
+    })?;
+
+    let chosen_name = match project_name.as_deref().map(str::trim) {
+        Some(custom) if !custom.is_empty() => sanitize_project_name(custom),
+        _ => derive_project_name_from_url(&validated_url),
+    };
+
+    let dest = tokio::task::spawn_blocking(move || {
+        let home =
+            dirs::home_dir().ok_or_else(|| "Could not locate the home directory.".to_string())?;
+        let base = home.join("Documents").join("DevPrism");
+        fs::create_dir_all(&base)
+            .map_err(|e| format!("Failed to create the DevPrism projects folder: {}", e))?;
+        Ok::<PathBuf, String>(unique_dir(&base, &chosen_name))
+    })
+    .await
+    .map_err(|e| format!("Clone setup task failed: {}", e))??;
+
+    run_git_clone_into(
+        &git_bin,
+        &validated_url,
+        validated_branch.as_deref(),
+        &dest,
+        GIT_CLONE_TIMEOUT,
+    )
+    .await?;
+
+    let final_name = dest
+        .file_name()
+        .and_then(|n| n.to_str())
+        .unwrap_or("git-project")
+        .to_string();
+
+    Ok(ImportedProject {
+        path: dest.to_string_lossy().to_string(),
+        name: final_name,
+    })
+}
+
 #[cfg(test)]
+#[allow(clippy::unwrap_used, clippy::expect_used)]
 mod tests {
     use super::*;
 
@@ -776,5 +996,135 @@ mod tests {
             "spoofed archive wrote {} bytes, exceeding 512-byte budget",
             written
         );
+    }
+
+    #[test]
+    fn accepts_typst_archive_and_loose_files() {
+        use std::io::Write;
+        use zip::write::SimpleFileOptions;
+
+        let tmp = tempfile::tempdir().unwrap();
+        let zip_path = tmp.path().join("typst-paper.zip");
+        {
+            let file = fs::File::create(&zip_path).unwrap();
+            let mut writer = zip::ZipWriter::new(file);
+            let opts = SimpleFileOptions::default();
+            writer.start_file("typst-paper/main.typ", opts).unwrap();
+            writer.write_all(b"= Hello Typst\n").unwrap();
+            writer.finish().unwrap();
+        }
+
+        let dest = tmp.path().join("out");
+        fs::create_dir_all(&dest).unwrap();
+        extract_zip(&zip_path, &dest).unwrap();
+        assert!(dest.join("main.typ").is_file());
+        assert!(contains_tex(&dest));
+        assert!(is_tex_file(&dest.join("main.typ")));
+    }
+
+    #[test]
+    fn validates_git_urls_and_rejects_option_injection() {
+        assert!(validate_git_url("https://github.com/user/paper.git").is_ok());
+        assert!(validate_git_url("http://example.com/user/paper").is_ok());
+        assert!(validate_git_url("ssh://git@github.com/user/paper.git").is_ok());
+        assert!(validate_git_url("git@github.com:user/paper.git").is_ok());
+
+        assert!(validate_git_url("").is_err());
+        assert!(validate_git_url("--upload-pack=evil").is_err());
+        assert!(validate_git_url("file:///etc/passwd").is_err());
+        assert!(validate_git_url("https://github.com/user/paper --evil").is_err());
+        assert!(validate_git_url("git@github.com").is_err());
+    }
+
+    #[test]
+    fn validates_git_branch_names() {
+        assert_eq!(validate_git_branch(None).unwrap(), None);
+        assert_eq!(validate_git_branch(Some("  ")).unwrap(), None);
+        assert_eq!(
+            validate_git_branch(Some("main")).unwrap(),
+            Some("main".to_string())
+        );
+        assert!(validate_git_branch(Some("--upload-pack=evil")).is_err());
+        assert!(validate_git_branch(Some("feat branch")).is_err());
+    }
+
+    #[test]
+    fn derives_project_name_from_git_url() {
+        assert_eq!(
+            derive_project_name_from_url("https://github.com/bharathvbcr/neurips-paper.git"),
+            "neurips-paper"
+        );
+        assert_eq!(
+            derive_project_name_from_url("git@github.com:org/my-thesis.git"),
+            "my-thesis"
+        );
+        assert_eq!(
+            derive_project_name_from_url("https://gitlab.com/org/paper/"),
+            "paper"
+        );
+    }
+
+    #[tokio::test]
+    async fn clones_local_git_repo_and_cleans_up_invalid_repo() {
+        let Ok(git_bin) = which::which("git") else {
+            return;
+        };
+
+        let tmp = tempfile::tempdir().unwrap();
+        let valid_repo = tmp.path().join("valid-repo");
+        fs::create_dir_all(&valid_repo).unwrap();
+        fs::write(valid_repo.join("main.typ"), b"= Paper\n").unwrap();
+
+        let init_repo = |dir: &Path| {
+            let status = std::process::Command::new(&git_bin)
+                .args(["init"])
+                .current_dir(dir)
+                .status()
+                .unwrap();
+            assert!(status.success());
+            for (k, v) in [("user.email", "test@example.com"), ("user.name", "Test")] {
+                let status = std::process::Command::new(&git_bin)
+                    .args(["config", k, v])
+                    .current_dir(dir)
+                    .status()
+                    .unwrap();
+                assert!(status.success());
+            }
+            let status = std::process::Command::new(&git_bin)
+                .args(["add", "."])
+                .current_dir(dir)
+                .status()
+                .unwrap();
+            assert!(status.success());
+            let status = std::process::Command::new(&git_bin)
+                .args(["commit", "-m", "initial"])
+                .current_dir(dir)
+                .status()
+                .unwrap();
+            assert!(status.success());
+        };
+
+        init_repo(&valid_repo);
+
+        let dest_ok = tmp.path().join("cloned-ok");
+        let file_url = format!("file://{}", valid_repo.display());
+        run_git_clone_into(&git_bin, &file_url, None, &dest_ok, GIT_CLONE_TIMEOUT)
+            .await
+            .unwrap();
+        assert!(dest_ok.join("main.typ").is_file());
+
+        // Repo without .tex/.ltx/.typ should fail and remove dest directory.
+        let empty_doc_repo = tmp.path().join("no-docs-repo");
+        fs::create_dir_all(&empty_doc_repo).unwrap();
+        fs::write(empty_doc_repo.join("README.md"), b"# Hello\n").unwrap();
+        init_repo(&empty_doc_repo);
+
+        let dest_bad = tmp.path().join("cloned-bad");
+        let bad_url = format!("file://{}", empty_doc_repo.display());
+        let err = run_git_clone_into(&git_bin, &bad_url, None, &dest_bad, GIT_CLONE_TIMEOUT)
+            .await
+            .unwrap_err();
+        assert!(err.contains("LaTeX (.tex) or Typst (.typ)"));
+        assert!(!dest_bad.exists());
     }
 }

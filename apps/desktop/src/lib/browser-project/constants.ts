@@ -100,5 +100,72 @@ export function safeZipRelativePath(raw: string): string | null {
 
 export function isTexFileName(name: string): boolean {
   const lower = name.toLowerCase();
-  return lower.endsWith(".tex") || lower.endsWith(".ltx");
+  return (
+    lower.endsWith(".tex") || lower.endsWith(".ltx") || lower.endsWith(".typ")
+  );
+}
+
+function hasWhitespaceOrControl(value: string): boolean {
+  for (let i = 0; i < value.length; i += 1) {
+    const code = value.charCodeAt(i);
+    if (code <= 32 || code === 127 || /\s/.test(value[i])) {
+      return true;
+    }
+  }
+  return false;
+}
+
+/** Validate a Git repository URL (`https://`, `http://`, `ssh://`, or `git@`). Returns an error message or null. */
+export function validateGitUrl(raw: string): string | null {
+  const trimmed = raw.trim();
+  if (!trimmed) {
+    return "Enter a Git repository URL.";
+  }
+  if (trimmed.startsWith("-") || hasWhitespaceOrControl(trimmed)) {
+    return "Invalid Git repository URL. Remove whitespace or invalid characters.";
+  }
+
+  const lower = trimmed.toLowerCase();
+  if (
+    lower.startsWith("https://") ||
+    lower.startsWith("http://") ||
+    lower.startsWith("ssh://")
+  ) {
+    const rest = trimmed.slice(trimmed.indexOf("://") + 3);
+    if (!rest || !rest.includes("/")) {
+      return "Enter a full repository URL including owner and repository name.";
+    }
+    return null;
+  }
+
+  if (trimmed.startsWith("git@")) {
+    const rest = trimmed.slice(4);
+    const colon = rest.indexOf(":");
+    if (colon <= 0 || colon === rest.length - 1) {
+      return "Enter a valid SSH Git URL (e.g. git@github.com:user/repo.git).";
+    }
+    return null;
+  }
+
+  return "Unsupported Git URL. Use an https://, http://, ssh://, or git@ repository URL.";
+}
+
+/** Validate an optional Git branch name. Returns an error message or null. */
+export function validateGitBranch(raw: string): string | null {
+  const trimmed = raw.trim();
+  if (!trimmed) return null;
+  if (trimmed.startsWith("-") || hasWhitespaceOrControl(trimmed)) {
+    return "Invalid Git branch name.";
+  }
+  return null;
+}
+
+/** Derive a suggested project folder name from a Git repository URL. */
+export function deriveProjectNameFromGitUrl(raw: string): string {
+  const trimmed = raw.trim().replace(/\/+$/, "");
+  if (!trimmed) return "";
+  const segment = trimmed.split(/[/:]/).pop() ?? "";
+  const withoutGit = segment.replace(/\.git$/i, "");
+  if (!withoutGit.trim()) return "";
+  return sanitizeProjectName(withoutGit);
 }

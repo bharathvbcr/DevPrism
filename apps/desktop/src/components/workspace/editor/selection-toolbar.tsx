@@ -111,10 +111,15 @@ export function SelectionToolbar({
       }}
     >
       {/* Prompt input */}
-      <div className="flex items-center gap-1 border-border border-b px-2 py-1.5">
+      <div className="flex items-center gap-1 border-border border-b px-2 py-1.5 focus-within:border-ring focus-within:ring-[3px] focus-within:ring-ring/50">
         <input
           ref={inputRef}
           type="text"
+          aria-label={
+            resumeBulletAdjust
+              ? "Describe how to reshape these bullets"
+              : "Edit selection with AI"
+          }
           value={input}
           onChange={(e) => setInput(e.target.value)}
           onKeyDown={handleKeyDown}
@@ -131,7 +136,7 @@ export function SelectionToolbar({
           disabled={!input.trim()}
           className="flex size-6 shrink-0 items-center justify-center rounded-full bg-primary text-primary-foreground outline-none transition-opacity hover:bg-primary/90 focus-visible:ring-2 focus-visible:ring-ring/50 disabled:opacity-30"
         >
-          <ArrowUpIcon className="size-3.5" />
+          <ArrowUpIcon aria-hidden="true" className="size-3.5" />
         </button>
       </div>
 

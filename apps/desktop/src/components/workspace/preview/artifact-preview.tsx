@@ -83,9 +83,10 @@ function ArtifactSummarize({ content }: { content: string }) {
               type="button"
               onClick={dismiss}
               title="Dismiss"
-              className="rounded-sm p-0.5 text-muted-foreground transition-colors hover:text-foreground"
+              aria-label="Dismiss AI summary"
+              className="rounded-sm p-0.5 text-muted-foreground transition-colors hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/50"
             >
-              <XIcon className="size-3.5" />
+              <XIcon aria-hidden="true" className="size-3.5" />
             </button>
           </div>
           <p className="whitespace-pre-wrap break-words leading-relaxed">

@@ -49,6 +49,10 @@ describe("CommandPalette", () => {
       spellCheck: false,
       aiAssistEnabled: true,
     });
+    useSpacesStore.setState({
+      settingsModalOpen: false,
+      settingsModalSection: null,
+    });
   });
 
   afterEach(() => {
@@ -242,10 +246,10 @@ describe("CommandPalette", () => {
     const openCareerSpy = vi.spyOn(useCareerStore.getState(), "openCareer");
     const closeProjectSpy = vi
       .spyOn(useDocumentStore.getState(), "closeProject")
-      .mockImplementation(() => {});
-    const setSectionSpy = vi.spyOn(
+      .mockImplementation(async () => {});
+    const openSettingsModalSpy = vi.spyOn(
       useSpacesStore.getState(),
-      "setPendingPickerSection",
+      "openSettingsModal",
     );
 
     try {
@@ -269,19 +273,27 @@ describe("CommandPalette", () => {
       expect(openerFocusSpy).not.toHaveBeenCalled();
       expect(document.activeElement).not.toBe(opener);
 
-      // Also verify settings navigation action skips refocusing opener.
+      // Also verify settings navigation opens the root Settings modal without
+      // closing the active project, and skips refocusing the old opener.
       opener.focus();
       openerFocusSpy.mockClear();
       openPaletteWithShortcut();
+      const appearanceItem = screen
+        .getByText("Open Appearance settings")
+        .closest("[cmdk-item]");
+      expect(appearanceItem).toHaveTextContent("Settings");
+      expect(appearanceItem).not.toHaveTextContent("Home");
       fireEvent.click(screen.getByText("Open Appearance settings"));
 
-      expect(setSectionSpy).toHaveBeenCalledWith("settings");
-      expect(closeProjectSpy).toHaveBeenCalledTimes(1);
+      expect(openSettingsModalSpy).toHaveBeenCalledWith("appearance");
+      expect(useSpacesStore.getState().settingsModalOpen).toBe(true);
+      expect(useSpacesStore.getState().settingsModalSection).toBe("appearance");
+      expect(closeProjectSpy).not.toHaveBeenCalled();
       expect(openerFocusSpy).not.toHaveBeenCalled();
     } finally {
       openCareerSpy.mockRestore();
       closeProjectSpy.mockRestore();
-      setSectionSpy.mockRestore();
+      openSettingsModalSpy.mockRestore();
     }
   });
 

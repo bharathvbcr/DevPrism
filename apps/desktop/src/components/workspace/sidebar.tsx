@@ -1534,7 +1534,7 @@ export function Sidebar({
                 variant="ghost"
                 size="icon"
                 className="size-6 transition-all duration-150 ease-out hover:scale-105"
-                onClick={closeProject}
+                onClick={() => void closeProject()}
                 title="Close Project"
                 aria-label="Close Project"
               >

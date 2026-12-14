@@ -15,6 +15,15 @@ import {
  */
 export type { SpaceKind };
 
+export type SettingsDetailSection =
+  | "provider"
+  | "environment"
+  | "editor"
+  | "compilation"
+  | "appearance"
+  | "ai"
+  | "personalization";
+
 export interface Space {
   id: string;
   name: string;
@@ -62,26 +71,19 @@ interface SpacesState {
   pendingPickerSection: "projects" | "settings" | null;
   setPendingPickerSection: (section: "projects" | "settings" | null) => void;
   /** Detail pane within Settings to focus when the picker opens Settings. */
-  pendingSettingsDetailSection:
-    | "provider"
-    | "environment"
-    | "editor"
-    | "compilation"
-    | "appearance"
-    | "ai"
-    | "personalization"
-    | null;
+  pendingSettingsDetailSection: SettingsDetailSection | null;
   setPendingSettingsDetailSection: (
-    section:
-      | "provider"
-      | "environment"
-      | "editor"
-      | "compilation"
-      | "appearance"
-      | "ai"
-      | "personalization"
-      | null,
+    section: SettingsDetailSection | null,
   ) => void;
+  /**
+   * Controls the root Settings modal overlay rendered above Workspace,
+   * CareerView, or ProjectPicker. Transient — excluded from persistence.
+   */
+  settingsModalOpen: boolean;
+  settingsModalSection: SettingsDetailSection | null;
+  openSettingsModal: (section?: SettingsDetailSection) => void;
+  closeSettingsModal: () => void;
+  setSettingsModalOpen: (open: boolean) => void;
 
   createSpace: (
     name: string,
@@ -125,6 +127,8 @@ export const useSpacesStore = create<SpacesState>()(
       activeSpaceId: null,
       pendingPickerSection: null,
       pendingSettingsDetailSection: null,
+      settingsModalOpen: false,
+      settingsModalSection: null,
 
       createSpace: (name, init) => {
         const trimmed = name.trim() || "New Space";
@@ -210,6 +214,24 @@ export const useSpacesStore = create<SpacesState>()(
 
       setPendingSettingsDetailSection: (section) =>
         set({ pendingSettingsDetailSection: section }),
+
+      openSettingsModal: (section) =>
+        set({
+          settingsModalOpen: true,
+          settingsModalSection: section ?? null,
+        }),
+
+      closeSettingsModal: () =>
+        set({
+          settingsModalOpen: false,
+          settingsModalSection: null,
+        }),
+
+      setSettingsModalOpen: (open) =>
+        set((state) => ({
+          settingsModalOpen: open,
+          settingsModalSection: open ? state.settingsModalSection : null,
+        })),
     }),
     {
       name: "devprism-spaces",

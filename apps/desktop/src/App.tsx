@@ -2,6 +2,7 @@ import { ThemeProvider, useTheme } from "next-themes";
 import { ErrorBoundary } from "react-error-boundary";
 import { Toaster } from "@/components/ui/sonner";
 import { useKeyboardShortcuts } from "@/hooks/use-keyboard-shortcuts";
+import { useAppVersion } from "@/hooks/use-app-version";
 import { useUpdater } from "@/hooks/use-updater";
 import { toast } from "sonner";
 
@@ -17,6 +18,15 @@ import {
 } from "@/stores/workspace-banner-store";
 import { useProjectStore } from "@/stores/project-store";
 import { ProjectPicker } from "@/components/project-picker";
+import { SettingsDialog } from "@/components/settings-dialog";
+import {
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogHeader,
+  DialogTitle,
+} from "@/components/ui/dialog";
+import { useSpacesStore } from "@/stores/spaces-store";
 import { BrowserPreviewBanner } from "@/components/browser-preview-banner";
 import { displayProjectPathLabel } from "@/lib/browser-project/fsa-persistence";
 import { isTauri } from "@/lib/runtime/is-tauri";
@@ -143,6 +153,48 @@ function UpdateNotifier() {
   }, [status, installUpdate]);
 
   return null;
+}
+
+/** Root-level Settings modal overlay rendered above Workspace, Career, or Picker. */
+function SettingsModal() {
+  const open = useSpacesStore((s) => s.settingsModalOpen);
+  const section = useSpacesStore((s) => s.settingsModalSection);
+  const closeSettingsModal = useSpacesStore((s) => s.closeSettingsModal);
+  const appVersion = useAppVersion();
+
+  return (
+    <Dialog
+      open={open}
+      onOpenChange={(nextOpen) => {
+        if (!nextOpen) closeSettingsModal();
+      }}
+    >
+      <DialogContent
+        className="top-[calc(50%+var(--titlebar-height)/2)] flex max-h-[calc(100vh-var(--titlebar-height)-2rem)] w-[calc(100%-2rem)] max-w-5xl flex-col gap-0 overflow-hidden p-0 sm:max-w-5xl"
+        onKeyDown={(e) => {
+          if (e.key === "Escape") {
+            e.stopPropagation();
+          }
+        }}
+      >
+        <DialogHeader className="shrink-0 border-border/60 border-b px-5 py-4 text-left sm:px-6">
+          <DialogTitle className="text-base">Settings</DialogTitle>
+          <DialogDescription className="sr-only">
+            Configure DevPrism provider, environment, AI, editor, appearance,
+            and compilation preferences.
+          </DialogDescription>
+        </DialogHeader>
+        <div className="min-h-0 flex-1 overflow-y-auto">
+          <SettingsDialog
+            open={open}
+            appVersion={appVersion}
+            variant="modal"
+            initialSection={section}
+          />
+        </div>
+      </DialogContent>
+    </Dialog>
+  );
 }
 
 function WorkspaceWithClaude() {
@@ -472,6 +524,7 @@ export function App({ onReady }: { onReady?: () => void }) {
             </div>
           )}
           <Toaster />
+          <SettingsModal />
           <Suspense fallback={null}>
             <TrackChangesPdfDialog />
           </Suspense>

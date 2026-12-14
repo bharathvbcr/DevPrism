@@ -118,7 +118,7 @@ export function UnsavedChangesDialog() {
       <DialogContent className="sm:max-w-md">
         <DialogHeader>
           <div className="flex items-center gap-2.5">
-            <div className="flex size-8 shrink-0 items-center justify-center rounded-lg bg-amber-500/15 text-amber-700 dark:text-amber-300">
+            <div className="flex size-8 shrink-0 items-center justify-center rounded-lg bg-warning/15 text-warning-text">
               <AlertTriangleIcon className="size-4" aria-hidden="true" />
             </div>
             <DialogTitle>

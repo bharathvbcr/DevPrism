@@ -181,7 +181,7 @@ export function ConflictResolutionModal() {
         {/* Modal Header */}
         <div className="flex items-center justify-between border-border border-b bg-background px-5 py-3.5">
           <div className="flex items-center gap-3">
-            <div className="flex size-9 shrink-0 items-center justify-center rounded-lg bg-amber-500/15 text-amber-700 dark:text-amber-300">
+            <div className="flex size-9 shrink-0 items-center justify-center rounded-lg bg-warning/15 text-warning-text">
               <AlertTriangleIcon className="size-5" aria-hidden="true" />
             </div>
             <div className="flex flex-col gap-0.5">

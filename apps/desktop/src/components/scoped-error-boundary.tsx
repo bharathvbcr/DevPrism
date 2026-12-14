@@ -73,7 +73,7 @@ export function ScopedErrorBoundary({
         <div className="flex items-start gap-3">
           <AlertCircleIcon
             className={cn(
-              "mt-0.5 shrink-0 text-destructive",
+              "mt-0.5 shrink-0 text-destructive-text",
               isRoute ? "size-6" : "size-5",
             )}
           />

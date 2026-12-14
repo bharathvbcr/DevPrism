@@ -76,6 +76,26 @@ if [ "${unquotable:-0}" -gt 0 ]; then
 	exit 1
 fi
 
+# Block staged files that match .gitignore rules (e.g., force-added secrets or local state).
+ignored_staged=$(git -c core.quotePath=false diff --cached --name-only --diff-filter=ACMR |
+	git check-ignore --no-index --stdin 2>/dev/null || true)
+if [ -n "$ignored_staged" ]; then
+	echo "pre-commit: staged file(s) match .gitignore:" >&2
+	printf '%s\n' "$ignored_staged" >&2
+	echo "Unstage them with 'git reset HEAD <file>' (or add an explicit '!' rule in .gitignore if intentionally shared)." >&2
+	exit 1
+fi
+
+# Scan staged changes for leaked secrets in strict mode.
+if ! command -v gitleaks >/dev/null 2>&1; then
+	echo "pre-commit: gitleaks not found in PATH — install it (e.g. 'brew install gitleaks' or https://github.com/gitleaks/gitleaks#installing)" >&2
+	exit 1
+fi
+gitleaks protect --staged --no-banner || {
+	echo "pre-commit: gitleaks detected potential secret(s) in staged changes. Remove or rotate them before committing." >&2
+	exit 1
+}
+
 # With a clean working tree, biome's and rustfmt's only edits are to staged
 # files, so they can be re-staged wholesale. Otherwise `git add` here could
 # sweep unrelated unstaged work into the commit, so check without writing and

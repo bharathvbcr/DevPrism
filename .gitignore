@@ -303,6 +303,9 @@ apps/desktop/src-tauri/binaries/*
 !.claude/
 .claude/*
 !.claude/settings.json
+!.claude/launch.json
+!.claude/skills/
+!.claude/skills/**
 .claude/worktrees/
 **/.claude/worktrees/
 **/.claude/scheduled_tasks.lock

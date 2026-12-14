@@ -112,7 +112,7 @@ export function ProjectCreationForm({
           }
         />
         {form.projectNameError && (
-          <p className="text-destructive text-xs">{form.projectNameError}</p>
+          <p className="text-destructive-text text-xs">{form.projectNameError}</p>
         )}
       </div>
 

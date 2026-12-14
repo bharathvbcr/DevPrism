@@ -17,16 +17,20 @@ use std::time::{Duration, Instant};
 
 /// Flush once this much text is buffered (checked *before* absorbing a new
 /// fragment, so a block stays below `FLUSH_BYTES + one fragment`).
+#[allow(dead_code)]
 const FLUSH_BYTES: usize = 1024;
 
 /// Flush when the oldest buffered fragment is this old — bounds UI latency
 /// for slow, steady streams instead of letting text sit invisible.
+#[allow(dead_code)]
 pub(crate) const FLUSH_INTERVAL: Duration = Duration::from_millis(40);
 
 /// A coalesced delta ready for IPC.
+#[allow(dead_code)]
 pub type DeltaBlock = (StreamDeltaKind, String);
 
 #[derive(Default)]
+#[allow(dead_code)]
 pub struct DeltaCoalescer {
     kind: Option<StreamDeltaKind>,
     parts: Vec<String>,
@@ -34,6 +38,7 @@ pub struct DeltaCoalescer {
     opened_at: Option<Instant>,
 }
 
+#[allow(dead_code)]
 impl DeltaCoalescer {
     pub fn new() -> Self {
         Self::default()
@@ -111,6 +116,7 @@ pub fn streaming_delta_event(kind: StreamDeltaKind, text: &str) -> serde_json::V
 ///
 /// The production constructor wires the real IPC emit; tests inject a
 /// recording closure. Nothing else differs between the two.
+#[allow(dead_code)]
 pub struct DeltaForwarder<S>
 where
     S: FnMut(StreamDeltaKind, &str),
@@ -119,6 +125,7 @@ where
     emit: S,
 }
 
+#[allow(dead_code)]
 impl<S: FnMut(StreamDeltaKind, &str)> DeltaForwarder<S> {
     pub fn new(emit: S) -> Self {
         Self {

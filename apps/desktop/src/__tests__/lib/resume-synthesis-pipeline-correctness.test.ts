@@ -260,33 +260,36 @@ describe("repairFlagged round isolation", () => {
     };
 
     const callLabels: string[] = [];
+    const callPrompts: string[] = [];
     const llmJson = vi.fn(
       async <T>(opts: {
         label?: string;
+        prompt?: string;
         validate: (v: unknown) => v is T;
       }): Promise<T> => {
         const label = opts.label ?? "";
         callLabels.push(label);
-        if (label === "repair:exp_1:b_good") {
-          const v = {
-            bullets: [
-              {
-                id: "b_good",
-                text: "Delivered Python APIs with 40% gain",
-              },
-            ],
-          };
-          if (!opts.validate(v)) throw new Error("bad");
-          return v as T;
-        }
-        if (label === "repair:exp_1:b_bad") {
-          // Round 1 fails validation path → stillBad; round 2 succeeds.
-          const attempt = callLabels.filter(
-            (l) => l === "repair:exp_1:b_bad",
-          ).length;
+        callPrompts.push(opts.prompt ?? "");
+        if (label === "repair:exp_1") {
+          const attempt = callLabels.filter((l) => l === "repair:exp_1").length;
           if (attempt === 1) {
-            throw new Error("transient");
+            // Round 1 repairs b_good validly and drops metric on b_bad → only b_bad retries.
+            const v = {
+              bullets: [
+                {
+                  id: "b_good",
+                  text: "Delivered Python APIs with 40% gain",
+                },
+                {
+                  id: "b_bad",
+                  text: "Cut latency significantly with caching",
+                },
+              ],
+            };
+            if (!opts.validate(v)) throw new Error("bad");
+            return v as T;
           }
+          // Round 2 fixes b_bad.
           const v = {
             bullets: [
               {
@@ -307,11 +310,13 @@ describe("repairFlagged round isolation", () => {
       maxRetries: 2,
     });
 
-    const goodCalls = callLabels.filter((l) => l === "repair:exp_1:b_good");
-    const badCalls = callLabels.filter((l) => l === "repair:exp_1:b_bad");
-    // Round 1 repairs both; round 2 only retries still-failing b_bad.
-    expect(goodCalls).toHaveLength(1);
-    expect(badCalls).toHaveLength(2);
+    const blockCalls = callLabels.filter((l) => l === "repair:exp_1");
+    // Round 1 batches both bullets; round 2 only retries still-failing b_bad.
+    expect(blockCalls).toHaveLength(2);
+    expect(callPrompts[0]).toContain("b_good");
+    expect(callPrompts[0]).toContain("b_bad");
+    expect(callPrompts[1]).not.toContain("b_good");
+    expect(callPrompts[1]).toContain("b_bad");
 
     const bullets = out[0]!.bullets;
     expect(bullets.find((b) => b.id === "b_good")?.text).toContain("40%");

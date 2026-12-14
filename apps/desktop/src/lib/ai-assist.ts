@@ -160,7 +160,7 @@ export function canUseAiAssist(): boolean {
 // a single local Ollama serializes generation, so an uncoordinated burst would
 // queue dozens of requests and starve latency-sensitive calls. This gate caps
 // the fan-out app-wide so callers don't each need their own limiter.
-const AI_MAX_CONCURRENCY = 3;
+export const AI_MAX_CONCURRENCY = 3;
 let aiActiveCount = 0;
 const aiWaiters: Array<() => void> = [];
 

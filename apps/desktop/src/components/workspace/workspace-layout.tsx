@@ -33,6 +33,7 @@ import { usePreviewStore } from "@/stores/preview-store";
 import { useVariantsStore } from "@/stores/variants-store";
 import { useWorkspaceBannerStore } from "@/stores/workspace-banner-store";
 import { useCompileRequest } from "@/hooks/use-compile-request";
+import { useClaudeEvents } from "@/hooks/use-claude-events";
 import { useSpaceFeatures } from "@/hooks/use-space-features";
 import {
   buildCompileFixPrompt,
@@ -46,6 +47,7 @@ import { dispatchOpenSettings } from "@/lib/home-flow-events";
 import {
   CHAT_DRAWER_OPEN_EVENT,
   CHAT_DRAWER_TOGGLE_EVENT,
+  type ChatDrawerOpenDetail,
 } from "@/lib/chat-drawer-events";
 import {
   getAllTypstDiagnostics,
@@ -79,6 +81,7 @@ function easeInOutSmooth(progress: number) {
 
 export function WorkspaceLayout() {
   useCompileRequest();
+  useClaudeEvents();
   const initialized = useDocumentStore((s) => s.initialized);
   const projectRoot = useDocumentStore((s) => s.projectRoot);
   const ownerRoot = useVariantsStore((s) => s.ownerRoot);
@@ -130,6 +133,10 @@ export function WorkspaceLayout() {
       : activeSection;
   const [problemsDockOpen, setProblemsDockOpen] = useState(false);
   const [assistantOpen, setAssistantOpen] = useState(false);
+  const assistantOpenRef = useRef(false);
+  assistantOpenRef.current = assistantOpen;
+  const assistantPaneRef = useRef<HTMLDivElement>(null);
+  const assistantFocusReturnRef = useRef<HTMLElement | null>(null);
   const [typstDiagCount, setTypstDiagCount] = useState(
     () => getAllTypstDiagnostics().length,
   );
@@ -172,16 +179,62 @@ export function WorkspaceLayout() {
         ? parseCompileErrors(compileError).length
         : 0;
 
+  const captureAssistantOpenerFocus = useCallback(() => {
+    const el = document.activeElement as HTMLElement | null;
+    if (el && el !== document.body && !assistantPaneRef.current?.contains(el)) {
+      assistantFocusReturnRef.current = el;
+    }
+  }, []);
+
+  const restoreAssistantFocus = useCallback(() => {
+    requestAnimationFrame(() => {
+      const el = assistantFocusReturnRef.current;
+      if (el?.isConnected) {
+        el.focus({ preventScroll: true });
+      }
+      assistantFocusReturnRef.current = null;
+    });
+  }, []);
+
+  const openAssistant = useCallback(
+    (options?: ChatDrawerOpenDetail) => {
+      captureAssistantOpenerFocus();
+      assistantOpenRef.current = true;
+      setAssistantOpen(true);
+      if (options?.focusComposer) {
+        useClaudeChatStore.getState().requestComposerFocus();
+      }
+    },
+    [captureAssistantOpenerFocus],
+  );
+
+  const closeAssistant = useCallback(() => {
+    assistantOpenRef.current = false;
+    setAssistantOpen(false);
+    restoreAssistantFocus();
+  }, [restoreAssistantFocus]);
+
+  const toggleAssistant = useCallback(() => {
+    if (assistantOpenRef.current) {
+      closeAssistant();
+    } else {
+      openAssistant();
+    }
+  }, [closeAssistant, openAssistant]);
+
   useEffect(() => {
-    const onToggle = () => setAssistantOpen((prev) => !prev);
-    const onOpen = () => setAssistantOpen(true);
+    const onToggle = () => toggleAssistant();
+    const onOpen = (e: Event) => {
+      const detail = (e as CustomEvent<ChatDrawerOpenDetail>).detail;
+      openAssistant(detail);
+    };
     window.addEventListener(CHAT_DRAWER_TOGGLE_EVENT, onToggle);
     window.addEventListener(CHAT_DRAWER_OPEN_EVENT, onOpen);
     return () => {
       window.removeEventListener(CHAT_DRAWER_TOGGLE_EVENT, onToggle);
       window.removeEventListener(CHAT_DRAWER_OPEN_EVENT, onOpen);
     };
-  }, []);
+  }, [openAssistant, toggleAssistant]);
 
   const animateSidebarToSize = useCallback((targetSize: number) => {
     const sidebarPanel = sidebarPanelRef.current;

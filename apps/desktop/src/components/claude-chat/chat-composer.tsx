@@ -950,6 +950,13 @@ const ChatComposerInner: FC<{ isOpen?: boolean }> = ({ isOpen }) => {
     (s) => s.consumePendingPinnedContextRemovals,
   );
 
+  const pendingComposerFocus = useClaudeChatStore(
+    (s) => s.pendingComposerFocus,
+  );
+  const consumePendingComposerFocus = useClaudeChatStore(
+    (s) => s.consumePendingComposerFocus,
+  );
+
   // Focus textarea when the drawer opens
   const prevOpenRef = useRef(false);
   useEffect(() => {
@@ -958,6 +965,12 @@ const ChatComposerInner: FC<{ isOpen?: boolean }> = ({ isOpen }) => {
     }
     prevOpenRef.current = !!isOpen;
   }, [isOpen]);
+
+  useEffect(() => {
+    if (!isOpen || !pendingComposerFocus) return;
+    consumePendingComposerFocus();
+    setTimeout(() => textareaRef.current?.focus(), 0);
+  }, [isOpen, pendingComposerFocus, consumePendingComposerFocus]);
 
   useEffect(() => {
     const focusComposer = () => {

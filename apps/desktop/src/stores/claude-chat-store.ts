@@ -34,6 +34,7 @@ import { buildCompileStateContext } from "@/lib/latex-compiler";
 import { buildBibliographyContext } from "@/lib/bibliography-context";
 import { resolveNativeChatOnlyFlag } from "@/lib/native-chat-mode";
 import { openChatDrawer } from "@/lib/chat-drawer-events";
+import { waitForClaudeEventsReady } from "@/hooks/use-claude-events";
 import { markStreamingDeltaMessages } from "@/lib/chat-message-display";
 import { usePersonalizationStore } from "./personalization-store";
 
@@ -862,6 +863,10 @@ interface ClaudeChatState {
   pendingComposerInput: string | null;
   seedComposerInput: (text: string) => void;
   consumePendingComposerInput: () => string | null;
+  /** Deferred focus request handed off from WorkspaceLayout to ChatComposer. */
+  pendingComposerFocus: boolean;
+  requestComposerFocus: () => void;
+  consumePendingComposerFocus: () => boolean;
   /** Bumped to ask the composer to open the model picker (native Ollama UX). */
   modelPickerRequestId: number;
   requestModelPicker: () => void;
@@ -1203,6 +1208,7 @@ export const useClaudeChatStore = create<ClaudeChatState>()((set, get) => ({
     set((state) => ({
       pendingAttachments: [...state.pendingAttachments, attachment],
     }));
+    openChatDrawer({ focusComposer: true });
   },
   consumePendingAttachments: () => {
     const { pendingAttachments } = get();
@@ -1218,6 +1224,15 @@ export const useClaudeChatStore = create<ClaudeChatState>()((set, get) => ({
     const { pendingComposerInput } = get();
     if (pendingComposerInput != null) set({ pendingComposerInput: null });
     return pendingComposerInput;
+  },
+  pendingComposerFocus: false,
+  requestComposerFocus: () => set({ pendingComposerFocus: true }),
+  consumePendingComposerFocus: () => {
+    const { pendingComposerFocus } = get();
+    if (pendingComposerFocus) {
+      set({ pendingComposerFocus: false });
+    }
+    return pendingComposerFocus;
   },
   modelPickerRequestId: 0,
   requestModelPicker: () =>
@@ -1529,6 +1544,7 @@ export const useClaudeChatStore = create<ClaudeChatState>()((set, get) => ({
       });
 
       syncSemanticLayerConfig();
+      await waitForClaudeEventsReady?.();
 
       const ns = useSettingsStore.getState();
 

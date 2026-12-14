@@ -9,6 +9,7 @@ import {
   parseCompileErrors,
   formatCompileErrorsForPrompt,
   getLatexBuildReport,
+  getLatexRawLog,
 } from "@/lib/latex-compiler";
 describe("parseCompileErrors", () => {
   it("extracts line numbers from LaTeX log chunks", () => {
@@ -47,6 +48,22 @@ describe("getLatexBuildReport", () => {
         { code: "engine-substituted", message: "typeset with XeTeX" },
         { code: "microtype-expansion-unavailable", message: "no expansion" },
       ],
+      diagnostics: [
+        {
+          severity: "warning",
+          file: "main.tex",
+          line: 37,
+          message: "Citation `smith2024' on page 2 undefined on input line 37.",
+        },
+        {
+          severity: "bad_box",
+          file: "sections/methods.tex",
+          line: 44,
+          message:
+            "Overfull \\hbox (14.2pt too wide) in paragraph at lines 44--45",
+        },
+      ],
+      has_raw_log: true,
     });
 
     const report = await getLatexBuildReport("/p");
@@ -62,6 +79,22 @@ describe("getLatexBuildReport", () => {
         { code: "engine-substituted", message: "typeset with XeTeX" },
         { code: "microtype-expansion-unavailable", message: "no expansion" },
       ],
+      diagnostics: [
+        {
+          severity: "warning",
+          file: "main.tex",
+          line: 37,
+          message: "Citation `smith2024' on page 2 undefined on input line 37.",
+        },
+        {
+          severity: "bad_box",
+          file: "sections/methods.tex",
+          line: 44,
+          message:
+            "Overfull \\hbox (14.2pt too wide) in paragraph at lines 44--45",
+        },
+      ],
+      hasRawLog: true,
     });
   });
 
@@ -82,7 +115,7 @@ describe("getLatexBuildReport", () => {
     expect(await getLatexBuildReport("/p")).toBeNull();
   });
 
-  it("tolerates a payload with no fidelity array", async () => {
+  it("tolerates a payload with no fidelity or diagnostics arrays", async () => {
     invoke.mockResolvedValue({
       engine: "TeX Live pdfLaTeX",
       requested_engine: null,
@@ -90,6 +123,30 @@ describe("getLatexBuildReport", () => {
     });
     const report = await getLatexBuildReport("/p");
     expect(report?.fidelity).toEqual([]);
+    expect(report?.diagnostics).toEqual([]);
+    expect(report?.hasRawLog).toBe(false);
     expect(report?.requestedEngine).toBeNull();
+  });
+});
+
+describe("getLatexRawLog", () => {
+  beforeEach(() => invoke.mockClear());
+
+  it("invokes latex_raw_log with projectDir and returns log text", async () => {
+    invoke.mockResolvedValue(
+      "This is XeTeX\nLaTeX Warning: Citation undefined",
+    );
+    const logText = await getLatexRawLog("/p");
+    expect(invoke).toHaveBeenCalledWith("latex_raw_log", { projectDir: "/p" });
+    expect(logText).toContain("LaTeX Warning");
+  });
+
+  it("returns null when latex_raw_log fails", async () => {
+    invoke.mockImplementation((cmd: string) =>
+      cmd === "latex_raw_log"
+        ? Promise.reject(new Error("read failed"))
+        : Promise.resolve(undefined),
+    );
+    expect(await getLatexRawLog("/p")).toBeNull();
   });
 });

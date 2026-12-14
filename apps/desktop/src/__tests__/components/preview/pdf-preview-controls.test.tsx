@@ -361,6 +361,8 @@ describe("PdfPreview floating pill and responsive toolbar overflow", () => {
               message: "microtype font expansion differs under XeTeX",
             },
           ],
+          diagnostics: [],
+          hasRawLog: false,
         }}
       />,
     );

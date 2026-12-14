@@ -72,6 +72,12 @@ import {
   getAllTypstDiagnostics,
   setTypstDiagnostics,
 } from "@/lib/typst-diagnostics";
+import {
+  clearLatexDiagnostics,
+  getAllLatexDiagnostics,
+  setLatexBuildDiagnostics,
+} from "@/lib/latex-diagnostics";
+import { invoke } from "@tauri-apps/api/core";
 import { useDocumentStore, clearPdfBytesCache } from "@/stores/document-store";
 import { useEditorTabsStore } from "@/stores/editor-tabs-store";
 import { useSettingsStore } from "@/stores/settings-store";
@@ -112,6 +118,7 @@ describe("Diagnostics wiring (Typst registry & LaTeX parser)", () => {
   beforeEach(() => {
     vi.clearAllMocks();
     clearTypstDiagnostics();
+    clearLatexDiagnostics();
     clearPdfBytesCache();
     useEditorTabsStore.getState().resetTabs();
     useSettingsStore.setState({
@@ -135,6 +142,7 @@ describe("Diagnostics wiring (Typst registry & LaTeX parser)", () => {
 
   afterEach(() => {
     clearTypstDiagnostics();
+    clearLatexDiagnostics();
   });
 
   it("jumpToFileLine opens target tab, activates file, and computes exact offset", () => {
@@ -361,6 +369,184 @@ describe("Diagnostics wiring (Typst registry & LaTeX parser)", () => {
 
     act(() => {
       clearTypstDiagnostics();
+    });
+
+    expect(forceLintingMock).toHaveBeenCalledTimes(2);
+  });
+
+  it("closeProject clears latexDiagnosticsRegistry", () => {
+    setLatexBuildDiagnostics(
+      "main.tex",
+      [
+        {
+          severity: "warning",
+          message: "Citation 'smith2024' undefined",
+          file: "main.tex",
+          line: 3,
+        },
+      ],
+      true,
+    );
+    expect(getAllLatexDiagnostics()).toHaveLength(1);
+
+    useDocumentStore.getState().closeProject();
+
+    expect(getAllLatexDiagnostics()).toHaveLength(0);
+  });
+
+  it("ProblemsDock filters LaTeX Errors, Warnings, and Bad Boxes and jumps on click", () => {
+    setLatexBuildDiagnostics(
+      "main.tex",
+      [
+        {
+          severity: "error",
+          file: "main.tex",
+          line: 4,
+          message: "Undefined control sequence.",
+        },
+        {
+          severity: "warning",
+          file: "main.tex",
+          line: 3,
+          message: "Citation 'smith2024' on page 2 undefined",
+        },
+        {
+          severity: "bad_box",
+          file: "chapters/intro.tex",
+          line: 4,
+          message: "Overfull \\hbox (14.2pt too wide) in paragraph",
+        },
+      ],
+      true,
+    );
+
+    render(<ProblemsDock isOpen={true} onToggle={() => {}} />);
+
+    expect(screen.getByText("Errors (1)")).toBeInTheDocument();
+    expect(screen.getByText("Warnings (1)")).toBeInTheDocument();
+    expect(screen.getByText("Bad Boxes (1)")).toBeInTheDocument();
+
+    // Filter to Bad Boxes only
+    fireEvent.click(screen.getByText("Bad Boxes (1)"));
+    expect(
+      screen.getByText("Overfull \\hbox (14.2pt too wide) in paragraph"),
+    ).toBeInTheDocument();
+    expect(
+      screen.queryByText("Undefined control sequence."),
+    ).not.toBeInTheDocument();
+
+    // Clicking bad box row jumps to chapters/intro.tex line 4
+    fireEvent.click(
+      screen.getByText("Overfull \\hbox (14.2pt too wide) in paragraph"),
+    );
+    const doc = useDocumentStore.getState();
+    expect(doc.activeFileId).toBe("chapter_tex");
+    expect(doc.jumpToPosition).toBe(21);
+  });
+
+  it("ProblemsDock Raw Log tab fetches latex_raw_log on demand and supports search", async () => {
+    const invokeMock = vi.mocked(invoke);
+    invokeMock.mockImplementation(async (cmd: string) => {
+      if (cmd === "count_project_context") return 0;
+      if (cmd === "detect_editors") return [];
+      if (cmd === "latex_raw_log") {
+        return [
+          "This is XeTeX, Version 3.141592653",
+          "(./main.tex",
+          "LaTeX Warning: Citation `smith2024' undefined on input line 37.",
+          "Overfull \\hbox (14.2pt too wide) in paragraph at lines 44--45",
+        ].join("\n");
+      }
+      return null;
+    });
+
+    render(<ProblemsDock isOpen={true} onToggle={() => {}} />);
+
+    // Raw log must NOT be fetched while Problems tab is active
+    expect(invokeMock).not.toHaveBeenCalledWith("latex_raw_log", {
+      projectDir: "/proj",
+    });
+
+    // Switch to Raw Log tab
+    fireEvent.click(screen.getByRole("tab", { name: "Raw Log" }));
+
+    expect(
+      await screen.findByText(/Citation `smith2024' undefined/),
+    ).toBeInTheDocument();
+    expect(invokeMock).toHaveBeenCalledWith("latex_raw_log", {
+      projectDir: "/proj",
+    });
+
+    // Search filters raw log lines
+    const searchInput = screen.getByPlaceholderText("Search raw log...");
+    fireEvent.change(searchInput, { target: { value: "Overfull" } });
+    expect(screen.getByText("1 match")).toBeInTheDocument();
+    expect(screen.getByText(/Overfull \\hbox/)).toBeInTheDocument();
+    expect(screen.queryByText(/This is XeTeX/)).not.toBeInTheDocument();
+  });
+
+  it("WorkspaceLayout Activity Bar badge tracks latexDiagnosticsRegistry counts", () => {
+    render(
+      <TooltipProvider>
+        <WorkspaceLayout />
+      </TooltipProvider>,
+    );
+
+    const problemsBtn = screen.getByRole("button", {
+      name: "Problems & Diagnostics",
+    });
+    expect(problemsBtn.textContent).toBe("");
+
+    act(() => {
+      setLatexBuildDiagnostics(
+        "main.tex",
+        [
+          {
+            severity: "warning",
+            file: "main.tex",
+            line: 3,
+            message: "Citation undefined",
+          },
+          {
+            severity: "bad_box",
+            file: "main.tex",
+            line: 4,
+            message: "Overfull \\hbox",
+          },
+        ],
+        true,
+      );
+    });
+    expect(problemsBtn).toHaveTextContent("2");
+  });
+
+  it("LatexEditor triggers forceLinting when latexDiagnosticsRegistry updates for .tex files", () => {
+    render(
+      <TooltipProvider>
+        <LatexEditor />
+      </TooltipProvider>,
+    );
+    forceLintingMock.mockClear();
+
+    act(() => {
+      setLatexBuildDiagnostics(
+        "main.tex",
+        [
+          {
+            severity: "warning",
+            file: "main.tex",
+            line: 3,
+            message: "Citation undefined",
+          },
+        ],
+        true,
+      );
+    });
+
+    expect(forceLintingMock).toHaveBeenCalledTimes(1);
+
+    act(() => {
+      clearLatexDiagnostics();
     });
 
     expect(forceLintingMock).toHaveBeenCalledTimes(2);

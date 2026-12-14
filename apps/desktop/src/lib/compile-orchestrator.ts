@@ -5,7 +5,16 @@ import {
 } from "@/lib/compile-root-preference";
 import type { CompileEngineKind } from "@/lib/compile-targets";
 import { createLogger } from "@/lib/debug/logger";
-import { formatCompileError, isSupersededCompile } from "@/lib/latex-compiler";
+import {
+  formatCompileError,
+  getLatexBuildReport,
+  isSupersededCompile,
+  type LatexBuildReport,
+} from "@/lib/latex-compiler";
+import {
+  clearLatexDiagnostics,
+  setLatexBuildDiagnostics,
+} from "@/lib/latex-diagnostics";
 import { compileTargetToPdf } from "@/lib/project-compile";
 import {
   type DocumentState,
@@ -51,6 +60,7 @@ export interface RunCompileOptions {
   afterSuccess?: (context: {
     rootId: string;
     engine: CompileEngineKind;
+    report?: LatexBuildReport | null;
   }) => void | Promise<void>;
 }
 
@@ -194,11 +204,25 @@ export async function runCompile(
     compiledGeneration = attributable ? startGeneration : null;
     useDocumentStore.getState().setPdfData(data, rootId, compiledGeneration);
 
+    let report: LatexBuildReport | null = null;
+    if (engine === "latex") {
+      report = await getLatexBuildReport(state.projectRoot);
+      if (report) {
+        setLatexBuildDiagnostics(
+          targetPath,
+          report.diagnostics,
+          report.hasRawLog,
+        );
+      } else {
+        clearLatexDiagnostics();
+      }
+    }
+
     if (afterSuccess) {
       // A missing build report must never turn a successful compile into a
       // failed one.
       try {
-        await afterSuccess({ rootId, engine });
+        await afterSuccess({ rootId, engine, report });
       } catch (hookError) {
         log.warn("afterSuccess hook failed", { error: String(hookError) });
       }
@@ -209,6 +233,18 @@ export async function runCompile(
     if (!isSupersededCompile(error)) {
       const message = formatCompileError(error);
       useDocumentStore.getState().setCompileError(message, rootId);
+      if (engine === "latex") {
+        const report = await getLatexBuildReport(state.projectRoot);
+        if (report) {
+          setLatexBuildDiagnostics(
+            targetPath,
+            report.diagnostics,
+            report.hasRawLog,
+          );
+        } else {
+          clearLatexDiagnostics();
+        }
+      }
       if (banner) {
         const firstLine =
           message

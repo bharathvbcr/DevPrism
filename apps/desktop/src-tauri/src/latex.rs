@@ -45,6 +45,28 @@ struct BuildInfo {
     report: LatexBuildReport,
 }
 
+/// Severity of a structured LaTeX compiler diagnostic.
+#[derive(Debug, Clone, Copy, serde::Serialize, PartialEq, Eq)]
+#[serde(rename_all = "snake_case")]
+pub enum LatexDiagnosticSeverity {
+    Error,
+    Warning,
+    BadBox,
+}
+
+/// Structured LaTeX compiler diagnostic extracted from the TeX engine `.log`.
+#[derive(Debug, Clone, serde::Serialize, PartialEq, Eq)]
+pub struct LatexDiagnosticItem {
+    pub severity: LatexDiagnosticSeverity,
+    pub file: Option<String>,
+    pub line: Option<u32>,
+    pub message: String,
+}
+
+/// Cap structured diagnostics per build so pathological TeX loops cannot freeze
+/// CodeMirror or ProblemsDock.
+const MAX_LATEX_DIAGNOSTICS: usize = 200;
+
 /// What the last compile of a project actually did, for the UI and the agent.
 ///
 /// Page count lives here because "why is this one page longer than Overleaf?"
@@ -59,6 +81,10 @@ pub struct LatexBuildReport {
     pub pages: Option<u32>,
     /// Reasons this build can differ from the same source built elsewhere.
     pub fidelity: Vec<LatexFidelityNote>,
+    /// Structured errors, warnings, and bad-box diagnostics from this build.
+    pub diagnostics: Vec<LatexDiagnosticItem>,
+    /// True when a non-empty `.log` file is available via `latex_raw_log`.
+    pub has_raw_log: bool,
 }
 
 #[derive(Clone)]
@@ -252,6 +278,271 @@ pub fn parse_structured_latex_errors(log: &str) -> Vec<LatexCompileErrorItem> {
         });
         i += 1;
     }
+    out
+}
+
+/// Normalize a TeX log file path (forward slashes, strip leading `./` or `/`).
+fn normalize_log_tex_path(raw: &str) -> String {
+    let normalized = raw.trim().replace('\\', "/");
+    let stripped = normalized.trim_start_matches("./").trim_start_matches('/');
+    stripped.to_string()
+}
+
+/// Update the TeX parenthesis file stack for a single log line.
+///
+/// TeX logs open a file with `(<path>` and close it with `)`. Non-file
+/// parenthesized text such as `(14.2pt too wide)` pushes `None` so its matching
+/// `)` never pops an active `.tex` file from the stack.
+fn update_tex_file_stack(line: &str, stack: &mut Vec<Option<String>>) {
+    let bytes = line.as_bytes();
+    let mut idx = 0usize;
+    while idx < bytes.len() {
+        match bytes[idx] {
+            b'(' => {
+                let rest = &line[idx + 1..];
+                let token: String = rest
+                    .chars()
+                    .take_while(|c| !c.is_whitespace() && *c != ')' && *c != '(')
+                    .collect();
+                let cleaned = token.trim_matches('"');
+                if cleaned.ends_with(".tex") && !cleaned.is_empty() {
+                    stack.push(Some(normalize_log_tex_path(cleaned)));
+                } else {
+                    stack.push(None);
+                }
+            }
+            b')' => {
+                stack.pop();
+            }
+            _ => {}
+        }
+        idx += 1;
+    }
+}
+
+fn current_tex_file(stack: &[Option<String>]) -> Option<String> {
+    stack.iter().rev().find_map(|entry| entry.clone())
+}
+
+/// Extract a 1-based line number from phrases like:
+/// - `on input line 37.`
+/// - `at lines 44--45`
+/// - `at line 12`
+fn parse_inline_log_line_number(s: &str) -> Option<u32> {
+    for needle in ["on input line ", "input line ", "at lines ", "at line "] {
+        if let Some(pos) = s.find(needle) {
+            let rest = &s[pos + needle.len()..];
+            let digits: String = rest.chars().take_while(|c| c.is_ascii_digit()).collect();
+            if let Ok(n) = digits.parse::<u32>() {
+                if n > 0 {
+                    return Some(n);
+                }
+            }
+        }
+    }
+    None
+}
+
+fn is_warning_start(trimmed: &str) -> bool {
+    trimmed.starts_with("LaTeX Warning:")
+        || trimmed.starts_with("LaTeX Font Warning:")
+        || (trimmed.starts_with("Package ") && trimmed.contains(" Warning:"))
+        || (trimmed.starts_with("Class ") && trimmed.contains(" Warning:"))
+}
+
+fn is_bad_box_start(trimmed: &str) -> bool {
+    trimmed.starts_with("Overfull \\hbox")
+        || trimmed.starts_with("Underfull \\hbox")
+        || trimmed.starts_with("Overfull \\vbox")
+        || trimmed.starts_with("Underfull \\vbox")
+}
+
+fn is_diagnostic_boundary(trimmed: &str) -> bool {
+    trimmed.is_empty()
+        || trimmed.starts_with('!')
+        || is_warning_start(trimmed)
+        || is_bad_box_start(trimmed)
+        || parse_latex_file_line_ref(trimmed).is_some()
+}
+
+/// Extract structured errors, warnings, and bad boxes from a LaTeX engine log.
+///
+/// Output is capped at [`MAX_LATEX_DIAGNOSTICS`] items so pathological TeX
+/// loops cannot freeze CodeMirror or `ProblemsDock`.
+pub fn parse_latex_diagnostics(log: &str) -> Vec<LatexDiagnosticItem> {
+    if log.is_empty() {
+        return Vec::new();
+    }
+
+    let lines: Vec<&str> = log.lines().collect();
+    let mut out: Vec<LatexDiagnosticItem> = Vec::new();
+    let mut file_stack: Vec<Option<String>> = Vec::new();
+    let mut i = 0usize;
+
+    while i < lines.len() && out.len() < MAX_LATEX_DIAGNOSTICS {
+        let raw_line = lines[i];
+        let trimmed = raw_line.trim();
+
+        // 1. Bad boxes: Overfull/Underfull \hbox / \vbox
+        if is_bad_box_start(trimmed) {
+            let line_no = parse_inline_log_line_number(trimmed);
+            let file = current_tex_file(&file_stack);
+            out.push(LatexDiagnosticItem {
+                severity: LatexDiagnosticSeverity::BadBox,
+                file,
+                line: line_no,
+                message: trimmed.to_string(),
+            });
+            update_tex_file_stack(raw_line, &mut file_stack);
+            i += 1;
+            continue;
+        }
+
+        // 2. Warnings: LaTeX Warning, LaTeX Font Warning, Package/Class Warning
+        if is_warning_start(trimmed) {
+            let active_file = current_tex_file(&file_stack);
+            let mut message = trimmed.to_string();
+            let mut line_no = parse_inline_log_line_number(trimmed);
+            let mut file = parse_latex_file_line_ref(trimmed).map(|(f, ln)| {
+                if line_no.is_none() {
+                    line_no = Some(ln);
+                }
+                f
+            });
+
+            // Capture continuation lines (e.g. `(hyperref) ...` or indented lines).
+            let mut j = i + 1;
+            let max_cont = (i + 5).min(lines.len());
+            while j < max_cont {
+                let next_raw = lines[j];
+                let next_trimmed = next_raw.trim();
+                if is_diagnostic_boundary(next_trimmed) {
+                    break;
+                }
+                let is_pkg_cont = next_trimmed.starts_with('(')
+                    && next_trimmed.contains(") ")
+                    && !next_trimmed.starts_with("(./");
+                let is_indented_cont = next_raw.starts_with(' ') || next_raw.starts_with('\t');
+                if !is_pkg_cont && !is_indented_cont {
+                    break;
+                }
+                let cleaned_cont = if is_pkg_cont {
+                    next_trimmed
+                        .split_once(") ")
+                        .map(|(_, rest)| rest.trim())
+                        .unwrap_or(next_trimmed)
+                } else {
+                    next_trimmed
+                };
+                if !cleaned_cont.is_empty() {
+                    message.push(' ');
+                    message.push_str(cleaned_cont);
+                }
+                if line_no.is_none() {
+                    line_no = parse_inline_log_line_number(next_trimmed);
+                }
+                if file.is_none() {
+                    if let Some((f, ln)) = parse_latex_file_line_ref(next_trimmed) {
+                        file = Some(f);
+                        if line_no.is_none() {
+                            line_no = Some(ln);
+                        }
+                    }
+                }
+                j += 1;
+            }
+
+            // Strip verbose prefix for cleaner UI display while keeping Package/Class context.
+            let display_message = message
+                .strip_prefix("LaTeX Warning:")
+                .or_else(|| message.strip_prefix("LaTeX Font Warning:"))
+                .map(str::trim)
+                .filter(|s| !s.is_empty())
+                .unwrap_or(message.as_str())
+                .to_string();
+
+            out.push(LatexDiagnosticItem {
+                severity: LatexDiagnosticSeverity::Warning,
+                file: file.or(active_file),
+                line: line_no,
+                message: display_message,
+            });
+            for line in &lines[i..j] {
+                update_tex_file_stack(line, &mut file_stack);
+            }
+            i = j;
+            continue;
+        }
+
+        // 3. Errors: `! ...`, `file.tex:42: ...`, or `Error:` lines
+        let file_line_prefix = parse_latex_file_line_ref(trimmed);
+        let is_error =
+            trimmed.starts_with('!') || file_line_prefix.is_some() || trimmed.contains("Error:");
+        if is_error {
+            let active_file = current_tex_file(&file_stack);
+            let mut file = file_line_prefix.as_ref().map(|(f, _)| f.clone());
+            let mut line_no = file_line_prefix.as_ref().map(|(_, ln)| *ln);
+
+            let message = if let Some((_, _)) = &file_line_prefix {
+                // `path.tex:42: message` -> keep message after second colon
+                let after_first = trimmed.split_once(':').map(|(_, r)| r).unwrap_or(trimmed);
+                after_first
+                    .split_once(':')
+                    .map(|(_, r)| r.trim())
+                    .filter(|s| !s.is_empty())
+                    .unwrap_or(trimmed)
+                    .to_string()
+            } else {
+                trimmed.trim_start_matches('!').trim().to_string()
+            };
+
+            let lookahead_end = (i + 10).min(lines.len());
+            let mut next_i = i + 1;
+            for (offset, item) in lines.iter().take(lookahead_end).skip(i + 1).enumerate() {
+                let l = item.trim();
+                if l.starts_with('!') || is_warning_start(l) || is_bad_box_start(l) {
+                    break;
+                }
+                let mut consumed = false;
+                if line_no.is_none() {
+                    if let Some(ln) = parse_latex_line_number(l) {
+                        line_no = Some(ln);
+                        consumed = true;
+                    }
+                }
+                if file.is_none() {
+                    if let Some((f, ln)) = parse_latex_file_line_ref(l) {
+                        file = Some(f);
+                        if line_no.is_none() {
+                            line_no = Some(ln);
+                        }
+                        consumed = true;
+                    }
+                }
+                if consumed {
+                    next_i = i + 1 + offset + 1;
+                }
+            }
+
+            if !message.is_empty() {
+                out.push(LatexDiagnosticItem {
+                    severity: LatexDiagnosticSeverity::Error,
+                    file: file.or(active_file),
+                    line: line_no,
+                    message,
+                });
+            }
+            for line in &lines[i..next_i] {
+                update_tex_file_stack(line, &mut file_stack);
+            }
+            i = next_i;
+            continue;
+        }
+
+        update_tex_file_stack(raw_line, &mut file_stack);
+        i += 1;
+    }
+
     out
 }
 
@@ -2792,8 +3083,8 @@ pub async fn check_tectonic_bundle() -> Result<TectonicBundleStatus, String> {
     }
 }
 
-/// What the last successful compile of `project_dir` did, including every reason
-/// its pagination can differ from the same source built elsewhere.
+/// What the last compile of `project_dir` did (success or failure), including
+/// structured diagnostics and fidelity notes.
 ///
 /// `None` when nothing has been compiled for this project yet.
 #[tauri::command]
@@ -2803,6 +3094,38 @@ pub async fn latex_build_report(
 ) -> Result<Option<LatexBuildReport>, String> {
     let builds = state.last_builds.lock().await;
     Ok(builds.get(&project_dir).map(|b| b.report.clone()))
+}
+
+/// Read the bounded raw `.log` file (up to 1 MiB, lossy UTF-8) from the last
+/// LaTeX build for `project_dir` on demand.
+#[tauri::command]
+pub async fn latex_raw_log(
+    state: tauri::State<'_, LatexCompilerState>,
+    project_dir: String,
+) -> Result<Option<String>, String> {
+    let log_path = {
+        let builds = state.last_builds.lock().await;
+        builds
+            .get(&project_dir)
+            .map(|b| b.work_dir.join(format!("{}.log", b.main_file_name)))
+    };
+    let Some(log_path) = log_path else {
+        return Ok(None);
+    };
+    let content = tokio::task::spawn_blocking(move || {
+        if !log_path.exists() {
+            return None;
+        }
+        let text = read_log_bounded(&log_path);
+        if text.is_empty() {
+            None
+        } else {
+            Some(text)
+        }
+    })
+    .await
+    .map_err(|e| format!("Failed to read LaTeX log: {e}"))?;
+    Ok(content)
 }
 
 struct CompileFail {
@@ -3147,6 +3470,13 @@ async fn compile_latex_inner(
     // same source built on another toolchain. Without this a page count that
     // disagrees with Overleaf looks like a defect with no visible cause.
     let final_log = read_log_bounded(&log_path);
+    let mut diagnostics = parse_latex_diagnostics(&final_log);
+    if diagnostics.is_empty() {
+        if let Err(ref err_msg) = compile_result {
+            diagnostics = parse_latex_diagnostics(err_msg);
+        }
+    }
+    let has_raw_log = !final_log.is_empty();
     let mut fidelity = collect_fidelity_notes(
         &main_tex_content,
         &final_log,
@@ -3168,16 +3498,18 @@ async fn compile_latex_inner(
         requested_engine: requested_engine.map(|e| e.program_name().to_string()),
         pages: parse_output_pages(&final_log),
         fidelity,
+        diagnostics,
+        has_raw_log,
     };
     for note in &report.fidelity {
         eprintln!("[latex] fidelity: {} — {}", note.code, note.message);
     }
 
-    // Store build info — but NOT for DevPrism's throwaway temp compiles (e.g.
-    // the track-changes diff preview `.devprism-...tex`). Those share the
-    // per-project build dir, so recording them here would overwrite the real
-    // document's BuildInfo and make SyncTeX (click-to-source / forward sync)
-    // resolve against the temp document until the next real compile.
+    // Store build info on both success and failure — but NOT for DevPrism's
+    // throwaway temp compiles (e.g. the track-changes diff preview
+    // `.devprism-...tex`). Those share the per-project build dir, so recording
+    // them here would overwrite the real document's BuildInfo, diagnostics,
+    // raw log, and SyncTeX mapping until the next real compile.
     if !main_file_name.starts_with(".devprism-") {
         let mut builds = state.last_builds.lock().await;
         builds.insert(
@@ -3225,8 +3557,7 @@ async fn compile_latex_inner(
         }
         Ok(pdf_bytes)
     } else {
-        let log_content = read_log_bounded(&log_path);
-        let details = extract_error_lines(&log_content);
+        let details = extract_error_lines(&final_log);
         let msg = if details.is_empty() {
             match compile_result {
                 Err(e) => e,
@@ -5146,5 +5477,87 @@ Postamble:
             .unwrap()
             .file_type()
             .is_symlink());
+    }
+
+    #[test]
+    fn parse_latex_diagnostics_extracts_errors_warnings_and_bad_boxes_with_file_stack() {
+        let log = "\
+This is XeTeX, Version 3.141592653-2.6-0.999995 (Tectonic 0.15.0)
+entering extended mode
+(./main.tex
+LaTeX2e <2023-11-01> patch level 1
+LaTeX Warning: Citation `smith2024' on page 2 undefined on input line 37.
+(./sections/methods.tex
+Overfull \\hbox (14.2pt too wide) in paragraph at lines 44--45
+LaTeX Warning: Reference `fig:ansatz' on page 3 undefined on input line 18.
+)
+! Undefined control sequence.
+l.51 \\textbfx
+             {Results} demonstrate a 14.2% reduction
+Package hyperref Warning: Token not allowed in a PDF string (Unicode):
+(hyperref)                removing `\\textbf' on input line 60.
+Underfull \\vbox (badness 10000) has occurred while \\output is active
+)";
+
+        let diags = parse_latex_diagnostics(log);
+        assert_eq!(diags.len(), 6, "got diagnostics: {diags:#?}");
+
+        assert_eq!(diags[0].severity, LatexDiagnosticSeverity::Warning);
+        assert_eq!(diags[0].file.as_deref(), Some("main.tex"));
+        assert_eq!(diags[0].line, Some(37));
+        assert!(diags[0].message.contains("Citation `smith2024'"));
+
+        assert_eq!(diags[1].severity, LatexDiagnosticSeverity::BadBox);
+        assert_eq!(diags[1].file.as_deref(), Some("sections/methods.tex"));
+        assert_eq!(diags[1].line, Some(44));
+        assert!(diags[1]
+            .message
+            .contains("Overfull \\hbox (14.2pt too wide)"));
+
+        assert_eq!(diags[2].severity, LatexDiagnosticSeverity::Warning);
+        assert_eq!(diags[2].file.as_deref(), Some("sections/methods.tex"));
+        assert_eq!(diags[2].line, Some(18));
+
+        assert_eq!(diags[3].severity, LatexDiagnosticSeverity::Error);
+        assert_eq!(diags[3].file.as_deref(), Some("main.tex"));
+        assert_eq!(diags[3].line, Some(51));
+        assert_eq!(diags[3].message, "Undefined control sequence.");
+
+        assert_eq!(diags[4].severity, LatexDiagnosticSeverity::Warning);
+        assert_eq!(diags[4].file.as_deref(), Some("main.tex"));
+        assert_eq!(diags[4].line, Some(60));
+        assert!(diags[4].message.contains("Package hyperref Warning:"));
+        assert!(diags[4].message.contains("removing `\\textbf'"));
+
+        assert_eq!(diags[5].severity, LatexDiagnosticSeverity::BadBox);
+        assert_eq!(diags[5].file.as_deref(), Some("main.tex"));
+        assert_eq!(diags[5].line, None);
+        assert!(diags[5].message.contains("Underfull \\vbox"));
+    }
+
+    #[test]
+    fn parse_latex_diagnostics_does_not_duplicate_consumed_file_line_error() {
+        let log = "! Undefined control sequence.\n./chapters/intro.tex:4: \\badcmd\n";
+        let diags = parse_latex_diagnostics(log);
+        assert_eq!(diags.len(), 1);
+        assert_eq!(diags[0].severity, LatexDiagnosticSeverity::Error);
+        assert_eq!(diags[0].file.as_deref(), Some("chapters/intro.tex"));
+        assert_eq!(diags[0].line, Some(4));
+        assert_eq!(diags[0].message, "Undefined control sequence.");
+    }
+
+    #[test]
+    fn parse_latex_diagnostics_caps_at_200_items() {
+        let mut log = String::from("(./main.tex\n");
+        for i in 1..=250 {
+            log.push_str(&format!(
+                "Overfull \\hbox (5.0pt too wide) in paragraph at lines {i}--{i}\n"
+            ));
+        }
+        log.push(')');
+        let diags = parse_latex_diagnostics(&log);
+        assert_eq!(diags.len(), MAX_LATEX_DIAGNOSTICS);
+        assert_eq!(diags[0].line, Some(1));
+        assert_eq!(diags[MAX_LATEX_DIAGNOSTICS - 1].line, Some(200));
     }
 }

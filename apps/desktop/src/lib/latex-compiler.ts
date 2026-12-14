@@ -6,6 +6,7 @@ import { useSettingsStore, type CompileOptions } from "@/stores/settings-store";
 import { recordPersonalizationEvent } from "@/lib/personalization";
 import { createLogger } from "@/lib/debug/logger";
 import { parseCompileErrorLine } from "@/lib/ai-assist";
+import type { LatexDiagnostic } from "@/lib/latex-diagnostics";
 
 const log = createLogger("latex");
 
@@ -260,6 +261,10 @@ export interface LatexBuildReport {
   /** Pages in the produced PDF, as reported by the engine. */
   pages: number | null;
   fidelity: LatexFidelityNote[];
+  /** Structured errors, warnings, and bad-box diagnostics from the log. */
+  diagnostics: LatexDiagnostic[];
+  /** True when a bounded raw `.log` is available via `getLatexRawLog`. */
+  hasRawLog: boolean;
 }
 
 /** Raw shape returned by Rust (serde keeps snake_case field names). */
@@ -267,7 +272,9 @@ interface RawLatexBuildReport {
   engine: string;
   requested_engine: string | null;
   pages: number | null;
-  fidelity: LatexFidelityNote[];
+  fidelity?: LatexFidelityNote[];
+  diagnostics?: LatexDiagnostic[];
+  has_raw_log?: boolean;
 }
 
 /**
@@ -288,10 +295,27 @@ export async function getLatexBuildReport(
       requestedEngine: raw.requested_engine,
       pages: raw.pages,
       fidelity: raw.fidelity ?? [],
+      diagnostics: raw.diagnostics ?? [],
+      hasRawLog: Boolean(raw.has_raw_log),
     };
   } catch (error) {
     // Diagnostics must never break a successful compile.
     log.warn(`Failed to read build report: ${formatCompileError(error)}`);
+    return null;
+  }
+}
+
+/**
+ * Fetch the bounded raw `.log` output (up to 1 MiB) from the last LaTeX build
+ * on demand. Never called during auto-compile unless the user opens Raw Log.
+ */
+export async function getLatexRawLog(
+  projectDir: string,
+): Promise<string | null> {
+  try {
+    return await invoke<string | null>("latex_raw_log", { projectDir });
+  } catch (error) {
+    log.warn(`Failed to read raw LaTeX log: ${formatCompileError(error)}`);
     return null;
   }
 }

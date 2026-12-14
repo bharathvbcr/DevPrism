@@ -12,6 +12,7 @@ import {
   setTypstDiagnostics,
   type TypstDiagnostic,
 } from "@/lib/typst-diagnostics";
+import { clearLatexDiagnostics } from "@/lib/latex-diagnostics";
 import { compileTypstProject } from "@/lib/typst-project";
 
 type TypstErrorLike =
@@ -84,6 +85,7 @@ export async function compileTargetToPdf(
 ): Promise<Uint8Array> {
   if (engine === "typst") {
     clearTypstDiagnostics();
+    clearLatexDiagnostics();
     try {
       const bytes = await compileTypstProject(projectRoot, targetPath);
       if (bytes.byteLength === 0) {

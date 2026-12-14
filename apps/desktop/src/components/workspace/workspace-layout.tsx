@@ -55,6 +55,10 @@ import {
   getAllTypstDiagnostics,
   typstDiagnosticsRegistry,
 } from "@/lib/typst-diagnostics";
+import {
+  getAllLatexDiagnostics,
+  latexDiagnosticsRegistry,
+} from "@/lib/latex-diagnostics";
 import { AlertCircleIcon, MessageCircleIcon, SettingsIcon } from "lucide-react";
 import { cn } from "@/lib/utils";
 
@@ -142,6 +146,9 @@ export function WorkspaceLayout() {
   const [typstDiagCount, setTypstDiagCount] = useState(
     () => getAllTypstDiagnostics().length,
   );
+  const [latexDiagCount, setLatexDiagCount] = useState(
+    () => getAllLatexDiagnostics().length,
+  );
 
   const openCommentCount = useCommentsStore(
     (s) => s.comments.filter((c) => c.status === "open").length,
@@ -174,12 +181,22 @@ export function WorkspaceLayout() {
     return typstDiagnosticsRegistry.subscribe(updateDiags);
   }, []);
 
+  useEffect(() => {
+    const updateLatexDiags = () => {
+      setLatexDiagCount(getAllLatexDiagnostics().length);
+    };
+    updateLatexDiags();
+    return latexDiagnosticsRegistry.subscribe(updateLatexDiags);
+  }, []);
+
   const diagnosticCount =
     typstDiagCount > 0
       ? typstDiagCount
-      : compileError
-        ? parseCompileErrors(compileError).length
-        : 0;
+      : latexDiagCount > 0
+        ? latexDiagCount
+        : compileError
+          ? parseCompileErrors(compileError).length
+          : 0;
 
   const captureAssistantOpenerFocus = useCallback(() => {
     const el = document.activeElement as HTMLElement | null;

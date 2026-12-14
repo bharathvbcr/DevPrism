@@ -121,7 +121,7 @@ export function PhaseProgressRail({
                 isCurrent
                   ? "border-primary bg-primary/5 ring-1 ring-primary/20"
                   : isCompleted
-                    ? "border-success-border bg-success/10 text-muted-foreground"
+                    ? "border-success/30 bg-success/10 text-muted-foreground"
                     : isCancelled
                       ? "border-border bg-muted/50"
                       : "border-border/60 bg-muted/20 text-muted-foreground",

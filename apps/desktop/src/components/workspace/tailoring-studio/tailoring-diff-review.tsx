@@ -1,7 +1,7 @@
 import { useState, useMemo } from "react";
 import { lineDiff, diffStats } from "@/lib/line-diff";
 import { toDisplayDiffRows } from "@/lib/diff-display";
-import { InlineWordDiff } from "@/components/workspace/inline-word-diff";
+import { DiffRow, DiffStatBadge } from "@/components/workspace/diff-primitives";
 import { SplitDiffView } from "@/components/workspace/split-diff-view";
 import { Button } from "@/components/ui/button";
 import { cn } from "@/lib/utils";
@@ -85,8 +85,7 @@ export function TailoringDiffReview({
 
           {/* Diff Stats */}
           <div className="flex items-center gap-2 font-mono text-[11px] text-muted-foreground">
-            <span className="text-diff-add-text">+{stats.added}</span>
-            <span className="text-diff-del-text">-{stats.removed}</span>
+            <DiffStatBadge added={stats.added} removed={stats.removed} />
             <span>({phasesCompleted} steps)</span>
           </div>
         </div>
@@ -120,62 +119,21 @@ export function TailoringDiffReview({
       <div className="min-h-0 flex-1 overflow-hidden rounded-xl border bg-card">
         {viewMode === "unified" ? (
           /* Unified Diff View */
-          <div className="h-full overflow-y-auto font-mono text-xs">
+          <div className="h-full overflow-y-auto font-mono text-xs leading-relaxed">
             <table className="w-full border-collapse">
               <tbody>
-                {displayRows.map((row, idx) => {
-                  if (row.kind === "context") {
-                    return (
-                      <tr key={idx} className="hover:bg-muted/30">
-                        <td className="w-10 select-none border-border/50 border-r px-2 py-0.5 text-right text-[10px] text-muted-foreground">
-                          {idx + 1}
-                        </td>
-                        <td className="px-3 py-0.5 text-muted-foreground">
-                          {row.text}
-                        </td>
-                      </tr>
-                    );
-                  }
-
-                  if (row.kind === "word") {
-                    return (
-                      <tr
-                        key={idx}
-                        className="bg-diff-word-bg hover:bg-warning/15"
-                      >
-                        <td className="w-10 select-none border-border/50 border-r px-2 py-0.5 text-right text-[10px] text-diff-word-text">
-                          {idx + 1}
-                        </td>
-                        <td className="px-3 py-0.5">
-                          <InlineWordDiff
-                            oldLine={row.oldText}
-                            newLine={row.newText}
-                          />
-                        </td>
-                      </tr>
-                    );
-                  }
-
-                  // Pure add or del line
-                  const isAdd = row.kind === "add";
-                  return (
-                    <tr
-                      key={idx}
-                      className={
-                        isAdd
-                          ? "bg-diff-add-bg text-diff-add-text hover:bg-success/20"
-                          : "bg-diff-del-bg text-diff-del-text line-through hover:bg-destructive/20"
-                      }
-                    >
-                      <td className="w-10 select-none border-border/50 border-r px-2 py-0.5 text-right text-[10px] text-muted-foreground">
-                        {isAdd ? "+" : "-"}
-                      </td>
-                      <td className="whitespace-pre-wrap break-words px-3 py-0.5">
-                        {row.text}
-                      </td>
-                    </tr>
-                  );
-                })}
+                {displayRows.map((row, idx) => (
+                  <DiffRow
+                    key={idx}
+                    asTableRow
+                    kind={row.kind}
+                    showLineNumber
+                    newLineNumber={idx + 1}
+                    text={row.kind === "word" ? undefined : row.text}
+                    oldText={row.kind === "word" ? row.oldText : undefined}
+                    newText={row.kind === "word" ? row.newText : undefined}
+                  />
+                ))}
               </tbody>
             </table>
           </div>

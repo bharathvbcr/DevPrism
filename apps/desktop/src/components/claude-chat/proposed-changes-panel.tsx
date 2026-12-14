@@ -11,7 +11,11 @@ import {
 import { type ProposedChange } from "@/stores/proposed-changes-store";
 import { lineDiff, diffStats } from "@/lib/line-diff";
 import { toDisplayDiffRows, type DisplayDiffRow } from "@/lib/diff-display";
-import { InlineWordDiff } from "@/components/workspace/inline-word-diff";
+import {
+  DiffActionBar,
+  DiffRow,
+  DiffStatBadge,
+} from "@/components/workspace/diff-primitives";
 import { SplitDiffView } from "@/components/workspace/split-diff-view";
 import { cn } from "@/lib/utils";
 import { formatModShortcut } from "@/lib/chat-drawer-events";
@@ -30,45 +34,20 @@ interface ProposedChangesPanelProps {
   onSelectFile?: (relativePath: string) => void;
 }
 
-function DiffLinePrefix({ kind }: { kind: DisplayDiffRow["kind"] }) {
-  return (
-    <span className="w-4 shrink-0 select-none text-muted-foreground">
-      {kind === "word"
-        ? "~"
-        : kind === "add"
-          ? "+"
-          : kind === "del"
-            ? "−"
-            : " "}
-    </span>
-  );
-}
-
 function UnifiedDiffView({ rows }: { rows: DisplayDiffRow[] }) {
   return (
-    <pre className="min-w-full font-mono text-[11px] leading-relaxed">
+    <div className="min-w-full font-mono text-[11px] leading-relaxed">
       {rows.map((row, idx) => (
-        <div
+        <DiffRow
           key={idx}
-          className={cn(
-            "flex px-2",
-            row.kind === "word" && "bg-diff-word-bg",
-            row.kind === "add" && "bg-diff-add-bg text-diff-add-text",
-            row.kind === "del" &&
-              "bg-diff-del-bg text-diff-del-text line-through",
-          )}
-        >
-          <DiffLinePrefix kind={row.kind} />
-          {row.kind === "word" ? (
-            <InlineWordDiff oldLine={row.oldText} newLine={row.newText} />
-          ) : (
-            <span className="whitespace-pre-wrap break-words">
-              {row.text || " "}
-            </span>
-          )}
-        </div>
+          kind={row.kind}
+          text={row.kind === "word" ? undefined : row.text}
+          oldText={row.kind === "word" ? row.oldText : undefined}
+          newText={row.kind === "word" ? row.newText : undefined}
+          compact
+        />
       ))}
-    </pre>
+    </div>
   );
 }
 
@@ -146,7 +125,7 @@ export const ProposedChangesPanel: FC<ProposedChangesPanelProps> = ({
             <span className="@[42.5rem]:inline hidden">Proposed </span>Changes
           </span>
           {multipleFiles && (
-            <span className="shrink-0 whitespace-nowrap rounded bg-info/15 px-1.5 py-0.5 font-medium text-info-text text-xs">
+            <span className="shrink-0 whitespace-nowrap rounded bg-ai/15 px-1.5 py-0.5 font-medium text-ai text-xs">
               {changeIndex + 1}/{totalChanges} files
             </span>
           )}
@@ -169,77 +148,49 @@ export const ProposedChangesPanel: FC<ProposedChangesPanelProps> = ({
           <span className="@[57.5rem]:inline-flex hidden shrink-0 rounded bg-muted px-1.5 py-0.5 text-[10px] text-muted-foreground">
             {change.toolName}
           </span>
-          {stats.added > 0 && (
-            <span className="shrink-0 text-success-text text-xs">
-              +{stats.added}
-            </span>
-          )}
-          {stats.removed > 0 && (
-            <span className="shrink-0 text-destructive-text text-xs">
-              −{stats.removed}
-            </span>
-          )}
+          <DiffStatBadge added={stats.added} removed={stats.removed} />
         </div>
-        <div className="@[34rem]:ml-0 ml-auto flex shrink-0 items-center gap-1.5">
-          {showDiff && canSplit && diffRows.length > 0 && (
-            <button
-              type="button"
-              onClick={() =>
-                setDiffMode((m) => (m === "unified" ? "split" : "unified"))
-              }
-              className={cn(
-                "flex size-7 items-center justify-center rounded-md text-muted-foreground transition-colors hover:bg-muted hover:text-foreground",
-                diffMode === "split" && "bg-muted text-foreground",
-              )}
-              title={
-                diffMode === "unified" ? "Side-by-side diff" : "Unified diff"
-              }
-              aria-label={
-                diffMode === "unified"
-                  ? "Switch to side-by-side diff"
-                  : "Switch to unified diff"
-              }
-            >
-              {diffMode === "unified" ? (
-                <Columns2Icon className="size-3.5" />
-              ) : (
-                <ListIcon className="size-3.5" />
-              )}
-            </button>
-          )}
-          <button
-            type="button"
-            onClick={onKeep}
-            className="flex items-center justify-center gap-1 rounded-md bg-success/15 px-2.5 py-1 text-success-text text-xs transition-colors hover:bg-success/25"
-            title={`${keepLabel} (${keepShortcut})`}
-          >
-            <Check className="size-3.5" />
-            <span className="whitespace-nowrap">{keepLabel}</span>
-            {/* biome-ignore lint/a11y/noAriaHiddenOnFocusable: <kbd> is a non-focusable shortcut hint excluded from the button accessible name */}
-            <kbd
-              aria-hidden="true"
-              className="ml-1 @[26rem]:inline hidden rounded bg-success/15 px-1 py-0.5 font-mono text-[10px]"
-            >
-              {keepShortcut}
-            </kbd>
-          </button>
-          <button
-            type="button"
-            onClick={onUndo}
-            className="flex items-center justify-center gap-1 rounded-md bg-destructive/15 px-2.5 py-1 text-destructive-text text-xs transition-colors hover:bg-destructive/25"
-            title={`${undoLabel} (${undoShortcut})`}
-          >
-            <X className="size-3.5" />
-            <span className="whitespace-nowrap">{undoLabel}</span>
-            {/* biome-ignore lint/a11y/noAriaHiddenOnFocusable: <kbd> is a non-focusable shortcut hint excluded from the button accessible name */}
-            <kbd
-              aria-hidden="true"
-              className="ml-1 @[26rem]:inline hidden rounded bg-destructive/15 px-1 py-0.5 font-mono text-[10px]"
-            >
-              {undoShortcut}
-            </kbd>
-          </button>
-        </div>
+        <DiffActionBar
+          className="@[34rem]:ml-0 ml-auto"
+          acceptLabel={keepLabel}
+          rejectLabel={undoLabel}
+          onAccept={onKeep}
+          onReject={onUndo}
+          acceptShortcut={keepShortcut}
+          rejectShortcut={undoShortcut}
+          acceptTitle={`${keepLabel} (${keepShortcut})`}
+          rejectTitle={`${undoLabel} (${undoShortcut})`}
+          acceptIcon={<Check className="size-3.5" />}
+          rejectIcon={<X className="size-3.5" />}
+          leading={
+            showDiff && canSplit && diffRows.length > 0 ? (
+              <button
+                type="button"
+                onClick={() =>
+                  setDiffMode((m) => (m === "unified" ? "split" : "unified"))
+                }
+                className={cn(
+                  "flex size-7 items-center justify-center rounded-md text-muted-foreground transition-colors hover:bg-muted hover:text-foreground",
+                  diffMode === "split" && "bg-muted text-foreground",
+                )}
+                title={
+                  diffMode === "unified" ? "Side-by-side diff" : "Unified diff"
+                }
+                aria-label={
+                  diffMode === "unified"
+                    ? "Switch to side-by-side diff"
+                    : "Switch to unified diff"
+                }
+              >
+                {diffMode === "unified" ? (
+                  <Columns2Icon className="size-3.5" />
+                ) : (
+                  <ListIcon className="size-3.5" />
+                )}
+              </button>
+            ) : undefined
+          }
+        />
       </div>
 
       {multipleFiles && onSelectFile && (
@@ -256,7 +207,7 @@ export const ProposedChangesPanel: FC<ProposedChangesPanelProps> = ({
                 className={cn(
                   "flex max-w-[10rem] shrink-0 items-center gap-1.5 rounded-md border px-2 py-1 text-left text-[11px] transition-colors",
                   active
-                    ? "border-info-border bg-info/10 text-foreground"
+                    ? "border-ai/40 bg-ai/10 text-foreground"
                     : "border-border/60 bg-background/60 text-muted-foreground hover:bg-muted hover:text-foreground",
                 )}
                 title={item.filePath}
@@ -274,7 +225,7 @@ export const ProposedChangesPanel: FC<ProposedChangesPanelProps> = ({
               <button
                 type="button"
                 onClick={onKeepAllFiles}
-                className="rounded-md px-2 py-1 text-[10px] text-success-text transition-colors hover:bg-success/10"
+                className="rounded-md px-2 py-1 font-medium text-[10px] text-diff-add transition-colors hover:bg-diff-add-bg"
               >
                 Keep all {totalChanges}
               </button>
@@ -304,7 +255,7 @@ export const ProposedChangesPanel: FC<ProposedChangesPanelProps> = ({
                 <button
                   type="button"
                   onClick={() => setConfirmUndoAll(true)}
-                  className="rounded-md px-2 py-1 text-destructive-text text-xs transition-colors hover:bg-destructive/10"
+                  className="rounded-md px-2 py-1 font-medium text-diff-remove text-xs transition-colors hover:bg-diff-remove-bg"
                   aria-label={`Undo all ${totalChanges} files`}
                 >
                   Undo all {totalChanges}

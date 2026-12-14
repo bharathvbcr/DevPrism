@@ -136,7 +136,8 @@ import {
   buildTrackChangesMeta,
   linearParentOf,
 } from "@/lib/track-changes-meta";
-import { InlineWordDiff } from "@/components/workspace/inline-word-diff";
+import { DiffRow } from "@/components/workspace/diff-primitives";
+import { tokenVar } from "@/styles/tokens";
 import {
   runInlineEdit,
   inlineEditSuccessMessage,
@@ -1162,24 +1163,24 @@ export function LatexEditor() {
             boxShadow: "0 0 0 2px var(--ring)",
           },
           "&.cm-focused .cm-selectionBackground, .cm-selectionBackground": {
-            backgroundColor: "var(--editor-selection-bg)",
+            backgroundColor: tokenVar("editor-selection"),
           },
           ".cm-changedLine": {
-            backgroundColor: "var(--editor-merge-changed-bg) !important",
+            backgroundColor: `${tokenVar("editor-merge-change")} !important`,
           },
           ".cm-deletedChunk": {
-            backgroundColor: "var(--editor-merge-deleted-chunk-bg) !important",
+            backgroundColor: `${tokenVar("editor-merge-delete")} !important`,
             paddingLeft: "6px",
             position: "relative",
           },
           ".cm-insertedLine": {
-            backgroundColor: "var(--editor-merge-inserted-bg) !important",
+            backgroundColor: `${tokenVar("editor-merge-insert")} !important`,
           },
           ".cm-deletedLine": {
-            backgroundColor: "var(--editor-merge-deleted-bg) !important",
+            backgroundColor: `${tokenVar("editor-merge-delete")} !important`,
           },
           ".cm-changedText": {
-            backgroundColor: "var(--editor-merge-changed-text-bg) !important",
+            backgroundColor: `${tokenVar("editor-merge-text")} !important`,
           },
           ".cm-chunkButtons": {
             position: "absolute",
@@ -1190,28 +1191,24 @@ export function LatexEditor() {
           ".cm-chunkButtons button": {
             border: "none",
             cursor: "pointer",
-            color: "var(--foreground)",
             margin: "0 2px",
             borderRadius: "3px",
             padding: "2px 8px",
             fontSize: "12px",
             lineHeight: "1.4",
+            fontWeight: "500",
           },
           ".cm-chunkButtons button[name=accept]": {
-            backgroundColor: "var(--editor-merge-accept-bg)",
-            color: "var(--editor-merge-accept-fg)",
+            backgroundColor: tokenVar("success"),
+            color: tokenVar("success-foreground"),
           },
           ".cm-chunkButtons button[name=reject]": {
-            backgroundColor: "var(--editor-merge-reject-bg)",
-            color: "var(--editor-merge-reject-fg)",
+            backgroundColor: tokenVar("destructive"),
+            color: tokenVar("destructive-foreground"),
           },
           ".cm-changeGutter": { width: "3px", minWidth: "3px" },
-          ".cm-changedLineGutter": {
-            backgroundColor: "var(--editor-merge-gutter-add)",
-          },
-          ".cm-deletedLineGutter": {
-            backgroundColor: "var(--editor-merge-gutter-del)",
-          },
+          ".cm-changedLineGutter": { backgroundColor: tokenVar("diff-add") },
+          ".cm-deletedLineGutter": { backgroundColor: tokenVar("diff-remove") },
           ".cm-diagnostic": {
             padding: "8px 10px",
           },
@@ -1222,15 +1219,15 @@ export function LatexEditor() {
             fontSize: "12px",
             fontWeight: "500",
             cursor: "pointer",
-            backgroundColor: "var(--muted)",
-            color: "var(--foreground)",
-            border: "1px solid var(--border)",
+            backgroundColor: tokenVar("muted"),
+            color: tokenVar("foreground"),
+            border: `1px solid ${tokenVar("border")}`,
             marginTop: "8px",
             transition: "background-color 0.15s, border-color 0.15s",
           },
           ".cm-diagnosticAction:hover": {
-            backgroundColor: "var(--accent)",
-            borderColor: "var(--foreground)",
+            backgroundColor: tokenVar("accent"),
+            borderColor: tokenVar("foreground"),
           },
         }),
       ],
@@ -2652,7 +2649,7 @@ export function LatexEditor() {
         />
       )}
       {!isPdf && !isImage && !isLargeFileNotLoaded && reviewingSnapshot && (
-        <div className="flex h-9 shrink-0 items-center justify-between border-warning-border border-b bg-warning/10 px-3">
+        <div className="flex h-9 shrink-0 items-center justify-between border-border border-b bg-warning/10 px-3">
           <div className="flex items-center gap-2 text-xs">
             <RotateCcwIcon className="size-3.5 text-warning-text" />
             <span className="font-medium text-warning-text">
@@ -2885,7 +2882,7 @@ export function LatexEditor() {
                 <div className="mx-0.5 h-4 w-px bg-border" />
                 <button
                   onClick={acceptCurrentChunk}
-                  className="rounded p-0.5 text-success-text transition-colors hover:bg-success/10"
+                  className="rounded p-0.5 text-diff-add transition-colors hover:bg-diff-add-bg"
                   title="Accept this change"
                   aria-label="Accept this change"
                 >
@@ -3064,10 +3061,10 @@ function HistoryDiffView({ diffs }: { diffs: FileDiff[] }) {
             <span
               className={
                 diff.status === "added"
-                  ? "font-bold text-success-text"
+                  ? "font-bold text-diff-add"
                   : diff.status === "deleted"
-                    ? "font-bold text-destructive-text"
-                    : "font-bold text-info-text"
+                    ? "font-bold text-diff-remove"
+                    : "font-bold text-info"
               }
             >
               {diff.status === "added"
@@ -3100,15 +3097,15 @@ function DiffLines({ diff }: { diff: FileDiff }) {
 
   if (diff.status === "added") {
     return (
-      <div className="px-1">
+      <div>
         {newLines.map((line, i) => (
-          <div key={i} className="flex bg-diff-add-bg">
-            <span className="w-12 shrink-0 select-none pr-2 text-right text-diff-add-text">
-              {i + 1}
-            </span>
-            <span className="mr-1 select-none text-diff-add-text">+</span>
-            <span className="text-diff-add-text">{line || " "}</span>{" "}
-          </div>
+          <DiffRow
+            key={i}
+            kind="add"
+            showLineNumber
+            newLineNumber={i + 1}
+            text={line}
+          />
         ))}
       </div>
     );
@@ -3116,17 +3113,15 @@ function DiffLines({ diff }: { diff: FileDiff }) {
 
   if (diff.status === "deleted") {
     return (
-      <div className="px-1">
+      <div>
         {oldLines.map((line, i) => (
-          <div key={i} className="flex bg-diff-del-bg">
-            <span className="w-12 shrink-0 select-none pr-2 text-right text-diff-del-text">
-              {i + 1}
-            </span>
-            <span className="mr-1 select-none text-diff-del-text">−</span>
-            <span className="text-diff-del-text line-through">
-              {line || " "}
-            </span>
-          </div>
+          <DiffRow
+            key={i}
+            kind="del"
+            showLineNumber
+            oldLineNumber={i + 1}
+            text={line}
+          />
         ))}
       </div>
     );
@@ -3136,91 +3131,37 @@ function DiffLines({ diff }: { diff: FileDiff }) {
   const hunks = computeUnifiedHunks(oldLines, newLines, 3);
 
   return (
-    <div className="px-1">
+    <div>
       {hunks.map((hunk, hi) => (
         <div key={hi}>
           {/* Hunk header */}
-          <div className="bg-info/10 px-1 text-info-text">
+          <div className="bg-info/10 px-3 py-0.5 font-medium text-info">
             @@ -{hunk.oldStart},{hunk.oldCount} +{hunk.newStart},{hunk.newCount}{" "}
             @@
           </div>
           {mergeDelAddPairs(hunk.lines).map((entry, li) => (
-            <div
+            <DiffRow
               key={li}
-              className={
+              kind={
                 entry.wordPair
-                  ? "flex bg-diff-word-bg"
+                  ? "word"
                   : entry.line.type === "del"
-                    ? "flex bg-diff-del-bg"
+                    ? "del"
                     : entry.line.type === "add"
-                      ? "flex bg-diff-add-bg"
-                      : "flex"
+                      ? "add"
+                      : "context"
               }
-            >
-              <span
-                className={`w-12 shrink-0 select-none pr-2 text-right ${
-                  entry.wordPair
-                    ? "text-diff-word-text"
-                    : entry.line.type === "del"
-                      ? "text-diff-del-text"
-                      : entry.line.type === "add"
-                        ? "text-diff-add-text"
-                        : "text-muted-foreground"
-                }`}
-              >
-                {entry.line.type !== "add" ? entry.line.oldNum : ""}
-              </span>
-              <span
-                className={`w-12 shrink-0 select-none pr-2 text-right ${
-                  entry.wordPair
-                    ? "text-diff-word-text"
-                    : entry.line.type === "del"
-                      ? "text-diff-del-text"
-                      : entry.line.type === "add"
-                        ? "text-diff-add-text"
-                        : "text-muted-foreground"
-                }`}
-              >
-                {entry.line.type !== "del" ? entry.line.newNum : ""}
-              </span>
-              <span
-                className={`mr-1 select-none ${
-                  entry.wordPair
-                    ? "text-diff-word-text"
-                    : entry.line.type === "del"
-                      ? "text-diff-del-text"
-                      : entry.line.type === "add"
-                        ? "text-diff-add-text"
-                        : "text-muted-foreground"
-                }`}
-              >
-                {entry.wordPair
-                  ? "~"
-                  : entry.line.type === "del"
-                    ? "−"
-                    : entry.line.type === "add"
-                      ? "+"
-                      : " "}
-              </span>
-              {entry.wordPair ? (
-                <InlineWordDiff
-                  oldLine={entry.wordPair.old}
-                  newLine={entry.wordPair.new}
-                />
-              ) : (
-                <span
-                  className={
-                    entry.line.type === "del"
-                      ? "text-diff-del-text line-through"
-                      : entry.line.type === "add"
-                        ? "text-diff-add-text"
-                        : "text-muted-foreground"
-                  }
-                >
-                  {entry.line.text || " "}
-                </span>
-              )}
-            </div>
+              showDualLineNumbers
+              oldLineNumber={
+                entry.line.type !== "add" ? entry.line.oldNum : null
+              }
+              newLineNumber={
+                entry.line.type !== "del" ? entry.line.newNum : null
+              }
+              oldText={entry.wordPair?.old}
+              newText={entry.wordPair?.new}
+              text={entry.wordPair ? undefined : entry.line.text}
+            />
           ))}
         </div>
       ))}

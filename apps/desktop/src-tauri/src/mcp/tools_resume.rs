@@ -55,7 +55,7 @@ pub fn list_resume_tools() -> Vec<ToolDefinition> {
         },
         ToolDefinition {
             name: "resume_gap_analysis".to_string(),
-            description: "Classify every JD must-have as covered / weak / missing by searching block skill tags, domains, bullet text AND the fact pool with word-boundary matching. Returns per-skill evidence hits, counts, and a coverage percentage computed over the blocks that would actually be printed.".to_string(),
+            description: "Classify every JD must-have as covered / weak / missing by searching block skill tags, domains, bullet text AND the fact pool with word-boundary matching. Returns per-skill evidence hits, counts, printed-resume coveragePercentage, and knowledgebase-wide poolCoveragePercentage.".to_string(),
             input_schema: json!({
                 "type": "object",
                 "properties": {
@@ -66,6 +66,15 @@ pub fn list_resume_tools() -> Vec<ToolDefinition> {
                     "persona_id": {
                         "type": "string",
                         "description": "Optional persona ID to bias evaluation (e.g. 'ai', 'management', 'life-sciences')"
+                    },
+                    "persona_mode": {
+                        "type": "string",
+                        "enum": ["explicit", "neutral", "auto"],
+                        "description": "Persona selection strategy: 'explicit' (default, uses persona_id or 'ai'), 'neutral' (no persona bias), or 'auto' (evaluates stored personas and picks the highest-coverage fit)"
+                    },
+                    "role_title": {
+                        "type": "string",
+                        "description": "Optional explicit job posting role title used for role title and seniority detection"
                     },
                     "page_budget": {
                         "type": "integer",
@@ -91,6 +100,15 @@ pub fn list_resume_tools() -> Vec<ToolDefinition> {
                     "persona_id": {
                         "type": "string",
                         "description": "Optional persona id"
+                    },
+                    "persona_mode": {
+                        "type": "string",
+                        "enum": ["explicit", "neutral", "auto"],
+                        "description": "Persona selection strategy: 'explicit' (default, uses persona_id or 'ai'), 'neutral' (no persona bias), or 'auto' (evaluates stored personas and picks the highest-coverage fit)"
+                    },
+                    "role_title": {
+                        "type": "string",
+                        "description": "Optional explicit job posting role title used for role title and seniority detection"
                     },
                     "page_budget": {
                         "type": "integer",
@@ -433,16 +451,82 @@ pub fn get_resume_prompt(
 // status field instead of emitting a plausible placeholder. See the module
 // header for the list of behaviours this replaced.
 
-/// Blocks plus the JD profile, loaded once per call.
+/// Maximum number of stored personas evaluated in `persona_mode: "auto"`.
+const MAX_AUTO_PERSONAS: usize = 16;
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum PersonaMode {
+    Explicit,
+    Neutral,
+    Auto,
+}
+
+fn persona_mode_arg(args: &Value) -> Result<PersonaMode, JsonRpcError> {
+    match args.get("persona_mode").and_then(|v| v.as_str()) {
+        None | Some("explicit") => Ok(PersonaMode::Explicit),
+        Some("neutral") => Ok(PersonaMode::Neutral),
+        Some("auto") => Ok(PersonaMode::Auto),
+        Some(other) => Err(JsonRpcError::invalid_params(format!(
+            "Unknown persona_mode '{other}'. Expected 'explicit', 'neutral', or 'auto'."
+        ))),
+    }
+}
+
+fn optional_role_title_arg(args: &Value) -> Result<Option<String>, JsonRpcError> {
+    match args.get("role_title").and_then(|v| v.as_str()) {
+        Some(raw) => {
+            let checked = bounded_bytes(raw, "role_title", MAX_TEXT_BYTES)?;
+            let trimmed = checked.trim();
+            if trimmed.is_empty() {
+                Ok(None)
+            } else {
+                Ok(Some(trimmed.to_string()))
+            }
+        }
+        None => Ok(None),
+    }
+}
+
+fn persona_skill_weights(persona: &career_db::Persona) -> Option<HashMap<String, f64>> {
+    let weights: HashMap<String, f64> = persona
+        .skill_weights
+        .iter()
+        .filter_map(|(k, v)| v.as_f64().filter(|w| w.is_finite()).map(|w| (k.clone(), w)))
+        .collect();
+    if weights.is_empty() {
+        None
+    } else {
+        Some(weights)
+    }
+}
+
+/// Blocks, personas, and the JD profile, loaded once per call.
 struct ResumeContext {
     blocks: Vec<ExperienceBlock>,
+    personas: Vec<career_db::Persona>,
     extraction: jd::JdExtraction,
 }
 
 fn load_context(db: &career_db::CareerDbState, jd_text: &str) -> Result<ResumeContext, String> {
-    let extraction = jd::extract_profile(jd_text);
-    let blocks = db.with_conn(|conn| career_db::list_blocks_blocking(conn, false))?;
-    Ok(ResumeContext { blocks, extraction })
+    load_context_with_title(db, jd_text, None)
+}
+
+fn load_context_with_title(
+    db: &career_db::CareerDbState,
+    jd_text: &str,
+    role_title: Option<&str>,
+) -> Result<ResumeContext, String> {
+    let extraction = jd::extract_profile_with_role_title(jd_text, role_title);
+    let (blocks, personas) = db.with_conn(|conn| {
+        let blocks = career_db::list_blocks_blocking(conn, false)?;
+        let personas = career_db::list_personas_blocking(conn)?;
+        Ok((blocks, personas))
+    })?;
+    Ok(ResumeContext {
+        blocks,
+        personas,
+        extraction,
+    })
 }
 
 fn current_year_month() -> (i32, u32) {
@@ -509,6 +593,7 @@ fn require_str<'a>(args: &'a Value, key: &str) -> Result<&'a str, JsonRpcError> 
 fn scoring_context<'a>(
     profile: &'a jd::JdProfile,
     persona_id: &'a str,
+    persona_weights: Option<&'a HashMap<String, f64>>,
     now: (i32, u32),
 ) -> scoring::ScoringContext<'a> {
     scoring::ScoringContext {
@@ -516,13 +601,134 @@ fn scoring_context<'a>(
         nice_to_have: &profile.nice_to_have_skills,
         jd_seniority: &profile.seniority,
         persona_id,
-        persona_weights: None,
+        persona_weights,
         // The MCP server has no guaranteed embedding provider, so semantic
         // similarity is unavailable and its weight is redistributed rather
         // than silently counted as zero signal.
         weights: scoring::weights_for(false),
         now_year: now.0,
         now_month: now.1,
+    }
+}
+
+struct PersonaSelection {
+    selected_persona_id: Option<String>,
+    scored: Vec<scoring::ScoredBlock>,
+    selection: selection::SelectionResult,
+}
+
+fn select_for_persona_mode(
+    ctx: &ResumeContext,
+    mode: PersonaMode,
+    explicit_persona_id: Option<&str>,
+    budget: &selection::SelectionBudget,
+    now: (i32, u32),
+) -> PersonaSelection {
+    let profile = &ctx.extraction.profile;
+    match mode {
+        PersonaMode::Explicit => {
+            let pid = explicit_persona_id
+                .map(str::trim)
+                .filter(|s| !s.is_empty())
+                .unwrap_or("ai")
+                .to_string();
+            let weights = ctx
+                .personas
+                .iter()
+                .find(|p| p.id == pid)
+                .and_then(persona_skill_weights);
+            let sctx = scoring_context(profile, &pid, weights.as_ref(), now);
+            let scored = scoring::score_blocks(&ctx.blocks, &sctx, &HashMap::new());
+            let sel = selection::knapsack_select(
+                &scored,
+                budget,
+                &profile.must_have_skills,
+                selection::DEFAULT_ORG_SCORE_GAP,
+            );
+            PersonaSelection {
+                selected_persona_id: Some(pid),
+                scored,
+                selection: sel,
+            }
+        }
+        PersonaMode::Neutral => {
+            let sctx = scoring_context(profile, "", None, now);
+            let scored = scoring::score_blocks(&ctx.blocks, &sctx, &HashMap::new());
+            let sel = selection::knapsack_select(
+                &scored,
+                budget,
+                &profile.must_have_skills,
+                selection::DEFAULT_ORG_SCORE_GAP,
+            );
+            PersonaSelection {
+                selected_persona_id: None,
+                scored,
+                selection: sel,
+            }
+        }
+        PersonaMode::Auto => {
+            let mut candidates: Vec<&career_db::Persona> = ctx.personas.iter().collect();
+            candidates.sort_by(|a, b| a.id.cmp(&b.id));
+            candidates.truncate(MAX_AUTO_PERSONAS);
+
+            if candidates.is_empty() {
+                return select_for_persona_mode(ctx, PersonaMode::Neutral, None, budget, now);
+            }
+
+            let mut best: Option<(usize, f64, PersonaSelection)> = None;
+            for persona in candidates {
+                let weights = persona_skill_weights(persona);
+                let sctx = scoring_context(profile, &persona.id, weights.as_ref(), now);
+                let scored = scoring::score_blocks(&ctx.blocks, &sctx, &HashMap::new());
+                let sel = selection::knapsack_select(
+                    &scored,
+                    budget,
+                    &profile.must_have_skills,
+                    selection::DEFAULT_ORG_SCORE_GAP,
+                );
+                let covered = profile
+                    .must_have_skills
+                    .iter()
+                    .filter(|m| {
+                        sel.selected
+                            .iter()
+                            .any(|s| selection::covers_skill(&s.block, m))
+                    })
+                    .count();
+                let avg_score = if sel.selected.is_empty() {
+                    0.0
+                } else {
+                    sel.selected.iter().map(|s| s.score).sum::<f64>() / sel.selected.len() as f64
+                };
+
+                // Candidates are pre-sorted by persona.id ascending, so strict
+                // improvement on (covered, avg_score) breaks ties deterministically
+                // in favor of the lexicographically smallest persona ID.
+                let is_better = match &best {
+                    None => true,
+                    Some((best_covered, best_avg, _)) => {
+                        covered > *best_covered
+                            || (covered == *best_covered
+                                && avg_score.total_cmp(best_avg) == std::cmp::Ordering::Greater)
+                    }
+                };
+                if is_better {
+                    best = Some((
+                        covered,
+                        avg_score,
+                        PersonaSelection {
+                            selected_persona_id: Some(persona.id.clone()),
+                            scored,
+                            selection: sel,
+                        },
+                    ));
+                }
+            }
+
+            best.map(|(_, _, p)| p).unwrap_or_else(|| {
+                select_for_persona_mode(ctx, PersonaMode::Neutral, None, budget, now)
+            })
+        }
     }
 }
 
@@ -571,32 +777,36 @@ pub async fn execute_resume_tool(
                 MAX_TEXT_BYTES,
             )?
             .to_string();
-            let persona_id = arguments
+            let persona_mode = persona_mode_arg(arguments)?;
+            let role_title = optional_role_title_arg(arguments)?;
+            let explicit_persona_id = arguments
                 .get("persona_id")
                 .and_then(|v| v.as_str())
-                .unwrap_or("ai")
-                .to_string();
+                .map(str::to_string);
             let page_budget = page_budget_arg(arguments)?;
 
             let db_clone = db.clone();
             let now = current_year_month();
             let report = tokio::task::spawn_blocking(move || -> Result<Value, String> {
-                let ctx = load_context(&db_clone, &jd_text)?;
+                let ctx = load_context_with_title(&db_clone, &jd_text, role_title.as_deref())?;
                 let profile = &ctx.extraction.profile;
 
                 // "Selected" means the blocks that would actually be printed,
                 // so coverage reflects the resume, not the whole database.
-                let sctx = scoring_context(profile, &persona_id, now);
-                let scored = scoring::score_blocks(&ctx.blocks, &sctx, &HashMap::new());
                 let budget = selection::SelectionBudget::for_pages(page_budget as usize);
-                let sel = selection::knapsack_select(
-                    &scored,
+                let picked = select_for_persona_mode(
+                    &ctx,
+                    persona_mode,
+                    explicit_persona_id.as_deref(),
                     &budget,
-                    &profile.must_have_skills,
-                    selection::DEFAULT_ORG_SCORE_GAP,
+                    now,
                 );
-                let selected_blocks: Vec<ExperienceBlock> =
-                    sel.selected.iter().map(|s| s.block.clone()).collect();
+                let selected_blocks: Vec<ExperienceBlock> = picked
+                    .selection
+                    .selected
+                    .iter()
+                    .map(|s| s.block.clone())
+                    .collect();
 
                 let must = gap::analyze_must_have_gaps(
                     &profile.must_have_skills,
@@ -635,7 +845,8 @@ pub async fn execute_resume_tool(
                 }
 
                 Ok(json!({
-                    "personaId": persona_id,
+                    "personaId": picked.selected_persona_id.as_deref().unwrap_or(""),
+                    "selectedPersonaId": picked.selected_persona_id,
                     "extractionMethod": ctx.extraction.extraction_method,
                     "extractionEmpty": ctx.extraction.extraction_empty,
                     "blocksInKnowledgebase": ctx.blocks.len(),
@@ -643,6 +854,7 @@ pub async fn execute_resume_tool(
                     "mustHave": must,
                     "niceToHave": nice,
                     "coveragePercentage": must.coverage_percentage,
+                    "poolCoveragePercentage": must.pool_coverage_percentage,
                     "warnings": warnings,
                 }))
             })
@@ -664,27 +876,29 @@ pub async fn execute_resume_tool(
                 MAX_TEXT_BYTES,
             )?
             .to_string();
-            let persona_id = arguments
+            let persona_mode = persona_mode_arg(arguments)?;
+            let role_title = optional_role_title_arg(arguments)?;
+            let explicit_persona_id = arguments
                 .get("persona_id")
                 .and_then(|v| v.as_str())
-                .unwrap_or("ai")
-                .to_string();
+                .map(str::to_string);
             let requested_pages = page_budget_arg(arguments)?;
 
             let db_clone = db.clone();
             let now = current_year_month();
             let selection_json = tokio::task::spawn_blocking(move || -> Result<Value, String> {
-                let ctx = load_context(&db_clone, &jd_text)?;
+                let ctx = load_context_with_title(&db_clone, &jd_text, role_title.as_deref())?;
                 let profile = &ctx.extraction.profile;
-                let sctx = scoring_context(profile, &persona_id, now);
-                let scored = scoring::score_blocks(&ctx.blocks, &sctx, &HashMap::new());
                 let budget = selection::SelectionBudget::for_pages(requested_pages as usize);
-                let sel = selection::knapsack_select(
-                    &scored,
+                let picked = select_for_persona_mode(
+                    &ctx,
+                    persona_mode,
+                    explicit_persona_id.as_deref(),
                     &budget,
-                    &profile.must_have_skills,
-                    selection::DEFAULT_ORG_SCORE_GAP,
+                    now,
                 );
+                let scored = picked.scored;
+                let sel = picked.selection;
 
                 let selected: Vec<Value> = sel
                     .selected
@@ -714,6 +928,7 @@ pub async fn execute_resume_tool(
                     .collect();
 
                 Ok(json!({
+                    "selectedPersonaId": picked.selected_persona_id,
                     "pageBudget": requested_pages,
                     "lineBudget": budget.total_lines,
                     "estimatedTotalLines": sel.estimated_lines,
@@ -1008,7 +1223,12 @@ pub async fn execute_resume_tool(
                 move || -> Result<Value, String> {
                     let ctx = load_context(&db_clone, &jd_text)?;
                     let profile = &ctx.extraction.profile;
-                    let sctx = scoring_context(profile, &persona_id, now);
+                    let persona_weights = ctx
+                        .personas
+                        .iter()
+                        .find(|p| p.id == persona_id)
+                        .and_then(persona_skill_weights);
+                    let sctx = scoring_context(profile, &persona_id, persona_weights.as_ref(), now);
                     let scored = scoring::score_blocks(&ctx.blocks, &sctx, &HashMap::new());
                     let budget = selection::SelectionBudget::for_pages(page_budget as usize);
                     let sel = selection::knapsack_select(
@@ -1588,5 +1808,193 @@ mod tests {
             out.get("sections").is_some() || out.get("heatmap").is_some(),
             "ats_check lost its report fields"
         );
+    }
+
+    fn seed_block(
+        db: &CareerDbState,
+        id: &str,
+        org: &str,
+        personas: &[&str],
+        skills: &[&str],
+        bullet_text: &str,
+    ) {
+        let block = ExperienceBlock {
+            id: id.to_string(),
+            kind: "experience".into(),
+            title: "Senior Engineer".into(),
+            org: org.to_string(),
+            date_range: crate::career_db::DateRange {
+                start: "2024-01".into(),
+                end: None,
+            },
+            personas: personas.iter().map(|s| s.to_string()).collect(),
+            domains: vec![],
+            skills: skills
+                .iter()
+                .map(|s| crate::career_db::SkillTag {
+                    name: s.to_string(),
+                    level: 4,
+                    years: Some(3.0),
+                })
+                .collect(),
+            seniority_level: "senior".into(),
+            location: None,
+            url: None,
+            url_label: None,
+            extra: None,
+            bullets: vec![crate::career_db::Bullet {
+                id: format!("{id}-b1"),
+                canonical: bullet_text.to_string(),
+                variants: serde_json::Map::new(),
+                metrics: vec![],
+                evidence_refs: vec![],
+                locked: false,
+            }],
+            facts: vec![],
+            notes: None,
+            embedding_text: None,
+            updated_at: "2025-01-01T00:00:00Z".into(),
+        };
+        db.with_conn(|conn| career_db::upsert_block_blocking(conn, &block))
+            .unwrap();
+    }
+
+    fn seed_persona(db: &CareerDbState, id: &str, weights: &[(&str, f64)]) {
+        let mut map = serde_json::Map::new();
+        for (k, v) in weights {
+            map.insert((*k).to_string(), json!(v));
+        }
+        let persona = career_db::Persona {
+            id: id.to_string(),
+            label: id.to_string(),
+            skill_weights: map,
+            default_template_id: "typst-ats-single".into(),
+            section_order: vec![],
+            tone_directive: String::new(),
+        };
+        db.with_conn(|conn| career_db::upsert_persona_blocking(conn, &persona))
+            .unwrap();
+    }
+
+    #[tokio::test]
+    async fn auto_persona_mode_selects_highest_coverage_persona_and_reports_pool_coverage() {
+        let db = db();
+        let tasks = Arc::new(TaskManager::new());
+
+        seed_persona(&db, "ai", &[("pytorch", 2.0), ("llm", 2.0)]);
+        seed_persona(&db, "backend", &[("rust", 2.0), ("kubernetes", 2.0)]);
+
+        // Three AI blocks + two backend blocks so a 1-page experience cap (3)
+        // cannot hold all five simultaneously.
+        seed_block(
+            &db,
+            "ai-1",
+            "OrgA",
+            &["ai"],
+            &["PyTorch"],
+            "Trained models in PyTorch",
+        );
+        seed_block(
+            &db,
+            "ai-2",
+            "OrgB",
+            &["ai"],
+            &["PyTorch"],
+            "Built PyTorch pipelines",
+        );
+        seed_block(
+            &db,
+            "ai-3",
+            "OrgC",
+            &["ai"],
+            &["PyTorch"],
+            "Scaled PyTorch training",
+        );
+        seed_block(
+            &db,
+            "be-1",
+            "OrgD",
+            &["backend"],
+            &["Rust", "Kubernetes"],
+            "Built Rust services on Kubernetes",
+        );
+        seed_block(
+            &db,
+            "be-2",
+            "OrgE",
+            &["backend"],
+            &["Go", "PostgreSQL"],
+            "Operated Go and PostgreSQL services",
+        );
+
+        let jd = "Requirements\n* Rust\n* Kubernetes\n* Go\n* PostgreSQL\n";
+        let out = execute_resume_tool(
+            &db,
+            &tasks,
+            "resume_gap_analysis",
+            &json!({
+                "jd_text": jd,
+                "persona_mode": "auto",
+                "role_title": "Senior Backend Engineer",
+                "page_budget": 1,
+            }),
+        )
+        .await
+        .unwrap();
+
+        assert_eq!(out["selectedPersonaId"], json!("backend"));
+        assert_eq!(out["personaId"], json!("backend"));
+        assert_eq!(out["coveragePercentage"], json!(100));
+        assert_eq!(out["poolCoveragePercentage"], json!(100));
+
+        // Explicit mode still defaults to "ai" when persona_mode is omitted.
+        let legacy = execute_resume_tool(
+            &db,
+            &tasks,
+            "resume_gap_analysis",
+            &json!({
+                "jd_text": jd,
+                "page_budget": 1,
+            }),
+        )
+        .await
+        .unwrap();
+        assert_eq!(legacy["personaId"], json!("ai"));
+        assert_eq!(legacy["selectedPersonaId"], json!("ai"));
+        assert_eq!(legacy["poolCoveragePercentage"], json!(100));
+
+        // score_and_select also supports persona_mode: "auto".
+        let sel_out = execute_resume_tool(
+            &db,
+            &tasks,
+            "resume_score_and_select",
+            &json!({
+                "jd_text": jd,
+                "persona_mode": "auto",
+                "role_title": "Senior Backend Engineer",
+                "page_budget": 1,
+            }),
+        )
+        .await
+        .unwrap();
+        assert_eq!(sel_out["selectedPersonaId"], json!("backend"));
+    }
+
+    #[tokio::test]
+    async fn invalid_persona_mode_is_rejected() {
+        let db = db();
+        let tasks = Arc::new(TaskManager::new());
+        let err = execute_resume_tool(
+            &db,
+            &tasks,
+            "resume_gap_analysis",
+            &json!({
+                "jd_text": "We need a Rust engineer.",
+                "persona_mode": "bogus",
+            }),
+        )
+        .await
+        .unwrap_err();
+        assert_eq!(err.code, crate::mcp::protocol::ERR_INVALID_PARAMS);
     }
 }

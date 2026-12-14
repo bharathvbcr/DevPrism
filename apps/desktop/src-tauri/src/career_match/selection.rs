@@ -150,7 +150,7 @@ pub fn estimate_block_lines(block: &ExperienceBlock, chars_per_line: usize) -> u
     estimate_block_lines_capped(block, chars_per_line, DEFAULT_MAX_BULLETS_PER_BLOCK)
 }
 
-/// True when a block shows evidence of a skill in tags, domains, or bullets.
+/// True when a block shows evidence of a skill in tags, domains, bullets, or facts.
 pub fn covers_skill(block: &ExperienceBlock, skill: &str) -> bool {
     if skill.trim().is_empty() {
         return false;
@@ -169,10 +169,17 @@ pub fn covers_skill(block: &ExperienceBlock, skill: &str) -> bool {
     {
         return true;
     }
-    block
+    if block
         .bullets
         .iter()
         .any(|b| text_covers_skill(&b.canonical, skill))
+    {
+        return true;
+    }
+    block.facts.iter().any(|f| {
+        f.skills.iter().any(|s| super::text::skills_match(s, skill))
+            || text_covers_skill(&f.text, skill)
+    })
 }
 
 #[derive(Debug, Clone, serde::Serialize)]
@@ -267,7 +274,7 @@ pub fn knapsack_select(
     // must-have, sacrificing the lowest-scoring selected block that covers
     // nothing still-uncovered.
     let mut swaps: Vec<SelectionSwap> = Vec::new();
-    let selected_ids: HashSet<String> = selected.iter().map(|s| s.block.id.clone()).collect();
+    let mut selected_ids: HashSet<String> = selected.iter().map(|s| s.block.id.clone()).collect();
 
     for skill in must_have_skills {
         if selected.iter().any(|s| covers_skill(&s.block, skill)) {
@@ -294,6 +301,7 @@ pub fn knapsack_select(
             && section_has_room(&section_counts, &cand_section)
         {
             selected.push(candidate.clone());
+            selected_ids.insert(candidate.block.id.clone());
             lines += cand_cost;
             *section_counts.entry(cand_section).or_insert(0) += 1;
             swaps.push(SelectionSwap {
@@ -305,11 +313,20 @@ pub fn knapsack_select(
         }
 
         // Need room: drop the weakest block that is not the sole cover for any
-        // other must-have.
+        // other must-have. When the candidate's section is already at its cap,
+        // the victim must come from that same section so a slot is freed.
+        let cand_section_capped = !section_has_room(&section_counts, &cand_section);
         let victim = selected
             .iter()
             .enumerate()
             .filter(|(_, s)| {
+                if cand_section_capped && section_for_block(&s.block) != cand_section {
+                    return false;
+                }
+                let freed = pack_cost(&s.block);
+                if lines.saturating_sub(freed) + cand_cost > budget.total_lines {
+                    return false;
+                }
                 !must_have_skills.iter().any(|m| {
                     covers_skill(&s.block, m)
                         && selected
@@ -323,24 +340,14 @@ pub fn knapsack_select(
                 a.1.score
                     .partial_cmp(&b.1.score)
                     .unwrap_or(std::cmp::Ordering::Equal)
+                    .then_with(|| b.1.block.id.cmp(&a.1.block.id))
             })
             .map(|(i, s)| (i, s.clone()));
 
         let Some((idx, weakest)) = victim else {
             continue;
         };
-        if weakest.score >= candidate.score {
-            continue;
-        }
-        // Dropping the victim may still not free enough room. Committing the
-        // swap regardless would push the resume past its page budget, which is
-        // the one invariant selection exists to hold.
         let freed = pack_cost(&weakest.block);
-        if lines.saturating_sub(freed) + cand_cost > budget.total_lines {
-            continue;
-        }
-        // The candidate's section needs headroom *after* the victim leaves it
-        // (they are usually different sections).
         let victim_section = section_for_block(&weakest.block);
         let mut projected = section_counts.clone();
         let freed_slot = projected.entry(victim_section).or_insert(1);
@@ -348,9 +355,12 @@ pub fn knapsack_select(
         if !section_has_room(&projected, &cand_section) {
             continue;
         }
+        *projected.entry(cand_section).or_insert(0) += 1;
         lines = lines.saturating_sub(freed);
         selected.remove(idx);
+        selected_ids.remove(&weakest.block.id);
         selected.push(candidate.clone());
+        selected_ids.insert(candidate.block.id.clone());
         lines += cand_cost;
         section_counts = projected;
         swaps.push(SelectionSwap {
@@ -689,16 +699,101 @@ mod tests {
         let r = knapsack_select(&blocks, &budget, &must, DEFAULT_ORG_SCORE_GAP);
 
         // Pre-fix this selected all four experience blocks: the repair pass
-        // added "d" for kubernetes with no cap check.
+        // added "d" for kubernetes with no cap check. With working coverage
+        // repair, redundant incumbent "c" is swapped for "d" while keeping the
+        // experience section at its cap of 3.
         assert!(
             budget_violations(&r.selected, &budget).is_empty(),
             "a fresh selection violates its own budget: {:?}",
             budget_violations(&r.selected, &budget)
         );
         assert_eq!(r.selected.len(), 3);
-        // The skill that cannot be covered within the caps is reported, not
-        // silently smuggled onto the page.
+        assert!(r.uncovered_must_haves.is_empty());
+        assert_eq!(r.swaps.len(), 1);
+        assert_eq!(r.swaps[0].dropped_id, "c");
+        assert_eq!(r.swaps[0].added_id, "d");
+    }
+
+    #[test]
+    fn coverage_repair_does_not_violate_cap_when_all_incumbents_are_sole_covers() {
+        let budget = SelectionBudget::for_pages(1);
+        let blocks = vec![
+            scored("a", "org-a", 0.90, vec![bullet("x", "Rust")], &["Rust"]),
+            scored("b", "org-b", 0.89, vec![bullet("y", "Python")], &["Python"]),
+            scored("c", "org-c", 0.88, vec![bullet("z", "Go")], &["Go"]),
+            scored(
+                "d",
+                "org-d",
+                0.40,
+                vec![bullet("w", "Kubernetes")],
+                &["Kubernetes"],
+            ),
+        ];
+        let must = vec![
+            "rust".into(),
+            "python".into(),
+            "go".into(),
+            "kubernetes".into(),
+        ];
+        let r = knapsack_select(&blocks, &budget, &must, DEFAULT_ORG_SCORE_GAP);
+
+        assert!(budget_violations(&r.selected, &budget).is_empty());
+        assert_eq!(r.selected.len(), 3);
         assert_eq!(r.uncovered_must_haves, vec!["kubernetes".to_string()]);
+    }
+
+    #[test]
+    fn coverage_repair_filters_victims_to_capped_section() {
+        let budget = SelectionBudget::for_pages(2);
+        let mut proj = scored(
+            "p1",
+            "org-p",
+            0.10,
+            vec![bullet("bp", "side project")],
+            &["Excel"],
+        );
+        proj.block.kind = "project".into();
+        let blocks = vec![
+            scored("a", "org-a", 0.90, vec![bullet("x", "Rust")], &["Rust"]),
+            scored("b", "org-b", 0.89, vec![bullet("y", "Rust")], &["Rust"]),
+            scored("c", "org-c", 0.88, vec![bullet("z", "Rust")], &["Rust"]),
+            proj,
+            scored(
+                "d",
+                "org-d",
+                0.40,
+                vec![bullet("w", "Kubernetes")],
+                &["Kubernetes"],
+            ),
+        ];
+        let must = vec!["rust".into(), "kubernetes".into()];
+        let r = knapsack_select(&blocks, &budget, &must, DEFAULT_ORG_SCORE_GAP);
+
+        assert!(
+            budget_violations(&r.selected, &budget).is_empty(),
+            "violations: {:?}",
+            budget_violations(&r.selected, &budget)
+        );
+        assert!(r.uncovered_must_haves.is_empty());
+        assert_eq!(r.swaps.len(), 1);
+        assert_eq!(r.swaps[0].dropped_id, "c");
+        assert_eq!(r.swaps[0].added_id, "d");
+    }
+
+    #[test]
+    fn covers_skill_detects_evidence_in_block_facts() {
+        let mut sb = scored("f", "org-f", 0.5, vec![], &[]);
+        sb.block.facts = vec![crate::career_db::BlockFact {
+            id: "fact-1".into(),
+            text: "Migrated inference workloads onto Kubernetes clusters".into(),
+            skills: vec!["PyTorch".into()],
+            metrics: vec![],
+            source: "manual".into(),
+            created_at: "0".into(),
+        }];
+        assert!(covers_skill(&sb.block, "kubernetes"));
+        assert!(covers_skill(&sb.block, "pytorch"));
+        assert!(!covers_skill(&sb.block, "rust"));
     }
 
     #[test]

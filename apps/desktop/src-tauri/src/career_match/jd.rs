@@ -678,6 +678,13 @@ fn vocabulary_variants() -> &'static [(&'static str, Vec<String>)] {
 
 /// Extract a canonical [`JdProfile`] from raw JD text.
 pub fn extract_profile(jd_text: &str) -> JdExtraction {
+    extract_profile_with_role_title(jd_text, None)
+}
+
+/// Extract a canonical [`JdProfile`] from raw JD text, optionally overriding
+/// the detected role title and seniority title scope with an explicit posting
+/// title.
+pub fn extract_profile_with_role_title(jd_text: &str, role_title: Option<&str>) -> JdExtraction {
     let mut must: Vec<String> = Vec::new();
     let mut nice: Vec<String> = Vec::new();
     let mut ats: Vec<String> = Vec::new();
@@ -778,9 +785,17 @@ pub fn extract_profile(jd_text: &str) -> JdExtraction {
         }
     }
 
+    let explicit_title = role_title.map(str::trim).filter(|t| !t.is_empty());
+    let resolved_role_title = explicit_title
+        .map(str::to_string)
+        .unwrap_or_else(|| detect_role_title(jd_text));
+    let resolved_seniority_scope = explicit_title
+        .map(str::to_lowercase)
+        .unwrap_or_else(|| seniority_scope(jd_text));
+
     let profile = JdProfile {
-        role_title: detect_role_title(jd_text),
-        seniority: detect_seniority(&seniority_scope(jd_text), &lower),
+        role_title: resolved_role_title,
+        seniority: detect_seniority(&resolved_seniority_scope, &lower),
         must_have_skills: must,
         nice_to_have_skills: nice,
         domains,
@@ -1623,5 +1638,17 @@ Please see here for our Privacy Statement.
         );
         assert!(has(&p.nice_to_have_skills, "kubernetes"));
         assert!(has(&p.nice_to_have_skills, "docker"));
+    }
+
+    #[test]
+    fn explicit_role_title_overrides_first_line_for_title_and_seniority() {
+        let jd = "About Us\nWe build reliable systems using Rust and Kubernetes.";
+        let inferred = extract_profile(jd).profile;
+        assert_eq!(inferred.seniority, "ic");
+
+        let explicit =
+            extract_profile_with_role_title(jd, Some("Staff Infrastructure Engineer")).profile;
+        assert_eq!(explicit.role_title, "Staff Infrastructure Engineer");
+        assert_eq!(explicit.seniority, "lead");
     }
 }

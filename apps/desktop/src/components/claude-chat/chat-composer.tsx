@@ -53,6 +53,10 @@ import {
   useClaudeSetupStore,
   type OpenAiCompatibleCredentialInfo,
 } from "@/stores/claude-setup-store";
+import {
+  type ProjectFileMeta,
+  useProjectFilesMeta,
+} from "@/stores/document-selectors";
 import { useDocumentStore, type ProjectFile } from "@/stores/document-store";
 import { useSettingsStore } from "@/stores/settings-store";
 import {
@@ -221,7 +225,7 @@ function isPdfPath(path: string) {
   return path.toLowerCase().endsWith(".pdf");
 }
 
-function getFileIcon(file: ProjectFile) {
+function getFileIcon(file: ProjectFileMeta | ProjectFile) {
   if (file.type === "image")
     return <ImageIcon className="size-3.5 shrink-0 text-muted-foreground" />;
   if (file.type === "pdf")
@@ -861,7 +865,7 @@ const ChatComposerInner: FC<{ isOpen?: boolean }> = ({ isOpen }) => {
   // @ mention state
   const [mentionQuery, setMentionQuery] = useState<string | null>(null);
   const [mentionIndex, setMentionIndex] = useState(0);
-  const [mentionFiles, setMentionFiles] = useState<ProjectFile[]>([]);
+  const [mentionFiles, setMentionFiles] = useState<ProjectFileMeta[]>([]);
   const mentionRef = useRef<HTMLDivElement>(null);
 
   // / slash command state
@@ -920,7 +924,7 @@ const ChatComposerInner: FC<{ isOpen?: boolean }> = ({ isOpen }) => {
   // Watch selection changes to auto-pin context
   const selectionRange = useDocumentStore((s) => s.selectionRange);
   const activeFileId = useDocumentStore((s) => s.activeFileId);
-  const files = useDocumentStore((s) => s.files);
+  const files = useProjectFilesMeta();
   const importFiles = useDocumentStore((s) => s.importFiles);
   const refreshFiles = useDocumentStore((s) => s.refreshFiles);
   const projectRoot = useDocumentStore((s) => s.projectRoot);
@@ -1005,17 +1009,21 @@ const ChatComposerInner: FC<{ isOpen?: boolean }> = ({ isOpen }) => {
 
   const currentContextLabel = useMemo(() => {
     if (!selectionRange) return null;
-    const file = files.find((f) => f.id === activeFileId);
+    const file = useDocumentStore
+      .getState()
+      .files.find((f) => f.id === activeFileId);
     if (!file?.content) return null;
     const start = offsetToLineCol(file.content, selectionRange.start);
     const end = offsetToLineCol(file.content, selectionRange.end);
     return `@${file.relativePath}:${start.line}:${start.col}-${end.line}:${end.col}`;
-  }, [selectionRange, activeFileId, files]);
+  }, [selectionRange, activeFileId]);
 
   // Auto-pin when a new selection is made
   useEffect(() => {
     if (!selectionRange || !currentContextLabel) return;
-    const file = files.find((f) => f.id === activeFileId);
+    const file = useDocumentStore
+      .getState()
+      .files.find((f) => f.id === activeFileId);
     if (!file?.content) return;
     const nextText = file.content.slice(
       selectionRange.start,
@@ -1039,7 +1047,7 @@ const ChatComposerInner: FC<{ isOpen?: boolean }> = ({ isOpen }) => {
         },
       ];
     });
-  }, [selectionRange, currentContextLabel, activeFileId, files]);
+  }, [selectionRange, currentContextLabel, activeFileId]);
 
   // Compute @ mention matches
   useEffect(() => {
@@ -1070,14 +1078,19 @@ const ChatComposerInner: FC<{ isOpen?: boolean }> = ({ isOpen }) => {
   }, [slashQuery !== null, projectRoot]);
 
   const buildPinnedContextForFile = useCallback(
-    async (file: ProjectFile): Promise<PinnedContext> => {
+    async (file: ProjectFileMeta | ProjectFile): Promise<PinnedContext> => {
       const isTextFile = isTextContent(file.type);
+      const storeFile = isTextFile
+        ? useDocumentStore.getState().files.find((f) => f.id === file.id)
+        : undefined;
 
       return {
         label: `@${file.relativePath}`,
         filePath: file.relativePath,
         selectedText: isTextFile
-          ? (file.content ?? "")
+          ? (storeFile?.content ??
+            ("content" in file ? file.content : undefined) ??
+            "")
           : `[Referenced file: ${file.relativePath} (${file.type} file)]`,
       };
     },
@@ -1085,7 +1098,7 @@ const ChatComposerInner: FC<{ isOpen?: boolean }> = ({ isOpen }) => {
   );
 
   const selectMention = useCallback(
-    async (file: ProjectFile) => {
+    async (file: ProjectFileMeta | ProjectFile) => {
       // Replace @query with empty and pin the file as context
       const textarea = textareaRef.current;
       if (!textarea) return;

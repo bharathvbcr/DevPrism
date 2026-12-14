@@ -56,6 +56,8 @@ import {
   SelectTrigger,
   SelectValue,
 } from "@/components/ui/select";
+import { useShallow } from "zustand/react/shallow";
+import { useActiveFileMeta } from "@/stores/document-selectors";
 import { useDocumentStore, resolveTexRoot } from "@/stores/document-store";
 import { useEditorViewModeStore } from "@/stores/editor-view-mode-store";
 import { useSettingsStore } from "@/stores/settings-store";
@@ -270,41 +272,34 @@ export function EditorToolbar({
   const editorViewMode = useEditorViewModeStore((s) => s.mode);
   const setEditorViewMode = useEditorViewModeStore((s) => s.setMode);
 
-  const fileName = useDocumentStore((s) => {
-    const activeFile = s.files.find((f) => f.id === s.activeFileId);
-    return activeFile?.name ?? "main.tex";
-  });
-  const activeFilePath = useDocumentStore((s) => {
-    const activeFile = s.files.find((f) => f.id === s.activeFileId);
-    return activeFile?.relativePath;
-  });
+  const activeFile = useActiveFileMeta();
+  const fileName = activeFile?.name ?? "main.tex";
+  const activeFilePath = activeFile?.relativePath;
   const isDirty = useDocumentStore((s) => {
-    const activeFile = s.files.find((f) => f.id === s.activeFileId);
-    return !!activeFile?.isDirty;
+    const f = s.files.find((file) => file.id === s.activeFileId);
+    return !!f?.isDirty;
   });
   const isSaving = useDocumentStore((s) => s.isSaving);
   const projectRoot = useDocumentStore((s) => s.projectRoot);
   const requestRevealInTree = useDocumentStore((s) => s.requestRevealInTree);
   const activeFileId = useDocumentStore((s) => s.activeFileId);
-  const files = useDocumentStore((s) => s.files);
   const updateFileContent = useDocumentStore((s) => s.updateFileContent);
-  const activeTexContent = useDocumentStore((s) => {
-    const f = s.files.find((file) => file.id === s.activeFileId);
-    return f?.type === "tex" ? (f.content ?? "") : "";
-  });
 
-  const isCompileRoot = useMemo(
-    () => resolveTexRoot(activeFileId, files) === activeFileId,
-    [activeFileId, files],
+  const isCompileRoot = useDocumentStore(
+    (s) => resolveTexRoot(s.activeFileId, s.files) === s.activeFileId,
   );
-  const currentProfile = useMemo(
-    () => detectCompileProfile(activeTexContent),
-    [activeTexContent],
+  const { currentProfile, hasDocumentClass } = useDocumentStore(
+    useShallow((s) => {
+      const f = s.files.find((file) => file.id === s.activeFileId);
+      const texContent = f?.type === "tex" ? (f.content ?? "") : "";
+      return {
+        currentProfile: detectCompileProfile(texContent),
+        hasDocumentClass: /\\documentclass/.test(texContent),
+      };
+    }),
   );
   const showCompileProfiles =
-    fileType === "tex" &&
-    isCompileRoot &&
-    /\\documentclass/.test(activeTexContent);
+    fileType === "tex" && isCompileRoot && hasDocumentClass;
 
   const { kind: snippetKind } = useSpaceFeatures();
   const snippets = useMemo(() => snippetsForKind(snippetKind), [snippetKind]);
@@ -418,7 +413,9 @@ export function EditorToolbar({
   };
 
   const handleProfileChange = (profileId: string) => {
-    const file = files.find((f) => f.id === activeFileId);
+    const file = useDocumentStore
+      .getState()
+      .files.find((f) => f.id === activeFileId);
     if (!file?.content) return;
     updateFileContent(
       activeFileId,

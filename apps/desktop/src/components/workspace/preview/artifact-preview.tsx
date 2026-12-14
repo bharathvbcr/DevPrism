@@ -1,5 +1,9 @@
 import { useRef, useState } from "react";
 import { Loader2Icon, SparklesIcon, XIcon } from "lucide-react";
+import {
+  type ProjectFileMeta,
+  useActiveFileMeta,
+} from "@/stores/document-selectors";
 import { useDocumentStore } from "@/stores/document-store";
 import { canUseAiAssist, summarizeSection } from "@/lib/ai-assist";
 import { useSettingsStore } from "@/stores/settings-store";
@@ -98,11 +102,47 @@ function ArtifactSummarize({ content }: { content: string }) {
   );
 }
 
-export function ArtifactPreview() {
-  const activeFileId = useDocumentStore((s) => s.activeFileId);
-  const files = useDocumentStore((s) => s.files);
+function TextArtifactPreview({ activeFile }: { activeFile: ProjectFileMeta }) {
+  const content = useDocumentStore(
+    (s) => s.files.find((f) => f.id === activeFile.id)?.content ?? "",
+  );
 
-  const activeFile = files.find((f) => f.id === activeFileId);
+  // If it's a Markdown file, render markdown
+  if (activeFile.name.endsWith(".md") || activeFile.name.endsWith(".mdx")) {
+    return (
+      <div className="flex h-full flex-col bg-background">
+        <div className="flex h-12 shrink-0 items-center justify-between border-b bg-muted/10 px-4">
+          <div className="font-medium text-sm">Markdown Preview</div>
+          <ArtifactSummarize content={content} />
+        </div>
+        <ScrollArea className="prose prose-sm dark:prose-invert max-w-none flex-1 p-6">
+          <ReactMarkdown>{content}</ReactMarkdown>
+        </ScrollArea>
+      </div>
+    );
+  }
+
+  // Otherwise (Code/Text), render plain text or syntax highlighted code block
+  // Using a read-only representation for artifact preview
+  return (
+    <div className="flex h-full flex-col bg-background">
+      <div className="flex h-12 shrink-0 items-center justify-between border-b bg-muted/10 px-4">
+        <div className="font-medium text-sm">
+          Code Preview ({activeFile.name})
+        </div>
+        <ArtifactSummarize content={content} />
+      </div>
+      <ScrollArea className="flex-1 p-6">
+        <pre className="whitespace-pre-wrap break-words rounded-md border bg-muted/30 p-4 font-mono text-sm">
+          <code>{content}</code>
+        </pre>
+      </ScrollArea>
+    </div>
+  );
+}
+
+export function ArtifactPreview() {
+  const activeFile = useActiveFileMeta();
 
   if (!activeFile) {
     return (
@@ -125,36 +165,5 @@ export function ArtifactPreview() {
     return <PdfPreview />;
   }
 
-  // If it's a Markdown file, render markdown
-  if (activeFile.name.endsWith(".md") || activeFile.name.endsWith(".mdx")) {
-    return (
-      <div className="flex h-full flex-col bg-background">
-        <div className="flex h-12 shrink-0 items-center justify-between border-b bg-muted/10 px-4">
-          <div className="font-medium text-sm">Markdown Preview</div>
-          <ArtifactSummarize content={activeFile.content || ""} />
-        </div>
-        <ScrollArea className="prose prose-sm dark:prose-invert max-w-none flex-1 p-6">
-          <ReactMarkdown>{activeFile.content || ""}</ReactMarkdown>
-        </ScrollArea>
-      </div>
-    );
-  }
-
-  // Otherwise (Code/Text), render plain text or syntax highlighted code block
-  // Using a read-only representation for artifact preview
-  return (
-    <div className="flex h-full flex-col bg-background">
-      <div className="flex h-12 shrink-0 items-center justify-between border-b bg-muted/10 px-4">
-        <div className="font-medium text-sm">
-          Code Preview ({activeFile.name})
-        </div>
-        <ArtifactSummarize content={activeFile.content || ""} />
-      </div>
-      <ScrollArea className="flex-1 p-6">
-        <pre className="whitespace-pre-wrap break-words rounded-md border bg-muted/30 p-4 font-mono text-sm">
-          <code>{activeFile.content || ""}</code>
-        </pre>
-      </ScrollArea>
-    </div>
-  );
+  return <TextArtifactPreview activeFile={activeFile} />;
 }

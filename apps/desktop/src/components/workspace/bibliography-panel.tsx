@@ -11,6 +11,7 @@ import {
   XIcon,
 } from "lucide-react";
 import { canUseAiAssist, completeBibEntryFields } from "@/lib/ai-assist";
+import { useBibFiles } from "@/stores/document-selectors";
 import { useDocumentStore } from "@/stores/document-store";
 import { createFileOnDisk } from "@/lib/tauri/fs";
 import {
@@ -76,7 +77,8 @@ interface IndexedEntry extends BibEntry {
 }
 
 export function BibliographyPanel() {
-  const files = useDocumentStore((s) => s.files);
+  const bibFiles = useBibFiles();
+  const files = bibFiles;
   const updateFileContent = useDocumentStore((s) => s.updateFileContent);
   const setActiveFile = useDocumentStore((s) => s.setActiveFile);
   const refreshFiles = useDocumentStore((s) => s.refreshFiles);
@@ -102,11 +104,6 @@ export function BibliographyPanel() {
     author: "",
     year: "",
   });
-
-  const bibFiles = useMemo(
-    () => files.filter((f) => f.type === "bib"),
-    [files],
-  );
 
   const entries = useMemo(() => {
     const all: IndexedEntry[] = [];

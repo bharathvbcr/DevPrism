@@ -1,4 +1,5 @@
 import {
+  memo,
   useCallback,
   useMemo,
   useRef,
@@ -268,7 +269,7 @@ interface PdfViewerProps {
   onCancelCapture?: () => void;
 }
 
-export function PdfViewer({
+export const PdfViewer = memo(function PdfViewer({
   data,
   scale,
   rootFileId,
@@ -1799,4 +1800,4 @@ export function PdfViewer({
       </div>
     </div>
   );
-}
+});

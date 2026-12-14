@@ -36,6 +36,7 @@ import { Textarea } from "@/components/ui/textarea";
 import { ScrollArea } from "@/components/ui/scroll-area";
 import { cn } from "@/lib/utils";
 import { displayAgentAuthor, useChatLabels } from "@/lib/chat-labels";
+import { useProjectFilesMeta } from "@/stores/document-selectors";
 import { useDocumentStore } from "@/stores/document-store";
 import { useCommentsStore } from "@/stores/comments-store";
 import { useSettingsStore } from "@/stores/settings-store";
@@ -279,7 +280,7 @@ function CommentRow({ comment, isFocused, isActive }: CommentRowProps) {
   const updateComment = useCommentsStore((s) => s.updateComment);
   const reply = useCommentsStore((s) => s.reply);
   const setActiveFile = useDocumentStore((s) => s.setActiveFile);
-  const files = useDocumentStore((s) => s.files);
+  const files = useProjectFilesMeta();
   const activeFilePath = useDocumentStore(
     (s) => s.files.find((f) => f.id === s.activeFileId)?.relativePath ?? null,
   );
@@ -504,8 +505,11 @@ function CommentRow({ comment, isFocused, isActive }: CommentRowProps) {
     }
     setAddressing(true);
     try {
+      const storeTarget = useDocumentStore
+        .getState()
+        .files.find((f) => f.id === target.id);
       const content =
-        target.content ?? (await readTexFileContent(target.absolutePath));
+        storeTarget?.content ?? (await readTexFileContent(target.absolutePath));
       const from = comment.anchor.char_start;
       const to = comment.anchor.char_end;
       const selectedText = content.slice(from, to);

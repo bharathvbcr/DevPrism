@@ -88,7 +88,7 @@ objc2-app-kit = { version = "0.3", features = ["NSApplication", "NSImage", "NSRu
 objc2-foundation = { version = "0.3", features = ["NSData", "NSProcessInfo", "NSString"] }
 
 [target.'cfg(target_os = "windows")'.dependencies]
-winreg = "0.55"
+winreg = "0.56"
 windows-sys = { version = "0.101", features = ["Win32_System_Environment"] }
 
 [target.'cfg(unix)'.dependencies]

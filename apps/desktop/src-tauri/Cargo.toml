@@ -31,7 +31,7 @@ dotenvy = "0.15"
 git2 = { version = "0.21", default-features = false, features = ["vendored-libgit2"] }
 chrono = "0.4"
 uuid = { version = "1", features = ["v4"] }
-which = "7"
+which = "8"
 # Typst resume engine: linked in-process (no subprocess, no bundle download).
 # Apache-2.0. `typst-kit` supplies embedded + system font discovery.
 typst = "0.15"
